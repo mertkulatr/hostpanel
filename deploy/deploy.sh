@@ -70,7 +70,9 @@ find "$DST/app" "$DST/helper" -type d -exec chmod 755 {} +
 find "$DST/app" "$DST/helper" -type f -exec chmod 644 {} +
 
 say "4/6 Bağımlılıklar"
-"$DST/venv/bin/pip" install -q -r "$SRC/requirements.lock.txt" 2>&1 | grep -v 'already satisfied' || true
+REQ=requirements.lock.txt
+"$DST/venv/bin/python" -c 'import sys; sys.exit(sys.version_info < (3, 11))' || REQ=requirements.txt
+"$DST/venv/bin/pip" install -q -r "$SRC/$REQ" 2>&1 | grep -v 'already satisfied' || true
 
 say "5/6 systemd birimleri"
 for u in hostpanel-helper.service hostpanel.service hostpanel-backup.service hostpanel-backup.timer; do

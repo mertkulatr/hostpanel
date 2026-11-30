@@ -146,9 +146,14 @@ find "$DST/app" "$DST/helper" -type d -exec chmod 755 {} +
 find "$DST/app" "$DST/helper" -type f -exec chmod 644 {} +
 [ -x "$DST/venv/bin/python" ] || python3 -m venv "$DST/venv"
 "$DST/venv/bin/pip" install -q --upgrade pip >/dev/null 2>&1 || true
-if ! "$DST/venv/bin/pip" install -q -r "$SRC/requirements.lock.txt" 2>/tmp/hp-pip.log; then
-  warn "Sabit sürümler kurulamadı (Python $(python3 -V | cut -d' ' -f2)); requirements.txt deneniyor"
-  "$DST/venv/bin/pip" install -q -r "$SRC/requirements.txt" || { cat /tmp/hp-pip.log; die "Python bağımlılıkları kurulamadı"; }
+# Python 3.11+: test edilmiş sabit sürümler; 3.10 (Ubuntu 22.04): uyumlu esnek sürümler
+REQ=requirements.lock.txt
+"$DST/venv/bin/python" -c 'import sys; sys.exit(sys.version_info < (3, 11))' || REQ=requirements.txt
+echo "   Python $("$DST/venv/bin/python" -V | cut -d' ' -f2), $REQ"
+if ! "$DST/venv/bin/pip" install -q -r "$SRC/$REQ" 2>/tmp/hp-pip.log; then
+  [ "$REQ" = requirements.txt ] || { warn "Sabit sürümler kurulamadı; requirements.txt deneniyor"
+    "$DST/venv/bin/pip" install -q -r "$SRC/requirements.txt" 2>/tmp/hp-pip.log; } \
+    || { tail -20 /tmp/hp-pip.log; die "Python bağımlılıkları kurulamadı"; }
 fi
 chown -R root:root "$DST/venv"
 

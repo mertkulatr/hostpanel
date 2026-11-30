@@ -5,7 +5,7 @@ siteler, PHP 8.1–8.4, SSL, dosya yöneticisi, MariaDB, yedekler, e-posta (mail
 
 ## Kurulum (tek komut)
 
-Temiz bir **Ubuntu 24.04** (22.04, Debian 12/13 de desteklenir) sunucuda, panel için kullanacağın alan adının
+Temiz bir **Ubuntu 24.04 veya 22.04** (Debian 12/13 de desteklenir) sunucuda, panel için kullanacağın alan adının
 DNS A kaydı sunucuyu gösterirken:
 
 ```bash
