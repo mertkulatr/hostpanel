@@ -134,7 +134,7 @@ render_vhost
 
 say "3/3 fail2ban"
 if ! dpkg -s fail2ban >/dev/null 2>&1; then
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends fail2ban python3-systemd >/dev/null
+  DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=900 install -y -q --no-install-recommends fail2ban python3-systemd >/dev/null
 fi
 bk /etc/fail2ban/jail.d/hostpanel.local /etc/fail2ban/filter.d/hostpanel.conf /etc/fail2ban/filter.d/hostpanel-scan.conf
 install -m 644 "$SRC/fail2ban/hostpanel-filter.conf" /etc/fail2ban/filter.d/hostpanel.conf

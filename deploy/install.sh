@@ -61,10 +61,16 @@ TOTAL_MB=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo)
 [ "$TOTAL_MB" -ge 900 ] || warn "RAM ${TOTAL_MB} MB; en az 1 GB önerilir."
 
 export DEBIAN_FRONTEND=noninteractive
-APT="apt-get -y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
+# Yeni açılan sunucularda unattended-upgrades dpkg kilidini tutabilir: kilidi 15 dakikaya kadar bekle
+LOCK="-o DPkg::Lock::Timeout=900"
+APT_NET="-o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=2"
+APT="apt-get -y -q $LOCK -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
+if pgrep -x unattended-upgr >/dev/null || pgrep -f "^/usr/bin/python3 /usr/bin/unattended-upgrade" >/dev/null; then
+  echo "   Otomatik güncellemeler çalışıyor; bitmesi bekleniyor (birkaç dakika sürebilir)..."
+fi
 
 say "1/8 Sistem paketleri"
-apt-get update -q >/dev/null
+apt-get $LOCK $APT_NET update -q >/dev/null || true
 $APT install --no-install-recommends \
   nginx mariadb-server mariadb-client certbot python3-certbot-nginx \
   python3 python3-venv python3-pip python3-systemd sqlite3 rsync curl git zip unzip tar openssl \
@@ -72,7 +78,6 @@ $APT install --no-install-recommends \
 systemctl enable --now nginx mariadb cron >/dev/null 2>&1
 
 say "2/8 PHP: $PHPS"
-APT_NET="-o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=2"
 add_php_repo() {
   # Ubuntu: ondrej/php PPA. İmza anahtarı depoda (deploy/php/ondrej-php.asc, parmak izi
   # B8DC7E53946656EFBCE4C1DD71DAEAAB4AD4CAB6), bu yüzden Launchpad API'sine bağlanılmaz.
@@ -95,7 +100,7 @@ for v in $PHPS; do [ "$v" = "$NATIVE" ] || need_repo=1; done
 if [ $need_repo = 1 ]; then
   echo "   Ek PHP sürümleri için depo ekleniyor..."
   add_php_repo || warn "PHP deposu eklenemedi"
-  apt-get $APT_NET update -q >/dev/null 2>&1 || true
+  apt-get $LOCK $APT_NET update -q >/dev/null 2>&1 || true
 fi
 WANT=""
 for v in $PHPS; do
@@ -105,6 +110,14 @@ done
 if [ -z "$WANT" ]; then
   warn "İstenen PHP sürümleri kurulamıyor; sistemin kendi sürümü ($NATIVE) kuruluyor"
   WANT=$NATIVE
+fi
+# Eklediğimiz depo erişilemiyorsa kaldır (yoksa her apt update'te zaman aşımı + uyarı verir)
+if [ $need_repo = 1 ] && [ -e /etc/apt/sources.list.d/hostpanel-ondrej-php.sources ]; then
+  reach=0; for v in $WANT; do [ "$v" = "$NATIVE" ] || reach=1; done
+  if [ $reach = 0 ]; then
+    warn "PHP deposuna (ppa.launchpadcontent.net) erişilemiyor; depo kaydı kaldırıldı"
+    rm -f /etc/apt/sources.list.d/hostpanel-ondrej-php.sources /usr/share/keyrings/hostpanel-ondrej-php.gpg
+  fi
 fi
 PHPS=$(echo $WANT)
 for v in $PHPS; do

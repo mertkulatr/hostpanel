@@ -14,7 +14,7 @@ if [ -n "$here" ] && [ -f "$here/deploy/install.sh" ]; then
   exec bash "$here/deploy/install.sh" "$@"
 fi
 
-command -v git >/dev/null || { apt-get update -q >/dev/null; DEBIAN_FRONTEND=noninteractive apt-get install -y -q git ca-certificates >/dev/null; }
+command -v git >/dev/null || { apt-get -o DPkg::Lock::Timeout=900 update -q >/dev/null || true; DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=900 install -y -q git ca-certificates >/dev/null; }
 if [ -d "$DIR/.git" ]; then
   git -c safe.directory="$DIR" -C "$DIR" fetch -q origin "$BRANCH" && git -c safe.directory="$DIR" -C "$DIR" checkout -q "$BRANCH" && git -c safe.directory="$DIR" -C "$DIR" merge -q --ff-only "origin/$BRANCH"
 else
