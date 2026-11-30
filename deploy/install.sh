@@ -72,27 +72,45 @@ $APT install --no-install-recommends \
 systemctl enable --now nginx mariadb cron >/dev/null 2>&1
 
 say "2/8 PHP: $PHPS"
+APT_NET="-o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=2"
+add_php_repo() {
+  # Ubuntu: ondrej/php PPA. İmza anahtarı depoda (deploy/php/ondrej-php.asc, parmak izi
+  # B8DC7E53946656EFBCE4C1DD71DAEAAB4AD4CAB6), bu yüzden Launchpad API'sine bağlanılmaz.
+  # Debian: packages.sury.org
+  if [ "$ID" = ubuntu ]; then
+    grep -rqs "ppa.launchpadcontent.net/ondrej/php" /etc/apt/sources.list.d/ && return 0
+    gpg --dearmor < "$SRC/deploy/php/ondrej-php.asc" > /usr/share/keyrings/hostpanel-ondrej-php.gpg
+    printf 'Types: deb\nURIs: https://ppa.launchpadcontent.net/ondrej/php/ubuntu/\nSuites: %s\nComponents: main\nSigned-By: /usr/share/keyrings/hostpanel-ondrej-php.gpg\n' \
+      "$VERSION_CODENAME" > /etc/apt/sources.list.d/hostpanel-ondrej-php.sources
+  else
+    [ -e /etc/apt/sources.list.d/php-sury.list ] && return 0
+    curl -fsSL -m 30 --retry 2 -o /usr/share/keyrings/php-sury.gpg https://packages.sury.org/php/apt.gpg || return 1
+    echo "deb [signed-by=/usr/share/keyrings/php-sury.gpg] https://packages.sury.org/php/ $VERSION_CODENAME main" \
+      > /etc/apt/sources.list.d/php-sury.list
+  fi
+}
+has_pkg() { local o; o=$(apt-cache policy "$1" 2>/dev/null) || return 1; [[ "$o" == *"Candidate: "[0-9]* ]]; }
 need_repo=0
 for v in $PHPS; do [ "$v" = "$NATIVE" ] || need_repo=1; done
 if [ $need_repo = 1 ]; then
-  if [ "$ID" = ubuntu ]; then
-    if ! ls /etc/apt/sources.list.d/ 2>/dev/null | grep -q ondrej; then
-      $APT install --no-install-recommends software-properties-common >/dev/null
-      add-apt-repository -y ppa:ondrej/php >/dev/null
-    fi
-  else
-    if [ ! -e /etc/apt/sources.list.d/php-sury.list ]; then
-      curl -fsSL -o /usr/share/keyrings/php-sury.gpg https://packages.sury.org/php/apt.gpg
-      echo "deb [signed-by=/usr/share/keyrings/php-sury.gpg] https://packages.sury.org/php/ $VERSION_CODENAME main" \
-        > /etc/apt/sources.list.d/php-sury.list
-    fi
-  fi
-  apt-get update -q >/dev/null
+  echo "   Ek PHP sürümleri için depo ekleniyor..."
+  add_php_repo || warn "PHP deposu eklenemedi"
+  apt-get $APT_NET update -q >/dev/null 2>&1 || true
 fi
+WANT=""
 for v in $PHPS; do
-  $APT install --no-install-recommends php$v-fpm php$v-cli php$v-mysql php$v-curl php$v-gd php$v-mbstring \
-    php$v-xml php$v-zip php$v-intl php$v-bcmath php$v-opcache >/dev/null
-  $APT install --no-install-recommends php$v-imagick >/dev/null 2>&1 || true
+  if has_pkg "php$v-fpm"; then WANT="$WANT $v"
+  else warn "PHP $v paketi bulunamadı (depoya erişilemedi mi?); atlanıyor"; fi
+done
+if [ -z "$WANT" ]; then
+  warn "İstenen PHP sürümleri kurulamıyor; sistemin kendi sürümü ($NATIVE) kuruluyor"
+  WANT=$NATIVE
+fi
+PHPS=$(echo $WANT)
+for v in $PHPS; do
+  $APT $APT_NET install --no-install-recommends php$v-fpm php$v-cli php$v-mysql php$v-curl php$v-gd \
+    php$v-mbstring php$v-xml php$v-zip php$v-intl php$v-bcmath php$v-opcache >/dev/null
+  $APT $APT_NET install --no-install-recommends php$v-imagick >/dev/null 2>&1 || true
   systemctl enable --now "php$v-fpm" >/dev/null 2>&1
   echo "   PHP $v kuruldu"
 done
