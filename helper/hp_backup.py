@@ -1,0 +1,293 @@
+"""Site yedekleri: dosyalar + veritabanları tek arşivde; geri yükleme, saklama, zamanlama."""
+import json
+import os
+import re
+import shutil
+import tempfile
+import time
+from pathlib import Path
+
+from hp_core import (
+    BACKUP_DIR, WEB_ROOT, HelperError, all_states, check_bool, check_domain,
+    check_int, domain_lock, load, must, run, save, spool_create, spool_unlink, start_job,
+)
+import hp_db
+from hp_sites import du_forget
+
+NAME_RE = re.compile(r"(auto|manual|pre-restore)-\d{8}-\d{6}\.tar\.gz")
+MIN_FREE = 1 * 1024 ** 3
+
+
+def site_dir(d):
+    p = BACKUP_DIR / d
+    p.mkdir(parents=True, exist_ok=True)
+    os.chmod(BACKUP_DIR, 0o700)
+    return p
+
+
+def check_name(n):
+    if not isinstance(n, str) or not NAME_RE.fullmatch(n):
+        raise HelperError("gecersiz yedek adi")
+    return n
+
+
+def free_space():
+    s = os.statvfs(BACKUP_DIR if BACKUP_DIR.exists() else "/var/backups")
+    return s.f_bavail * s.f_frsize
+
+
+def list_backups(d):
+    p = BACKUP_DIR / d
+    if not p.is_dir():
+        return []
+    out = []
+    for f in sorted(p.glob("*.tar.gz"), reverse=True):
+        if NAME_RE.fullmatch(f.name):
+            st = f.stat()
+            meta = {}
+            mf = f.with_suffix("").with_suffix(".json")
+            if mf.exists():
+                try:
+                    meta = json.loads(mf.read_text())
+                except ValueError:
+                    pass
+            out.append({"name": f.name, "size": st.st_size, "time": int(st.st_mtime),
+                        "kind": f.name.split("-")[0], "dbs": meta.get("dbs", []),
+                        "note": meta.get("note", "")})
+    return out
+
+
+def create_backup(job, d, kind="manual", note=""):
+    with domain_lock(d):
+        st = load(d)
+        if free_space() < MIN_FREE:
+            raise HelperError("yedek icin yeterli disk alani yok (en az 1 GB bos olmali)")
+        out_dir = site_dir(d)
+        ts = time.strftime("%Y%m%d-%H%M%S")
+        name = f"{kind}-{ts}.tar.gz"
+        final = out_dir / name
+        tmp = Path(tempfile.mkdtemp(prefix=".tmp-", dir=out_dir))
+        try:
+            (tmp / "databases").mkdir()
+            for db in st["dbs"]:
+                job.log(f"Veritabani yedekleniyor: {db['name']}")
+                with open(tmp / "databases" / f"{db['name']}.sql.gz", "wb") as f:
+                    hp_db.dump_to(db["name"], f)
+            meta = {"domain": d, "created": int(time.time()), "kind": kind, "note": note[:200],
+                    "dbs": [x["name"] for x in st["dbs"]], "php": st["php"],
+                    "state": st, "format": 1}
+            (tmp / "meta.json").write_text(json.dumps(meta, indent=1))
+            job.log("Dosyalar arsivleniyor...")
+            part = out_dir / (name + ".part")
+            must(["tar", "--numeric-owner", "-czf", str(part),
+                  "--exclude", f"{d}/tmp/*", "--exclude", f"{d}/sessions/*",
+                  "-C", str(WEB_ROOT), d, "-C", str(tmp), "databases", "meta.json"],
+                 "arsivleme hatasi", timeout=7200)
+            os.chmod(part, 0o600)
+            os.replace(part, final)
+            (out_dir / f"{kind}-{ts}.json").write_text(json.dumps(
+                {k: meta[k] for k in ("domain", "created", "kind", "note", "dbs")}))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+            (out_dir / (name + ".part")).unlink(missing_ok=True)
+        size = final.stat().st_size
+        job.log(f"Yedek hazir: {name} ({size // 1024 // 1024} MB)")
+        if kind == "auto":
+            prune(d, st["backup"].get("keep", 7), job)
+        return {"name": name, "size": size}
+
+
+def prune(d, keep, job=None):
+    autos = [b for b in list_backups(d) if b["kind"] == "auto"]
+    for b in autos[keep:]:
+        delete_backup(d, b["name"])
+        if job:
+            job.log(f"Eski yedek silindi: {b['name']}")
+
+
+def delete_backup(d, name):
+    p = BACKUP_DIR / d / check_name(name)
+    p.unlink(missing_ok=True)
+    p.with_name(name[:-7] + ".json").unlink(missing_ok=True)
+
+
+def a_backup_list(p):
+    d = p.get("domain")
+    if d:
+        return list_backups(check_domain(d))
+    out = []
+    for st in all_states():
+        bl = list_backups(st["domain"])
+        out.append({"domain": st["domain"], "count": len(bl),
+                    "size": sum(b["size"] for b in bl), "last": bl[0]["time"] if bl else None,
+                    "auto": st["backup"].get("auto", False), "keep": st["backup"].get("keep", 7)})
+    return {"sites": out, "free": free_space()}
+
+
+def a_backup_create(p):
+    d = check_domain(p.get("domain"))
+    load(d)
+    note = str(p.get("note", ""))[:200]
+    return start_job("backup", f"Yedek: {d}", create_backup, d, "manual", note, domain=d)
+
+
+def a_backup_delete(p):
+    d = check_domain(p.get("domain"))
+    delete_backup(d, p.get("name"))
+    return {"deleted": p.get("name")}
+
+
+def a_backup_settings(p):
+    d = check_domain(p.get("domain"))
+    st = load(d)
+    st["backup"] = {"auto": check_bool(p.get("auto"), "auto"),
+                    "keep": check_int(p.get("keep", 7), 1, 60, "saklama sayisi")}
+    save(st)
+    return st["backup"]
+
+
+def a_backup_download(p):
+    d = check_domain(p.get("domain"))
+    name = check_name(p.get("name"))
+    src = BACKUP_DIR / d / name
+    if not src.is_file():
+        raise HelperError("yedek bulunamadi")
+    token, fd = spool_create()
+    try:
+        with open(src, "rb") as s, os.fdopen(fd, "wb") as out:
+            shutil.copyfileobj(s, out, 4 * 1024 * 1024)
+    except Exception:
+        spool_unlink(token)
+        raise
+    return {"token": token, "name": f"{d}-{name}"}
+
+
+def a_backup_restore(p):
+    d = check_domain(p.get("domain"))
+    load(d)
+    name = check_name(p.get("name"))
+    files = check_bool(p.get("files"), "files")
+    dbs = check_bool(p.get("dbs"), "dbs")
+    if not files and not dbs:
+        raise HelperError("dosya veya veritabani sec")
+    if not (BACKUP_DIR / d / name).is_file():
+        raise HelperError("yedek bulunamadi")
+    return start_job("restore", f"Geri yükleme: {d} ({name})", _restore_job, d, name, files,
+                     dbs, domain=d)
+
+
+def _restore_job(job, d, name, files, dbs):
+    job.log("Guvenlik icin once mevcut durumun yedegi aliniyor...")
+    create_backup(job, d, "pre-restore", f"{name} geri yuklemesinden once")
+    with domain_lock(d):
+        st = load(d)
+        src = BACKUP_DIR / d / name
+        tmp = Path(tempfile.mkdtemp(prefix=".restore-", dir=BACKUP_DIR / d))
+        try:
+            job.log("Arsiv aciliyor...")
+            must(["tar", "--numeric-owner", "-xzf", str(src), "-C", str(tmp)],
+                 "arsiv acilamadi", timeout=7200)
+            if files:
+                srcdir = tmp / d
+                if not srcdir.is_dir():
+                    raise HelperError("arsivde site dosyalari yok")
+                job.log("Dosyalar geri yukleniyor (rsync)...")
+                must(["rsync", "-a", "--delete", "--exclude=/tmp/", "--exclude=/sessions/",
+                      f"{srcdir}/", f"{WEB_ROOT / d}/"], "rsync hatasi", timeout=7200)
+                u = st["user"]
+                run(["chown", "-R", f"{u}:{u}", str(WEB_ROOT / d)], timeout=1200)
+                for sub in ("", "public_html"):
+                    path = WEB_ROOT / d / sub
+                    if path.is_dir():
+                        os.chown(path, os.stat(path).st_uid, _gid("www-data"))
+                        os.chmod(path, 0o750)
+                du_forget(WEB_ROOT / d)
+                job.log("Dosyalar geri yuklendi.")
+            if dbs:
+                dbdir = tmp / "databases"
+                current = {x["name"] for x in st["dbs"]}
+                for f in sorted(dbdir.glob("*.sql.gz")) if dbdir.is_dir() else []:
+                    dbname = f.name[:-7]
+                    if not hp_db.FULL_RE.fullmatch(dbname):
+                        continue
+                    if dbname not in current:
+                        if hp_db.db_exists(dbname):
+                            job.log(f"ATLANDI: {dbname} baska bir siteye/sahipsiz olarak mevcut")
+                            continue
+                        pw = hp_db.gen_password()
+                        hp_db.sql(f"CREATE DATABASE `{dbname}` CHARACTER SET utf8mb4 "
+                                  f"COLLATE utf8mb4_unicode_ci;\n"
+                                  f"CREATE USER IF NOT EXISTS '{dbname}'@'localhost' "
+                                  f"IDENTIFIED BY '{pw}';\n"
+                                  f"GRANT ALL PRIVILEGES ON `{dbname}`.* TO '{dbname}'@'localhost';")
+                        st["dbs"].append({"name": dbname, "user": dbname})
+                        save(st)
+                        job.log(f"{dbname} yeniden olusturuldu. YENI kullanici sifresi: {pw}")
+                    job.log(f"Veritabani geri yukleniyor: {dbname}")
+                    hp_db.sql(f"DROP DATABASE IF EXISTS `{dbname}`; CREATE DATABASE `{dbname}` "
+                              f"CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;")
+                    rc, out = run(["sh", "-c", 'gunzip -c "$1" | mariadb --default-character-set=utf8mb4 "$2"',
+                                   "sh", str(f), dbname], timeout=7200)
+                    if rc:
+                        raise HelperError(f"{dbname} geri yuklenemedi: {out[-400:]}")
+                job.log("Veritabanlari geri yuklendi.")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    return {"restored": name}
+
+
+def _gid(name):
+    import grp
+    return grp.getgrnam(name).gr_gid
+
+
+# ---------------- zamanlanmış yedekler ----------------
+
+def _scheduled(job):
+    sites = [st for st in all_states() if st["backup"].get("auto")]
+    job.log(f"{len(sites)} site icin otomatik yedek")
+    failed = []
+    for st in sites:
+        try:
+            create_backup(job, st["domain"], "auto")
+        except Exception as e:
+            failed.append(st["domain"])
+            job.log(f"{st['domain']}: HATA {e}")
+    panel_backup(job)
+    if failed:
+        raise HelperError("basarisiz siteler: " + ", ".join(failed))
+    return {"sites": len(sites)}
+
+
+def panel_backup(job):
+    out = BACKUP_DIR / "_panel"
+    out.mkdir(parents=True, exist_ok=True)
+    ts = time.strftime("%Y%m%d-%H%M%S")
+    tmpdb = out / f".panel-{ts}.db"
+    rc, msg = run(["sqlite3", "/opt/hostpanel/data/panel.db", f".backup '{tmpdb}'"])
+    items = ["var/lib/hostpanel-helper", "etc/nginx/hostpanel", "etc/nginx/sites-available"]
+    target = out / f"panel-{ts}.tar.gz"
+    cmd = ["tar", "-czf", str(target), "-C", "/"] + items
+    if rc == 0:
+        cmd += ["-C", str(out), tmpdb.name]
+    must(cmd, "panel yedegi alinamadi")
+    tmpdb.unlink(missing_ok=True)
+    os.chmod(target, 0o600)
+    for old in sorted(out.glob("panel-*.tar.gz"), reverse=True)[14:]:
+        old.unlink()
+    job.log(f"Panel yapilandirma yedegi: {target.name}")
+
+
+def a_backup_scheduled(p):
+    return start_job("backup", "Zamanlanmış yedekleme", _scheduled)
+
+
+ACTIONS = {
+    "backup_list": (a_backup_list, "free"),
+    "backup_create": (a_backup_create, "free"),
+    "backup_delete": (a_backup_delete, "free"),
+    "backup_settings": (a_backup_settings, "lock"),
+    "backup_download": (a_backup_download, "free"),
+    "backup_restore": (a_backup_restore, "free"),
+    "backup_scheduled": (a_backup_scheduled, "free"),
+}

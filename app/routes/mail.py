@@ -1,0 +1,174 @@
+import re
+
+from fastapi import APIRouter, Form, Request
+
+from core import act, audit, call, need, put_secret, redirect, render
+
+router = APIRouter()
+DOM = re.compile(r"[a-z0-9.-]{4,253}")
+
+
+def mdom(d):
+    from fastapi import HTTPException
+    if not DOM.fullmatch(d or ""):
+        raise HTTPException(status_code=404)
+    return d
+
+
+@router.get("/mail")
+def mail_page(request: Request):
+    u = need(request)
+    try:
+        status = call("mail_status")
+        domains = call("mail_domains") if status.get("configured") and status.get("ok") else []
+        sites = [s["domain"] for s in call("site_list")]
+    except (RuntimeError, OSError) as e:
+        return render(request, "mail.html", u, ms={}, domains=[], suggest=[], err=str(e))
+    have = {x["domain"] for x in domains}
+    return render(request, "mail.html", u, ms=status, domains=domains,
+                  suggest=[s for s in sites if s not in have])
+
+
+@router.post("/mail/setup")
+def mail_setup(request: Request, csrf: str = Form("")):
+    u = need(request, csrf)
+    return act(request, u, "mail_setup", "mailcow API", "", "/mail")
+
+
+@router.post("/mail/domains")
+def domain_add(request: Request, csrf: str = Form(""), domain: str = Form(""),
+               mailboxes: int = Form(10), quota_mb: int = Form(10240),
+               def_quota_mb: int = Form(2048), description: str = Form("")):
+    u = need(request, csrf)
+    d = domain.strip().lower()
+    try:
+        call("mail_domain_add", domain=d, mailboxes=mailboxes, quota_mb=quota_mb,
+             def_quota_mb=def_quota_mb, description=description)
+        audit(u["username"], request, "mail_domain_add", d)
+    except (RuntimeError, OSError) as e:
+        return redirect("/mail", err=str(e))
+    return redirect(f"/mail/{mdom(d)}", ok=f"{d} e-posta alan adı eklendi. DNS kayıtlarını aşağıdan kontrol et.")
+
+
+@router.get("/mail/{domain}")
+def mail_domain(request: Request, domain: str):
+    u = need(request)
+    d = mdom(domain)
+    try:
+        doms = {x["domain"]: x for x in call("mail_domains")}
+        if d not in doms:
+            return redirect("/mail", err=f"{d} mailcow'da bulunamadı")
+        boxes = call("mail_mailboxes", domain=d)
+        aliases = call("mail_aliases", domain=d)
+        dns = call("mail_dns", domain=d)
+        status = call("mail_status")
+    except (RuntimeError, OSError) as e:
+        return redirect("/mail", err=str(e))
+    return render(request, "mail_domain.html", u, d=d, dom=doms[d], boxes=boxes,
+                  aliases=aliases, dns=dns, ms=status)
+
+
+@router.post("/mail/{domain}/edit")
+def domain_edit(request: Request, domain: str, csrf: str = Form(""), mailboxes: int = Form(10),
+                quota_mb: int = Form(10240), def_quota_mb: int = Form(2048),
+                active: str = Form("")):
+    u = need(request, csrf)
+    d = mdom(domain)
+    return act(request, u, "mail_domain_edit", d, "Alan adı ayarları kaydedildi", f"/mail/{d}",
+               domain=d, mailboxes=mailboxes, quota_mb=quota_mb, def_quota_mb=def_quota_mb,
+               active=(active == "1"))
+
+
+@router.post("/mail/{domain}/delete")
+def domain_delete(request: Request, domain: str, csrf: str = Form(""), confirm: str = Form("")):
+    u = need(request, csrf)
+    d = mdom(domain)
+    if confirm.strip() != d:
+        return redirect(f"/mail/{d}", err="Silmek için alan adını aynen yaz")
+    try:
+        call("mail_domain_delete", domain=d)
+        audit(u["username"], request, "mail_domain_delete", d)
+    except (RuntimeError, OSError) as e:
+        return redirect(f"/mail/{d}", err=f"{e} (önce posta kutularını silmen gerekebilir)")
+    return redirect("/mail", ok=f"{d} silindi")
+
+
+@router.post("/mail/{domain}/mailboxes")
+def box_add(request: Request, domain: str, csrf: str = Form(""), local_part: str = Form(""),
+            name: str = Form(""), password: str = Form(""), quota_mb: int = Form(2048)):
+    u = need(request, csrf)
+    d = mdom(domain)
+    import secrets
+    pw = password or secrets.token_urlsafe(12)
+    try:
+        r = call("mail_mailbox_add", domain=d, local_part=local_part.strip().lower(), name=name,
+                 password=pw, quota_mb=quota_mb)
+        audit(u["username"], request, "mail_mailbox_add", r["username"])
+    except (RuntimeError, OSError) as e:
+        return redirect(f"/mail/{d}", err=str(e))
+    sid = put_secret(u, {"title": "Posta kutusu oluşturuldu", "items": [
+        ("E-posta", r["username"]), ("Şifre", pw), ("IMAP", f"{_host()}:993 (SSL)"),
+        ("SMTP", f"{_host()}:465 (SSL) veya 587 (STARTTLS)"),
+        ("Webmail", f"https://{_host()}/SOGo/")]})
+    return redirect(f"/mail/{d}", ok=f"{r['username']} oluşturuldu", secret=sid)
+
+
+def _host():
+    try:
+        return call("mail_status").get("hostname", "")
+    except (RuntimeError, OSError):
+        return ""
+
+
+@router.post("/mail/{domain}/mailboxes/edit")
+def box_edit(request: Request, domain: str, csrf: str = Form(""), username: str = Form(""),
+             password: str = Form(""), quota_mb: str = Form(""), name: str = Form(""),
+             active: str = Form("")):
+    u = need(request, csrf)
+    d = mdom(domain)
+    params = {"username": username, "active": active == "1", "name": name}
+    if password:
+        params["password"] = password
+    if quota_mb.strip():
+        params["quota_mb"] = quota_mb.strip()
+    return act(request, u, "mail_mailbox_edit", username, f"{username} güncellendi",
+               f"/mail/{d}", **params)
+
+
+@router.post("/mail/{domain}/mailboxes/delete")
+def box_delete(request: Request, domain: str, csrf: str = Form(""), username: str = Form(""),
+               confirm: str = Form("")):
+    u = need(request, csrf)
+    d = mdom(domain)
+    if confirm.strip() != username:
+        return redirect(f"/mail/{d}", err="Silmek için e-posta adresini aynen yaz")
+    return act(request, u, "mail_mailbox_delete", username, f"{username} silindi", f"/mail/{d}",
+               username=username)
+
+
+@router.post("/mail/{domain}/aliases")
+def alias_add(request: Request, domain: str, csrf: str = Form(""), address: str = Form(""),
+              goto: str = Form("")):
+    u = need(request, csrf)
+    d = mdom(domain)
+    addr = address.strip().lower()
+    if addr and "@" not in addr:
+        addr = f"{addr}@{d}"
+    return act(request, u, "mail_alias_add", f"{addr} -> {goto}", "Yönlendirme eklendi",
+               f"/mail/{d}", domain=d, address=addr, goto=goto)
+
+
+@router.post("/mail/{domain}/aliases/{aid}/delete")
+def alias_delete(request: Request, domain: str, aid: str, csrf: str = Form("")):
+    u = need(request, csrf)
+    d = mdom(domain)
+    return act(request, u, "mail_alias_delete", f"{d} #{aid}", "Yönlendirme silindi",
+               f"/mail/{d}", id=aid)
+
+
+@router.post("/mail/{domain}/dkim")
+def dkim_gen(request: Request, domain: str, csrf: str = Form("")):
+    u = need(request, csrf)
+    d = mdom(domain)
+    return act(request, u, "mail_dkim_generate", d, "DKIM anahtarı oluşturuldu", f"/mail/{d}",
+               domain=d)

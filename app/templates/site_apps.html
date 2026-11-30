@@ -1,0 +1,20 @@
+{% extends "site_base.html" %}
+{% from "_macros.html" import icon %}
+{% block site %}
+<section class="card">
+  <div class="card-h"><h3>{{ icon("wp") }} WordPress</h3></div>
+  {% if empty %}
+  <p>WordPress'in en son sürümü wordpress.org'dan indirilir, SHA1 ile doğrulanır, yeni bir veritabanı oluşturulur, benzersiz güvenlik anahtarlarıyla <code>wp-config.php</code> hazırlanır ve kurulum tamamlanır.</p>
+  <form method="post" action="/sites/{{ d }}/apps/wordpress" class="form-grid"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="field"><span>Site başlığı</span><input name="title" value="{{ d }}" maxlength="100"></label>
+    <label class="field"><span>Yönetici kullanıcı adı</span><input name="admin_user" required pattern="[A-Za-z0-9_.@\-]{3,60}" placeholder="ör. mert"></label>
+    <label class="field"><span>Yönetici e-postası</span><input name="admin_email" type="email" required></label>
+    <label class="field"><span>Yönetici şifresi (boş = otomatik)</span><div class="prefixed"><input name="admin_password" type="text" minlength="10" autocomplete="new-password" data-pw><button type="button" class="btn ghost xs" data-genpw>{{ icon("refresh") }}</button></div></label>
+    <div class="span3"><button class="btn primary">{{ icon("wp") }} WordPress'i kur</button>
+    <p class="hint">"admin" kullanıcı adı güvenlik nedeniyle kabul edilmez. Kurulumdan sonra bilgiler iş sayfasında gösterilir.{% if not s.ssl %} Önce <a href="/sites/{{ d }}">HTTPS'i açman</a> önerilir.{% endif %}</p></div>
+  </form>
+  {% else %}
+  <div class="alert warn">{{ icon("alert") }}<span><code>public_html</code> boş değil. Kurulum yalnızca boş bir siteye yapılabilir; mevcut dosyaları <a href="/sites/{{ d }}/files?path=public_html">dosya yöneticisinden</a> temizleyebilir veya önce <a href="/sites/{{ d }}/backups">yedek</a> alabilirsin.</span></div>
+  {% endif %}
+</section>
+{% endblock %}

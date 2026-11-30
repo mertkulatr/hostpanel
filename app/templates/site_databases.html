@@ -1,0 +1,40 @@
+{% extends "site_base.html" %}
+{% from "_macros.html" import icon, copy %}
+{% block site %}
+<section class="card">
+  <div class="card-h"><h3>{{ icon("db") }} Veritabanları</h3>{% if adminer %}<a class="btn ghost sm" href="/adminer/" target="_blank" rel="noopener">{{ icon("external") }} Adminer</a>{% endif %}</div>
+  {% if dbs %}
+  <div class="table-wrap"><table class="table"><thead><tr><th>Ad / kullanıcı</th><th>Tablo</th><th class="r">Boyut</th><th></th></tr></thead><tbody>
+  {% for x in dbs %}<tr>
+    <td><b>{{ x.name }}</b> {{ copy(x.name) }}<div class="muted sm">kullanıcı: {{ x.name }} · sunucu: localhost</div></td>
+    <td>{{ x.tables }}</td><td class="r muted">{{ x.size|size }}</td>
+    <td class="r nowrap row-actions">
+      {% if adminer %}<a class="btn ghost xs" href="/adminer/?server=localhost&username={{ x.name|urlencode }}&db={{ x.name|urlencode }}" target="_blank" rel="noopener" title="Adminer'da aç">{{ icon("external") }}</a>{% endif %}
+      <a class="btn ghost xs" href="/sites/{{ d }}/databases/{{ x.name }}/export" title="Dışa aktar (.sql.gz)">{{ icon("download") }}</a>
+      <details class="pop right"><summary class="btn ghost xs">⋯</summary><div class="pop-body col">
+        <form method="post" action="/sites/{{ d }}/databases/{{ x.name }}/import" enctype="multipart/form-data" data-confirm="İçe aktarma mevcut tabloların üzerine yazabilir. Devam edilsin mi?">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <label class="field"><span>SQL içe aktar (.sql / .sql.gz)</span><input type="file" name="file" accept=".sql,.gz" required></label>
+          <button class="btn sm">{{ icon("upload") }} İçe aktar</button></form>
+        <form method="post" action="/sites/{{ d }}/databases/{{ x.name }}/password"><input type="hidden" name="csrf" value="{{ csrf }}">
+          <label class="field"><span>Yeni şifre (boş = otomatik)</span><input name="password" type="text" autocomplete="new-password" minlength="10"></label>
+          <button class="btn sm">{{ icon("key") }} Şifreyi değiştir</button></form>
+        <form method="post" action="/sites/{{ d }}/databases/{{ x.name }}/delete"><input type="hidden" name="csrf" value="{{ csrf }}">
+          <label class="field"><span>Silmek için adı yaz</span><input name="confirm" placeholder="{{ x.name }}" autocomplete="off"></label>
+          <button class="btn danger-ghost sm">{{ icon("trash") }} Sil</button></form>
+      </div></details>
+    </td></tr>{% endfor %}
+  </tbody></table></div>
+  {% else %}<div class="empty">Bu sitenin veritabanı yok.</div>{% endif %}
+</section>
+
+<section class="card">
+  <div class="card-h"><h3>{{ icon("plus") }} Yeni veritabanı</h3></div>
+  <form method="post" action="/sites/{{ d }}/databases" class="form-grid"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="field"><span>Ad</span><div class="prefixed"><span>{{ prefix }}_</span><input name="name" pattern="[a-z0-9_]{1,32}" placeholder="uygulama" required></div></label>
+    <label class="field"><span>Şifre (boş = güçlü şifre üret)</span><div class="prefixed"><input name="password" type="text" autocomplete="new-password" minlength="10" data-pw><button type="button" class="btn ghost xs" data-genpw title="Üret">{{ icon("refresh") }}</button></div></label>
+    <div class="field"><span>&nbsp;</span><button class="btn primary">{{ icon("plus") }} Oluştur</button></div>
+  </form>
+  <p class="hint">Kullanıcı adı veritabanı adıyla aynıdır, yalnızca localhost'tan bağlanabilir ve yalnızca kendi veritabanına erişebilir. Karakter seti utf8mb4.</p>
+</section>
+{% endblock %}

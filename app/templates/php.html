@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+{% block title %}PHP{% endblock %}
+{% block crumb %}PHP (sunucu geneli){% endblock %}
+{% block actions %}<form method="post" action="/php/check"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm">{{ icon("refresh") }} Güncellemeleri denetle</button></form>{% endblock %}
+{% block body %}
+<nav class="tabs" data-tabs>{% for v in vers %}<a href="#php-{{ v.version|replace('.', '') }}" class="{% if loop.first %}active{% endif %}">PHP {{ v.version }}</a>{% endfor %}</nav>
+{% for v in vers %}
+<div class="tab-panel" id="php-{{ v.version|replace('.', '') }}" {% if not loop.first %}hidden{% endif %}>
+<div class="grid two">
+<section class="card">
+  <div class="card-h"><h3>{{ icon("code") }} PHP {{ v.version }} <small class="muted">{{ v.installed }}</small></h3>
+    <form method="post" action="/php/update" data-confirm="PHP {{ v.version }} paketleri güncellensin mi?"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ v.version }}">
+      <button class="btn ghost sm">Paketleri güncelle</button></form></div>
+  <h4>Modüller</h4>
+  <div class="mods">{% for m in modules %}{% set on = m in v.modules %}
+    <form method="post" action="/php/module" class="inline" data-confirm="php{{ v.version }}-{{ m }} {{ 'kaldırılsın' if on else 'kurulsun' }} mı?"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="version" value="{{ v.version }}"><input type="hidden" name="module" value="{{ m }}"><input type="hidden" name="action" value="{{ 'remove' if on else 'install' }}">
+      <button class="mod {{ 'on' if on else '' }}" title="{{ 'Kaldır' if on else 'Kur' }}">{% if on %}{{ icon("check") }}{% else %}{{ icon("plus") }}{% endif %} {{ m }}</button></form>{% endfor %}</div>
+  {% set extra = v.modules|reject("in", modules)|list %}
+  {% if extra %}<p class="hint">Diğer kurulu paketler: {{ extra|join(", ") }}</p>{% endif %}
+</section>
+<section class="card">
+  <div class="card-h"><h3>{{ icon("settings") }} Varsayılan ayarlar</h3></div>
+  <form method="post" action="/php/ini" class="form-grid two-col"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ v.version }}">
+    {% for key, label, ph in fields %}<label class="field"><span>{{ label }}</span><input name="{{ key|replace('.', '_') }}" value="{{ v.ini.get(key, '') }}" placeholder="{{ ph }}"></label>{% endfor %}
+    <div class="span2"><button class="btn primary">Kaydet</button>
+    <p class="hint">Boş = paket varsayılanı. Bu sürümü kullanan tüm siteleri etkiler; site bazlı ayarlar bunun üzerine yazar.</p></div>
+  </form>
+</section>
+</div></div>
+{% endfor %}
+{% endblock %}

@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+{% block title %}Hata {{ code }}{% endblock %}
+{% block body %}
+<div class="empty big">
+  <div class="code-big">{{ code }}</div>
+  <p>{{ message }}</p>
+  <a class="btn primary" href="/">{{ icon("home") }} Ana sayfa</a>
+</div>
+{% endblock %}

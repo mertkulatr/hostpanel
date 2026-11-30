@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+{% block title %}Yedekler{% endblock %}
+{% block crumb %}Yedekler{% endblock %}
+{% block actions %}<form method="post" action="/backups/run-scheduled" data-confirm="Otomatik yedeklemesi açık tüm siteler şimdi yedeklensin mi?"><input type="hidden" name="csrf" value="{{ csrf }}">
+  <button class="btn primary sm">{{ icon("archive") }} Zamanlanmış yedeklemeyi şimdi çalıştır</button></form>{% endblock %}
+{% block body %}
+<section class="card">
+  <div class="card-h"><h3>{{ icon("archive") }} Site yedekleri</h3><span class="muted">Boş alan: {{ data.free|size }}</span></div>
+  {% if data.sites %}
+  <div class="table-wrap"><table class="table"><thead><tr><th>Site</th><th>Otomatik</th><th>Saklama</th><th>Yedek sayısı</th><th>Son yedek</th><th class="r">Toplam</th><th></th></tr></thead><tbody>
+  {% for x in data.sites %}<tr>
+    <td><a class="strong" href="/sites/{{ x.domain }}/backups">{{ x.domain }}</a></td>
+    <td>{% if x.auto %}<span class="badge ok">her gece</span>{% else %}<span class="badge muted">kapalı</span>{% endif %}</td>
+    <td>{{ x.keep }}</td><td>{{ x.count }}</td>
+    <td>{% if x.last %}{{ x.last|dt }} <span class="muted">({{ x.last|ago }})</span>{% else %}<span class="badge warn">hiç yok</span>{% endif %}</td>
+    <td class="r muted">{{ x.size|size }}</td>
+    <td class="r"><a class="btn ghost xs" href="/sites/{{ x.domain }}/backups">Yönet</a></td></tr>{% endfor %}
+  </tbody></table></div>
+  {% else %}<div class="empty">Henüz site yok.</div>{% endif %}
+</section>
+<section class="card">
+  <div class="card-h"><h3>{{ icon("shield") }} Nasıl çalışır?</h3></div>
+  <ul class="list">
+    <li>Otomatik yedekleme her gece <b>03:30</b>'da çalışır (systemd zamanlayıcısı, kaçırılırsa açılışta tamamlanır).</li>
+    <li>Her yedek site dosyalarını ve sitenin tüm veritabanlarını içerir; eski otomatik yedekler saklama sayısına göre silinir.</li>
+    <li>Panel yapılandırması (site durumları, nginx dosyaları, panel veritabanı) da her gece <code>/var/backups/hostpanel/_panel</code> altına yedeklenir (son 14).</li>
+    <li>Geri yüklemeden önce mevcut durumun yedeği otomatik alınır, böylece geri yükleme de geri alınabilir.</li>
+    <li>Silinen sitelerin dosyaları (kalıcı silme seçilmediyse) <code>/var/backups/hostpanel/_deleted</code> altında tutulur.</li>
+  </ul>
+  <p class="hint">Not: Yedekler aynı sunucudadır. Disk arızasına karşı önemli yedekleri indirip başka bir yerde de sakla.</p>
+</section>
+{% endblock %}

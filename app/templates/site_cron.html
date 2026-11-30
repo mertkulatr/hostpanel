@@ -1,0 +1,35 @@
+{% extends "site_base.html" %}
+{% from "_macros.html" import icon %}
+{% block site %}
+<section class="card">
+  <div class="card-h"><h3>{{ icon("clock") }} Zamanlanmış görevler</h3></div>
+  {% if s.cron %}
+  <div class="table-wrap"><table class="table"><thead><tr><th>Zamanlama</th><th>Komut</th><th>Durum</th><th></th></tr></thead><tbody>
+  {% for j in s.cron %}<tr>
+    <td><code>{{ j.schedule }}</code>{% if j.note %}<div class="muted sm">{{ j.note }}</div>{% endif %}</td>
+    <td><code class="wrap">{{ j.command }}</code></td>
+    <td>{% if j.enabled %}<span class="badge ok">etkin</span>{% else %}<span class="badge muted">durduruldu</span>{% endif %}</td>
+    <td class="r nowrap">
+      <form method="post" action="/sites/{{ d }}/cron/{{ j.id }}/toggle" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="btn ghost xs">{{ "Durdur" if j.enabled else "Başlat" }}</button></form>
+      <form method="post" action="/sites/{{ d }}/cron/{{ j.id }}/delete" class="inline" data-confirm="Görev silinsin mi?"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="btn ghost xs">{{ icon("trash") }}</button></form></td></tr>{% endfor %}
+  </tbody></table></div>
+  {% else %}<div class="empty">Henüz görev yok.</div>{% endif %}
+</section>
+<section class="card">
+  <div class="card-h"><h3>{{ icon("plus") }} Yeni görev</h3></div>
+  <form method="post" action="/sites/{{ d }}/cron" class="form-grid"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="field"><span>Sıklık</span><select name="preset" data-cron-preset>
+      <option value="*/5 * * * *">5 dakikada bir</option><option value="*/15 * * * *">15 dakikada bir</option>
+      <option value="@hourly">Saatte bir</option><option value="@daily" selected>Günde bir (gece yarısı)</option>
+      <option value="0 3 * * *">Her gün 03:00</option><option value="@weekly">Haftada bir</option>
+      <option value="@monthly">Ayda bir</option><option value="custom">Özel...</option></select></label>
+    <label class="field" data-cron-custom hidden><span>Cron ifadesi (dk saat gün ay haftagünü)</span><input name="schedule" placeholder="*/10 * * * *"></label>
+    <label class="field"><span>Not</span><input name="note" maxlength="100" placeholder="ör. WordPress cron"></label>
+    <label class="field span3"><span>Komut</span><input name="command" required maxlength="1000" placeholder="php /var/www/{{ d }}/public_html/wp-cron.php" class="mono"></label>
+    <div class="span3"><button class="btn primary">{{ icon("plus") }} Ekle</button>
+      <p class="hint">Komut site kullanıcısı (<code>{{ s.user }}</code>) olarak çalışır. Çıktıyı kaydetmek için sonuna <code>&gt;&gt; /var/www/{{ d }}/logs/cron.log 2&gt;&amp;1</code> ekle.</p></div>
+  </form>
+</section>
+{% endblock %}

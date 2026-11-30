@@ -1,0 +1,180 @@
+(function () {
+  "use strict";
+  const $ = (s, r) => (r || document).querySelector(s);
+  const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+
+  // Onay isteyen formlar ve düğmeler
+  document.addEventListener("submit", (e) => {
+    const f = e.target;
+    const btn = e.submitter;
+    const msg = (btn && btn.dataset.confirm) || f.dataset.confirm;
+    if (msg && !confirm(msg)) { e.preventDefault(); return; }
+    if (btn && !f.dataset.noLock) setTimeout(() => { btn.disabled = true; }, 0);
+  }, true);
+
+  // Mobil menü
+  $$("[data-open-side]").forEach((b) => b.addEventListener("click", () => document.body.classList.add("side-open")));
+  $$("[data-close-side]").forEach((b) => b.addEventListener("click", () => document.body.classList.remove("side-open")));
+
+  // Açılır menüler: dışarı tıklanınca kapan
+  document.addEventListener("click", (e) => {
+    $$("details.pop[open]").forEach((d) => { if (!d.contains(e.target)) d.removeAttribute("open"); });
+  });
+
+  // Panoya kopyala
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-copy]");
+    if (!b) return;
+    const text = b.dataset.copy;
+    const done = () => { b.classList.add("copied"); b.title = "Kopyalandı"; setTimeout(() => b.classList.remove("copied"), 1200); };
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(done);
+    else { const t = document.createElement("textarea"); t.value = text; document.body.appendChild(t); t.select(); document.execCommand("copy"); t.remove(); done(); }
+  });
+
+  // Şifre üret
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-genpw]");
+    if (!b) return;
+    const input = b.parentElement.querySelector("[data-pw]");
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+    const arr = new Uint32Array(20); crypto.getRandomValues(arr);
+    input.value = Array.from(arr, (n) => chars[n % chars.length]).join("");
+    input.type = "text";
+  });
+
+  // Tablo filtresi
+  $$("[data-filter]").forEach((inp) => {
+    const table = $(inp.dataset.filter);
+    if (!table) return;
+    inp.addEventListener("input", () => {
+      const q = inp.value.toLowerCase();
+      $$("tbody tr", table).forEach((tr) => { tr.hidden = q && !tr.textContent.toLowerCase().includes(q); });
+    });
+  });
+
+  // Sekmeler (sayfa içi)
+  $$("[data-tabs]").forEach((nav) => {
+    const show = (id) => {
+      $$("a", nav).forEach((a) => a.classList.toggle("active", a.getAttribute("href") === id));
+      $$(".tab-panel").forEach((p) => { p.hidden = "#" + p.id !== id; });
+    };
+    $$("a", nav).forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); show(a.getAttribute("href")); history.replaceState(null, "", a.getAttribute("href")); }));
+    if (location.hash && $(location.hash)) show(location.hash);
+  });
+
+  // Cron ön ayarı
+  $$("[data-cron-preset]").forEach((sel) => {
+    const custom = $("[data-cron-custom]");
+    const upd = () => { custom.hidden = sel.value !== "custom"; };
+    sel.addEventListener("change", upd); upd();
+  });
+
+  // Log sonuna kaydır
+  $$("[data-scroll-end]").forEach((p) => { p.scrollTop = p.scrollHeight; });
+
+  // Editör: Tab girintisi, Ctrl+S, imleç konumu
+  $$("textarea[data-tab]").forEach((ta) => {
+    ta.addEventListener("keydown", (e) => {
+      if (e.key === "Tab" && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        const s = ta.selectionStart, en = ta.selectionEnd;
+        ta.setRangeText("    ", s, en, "end");
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        const f = ta.form; if (f) f.requestSubmit ? f.requestSubmit() : f.submit();
+      }
+    });
+    const pos = $("[data-pos]");
+    if (pos) {
+      const upd = () => {
+        const before = ta.value.slice(0, ta.selectionStart).split("\n");
+        pos.textContent = "Satır " + before.length + ", Sütun " + (before[before.length - 1].length + 1);
+      };
+      ["keyup", "click", "input"].forEach((ev) => ta.addEventListener(ev, upd));
+    }
+    let dirty = false;
+    ta.addEventListener("input", () => { dirty = true; });
+    if (ta.form) ta.form.addEventListener("submit", () => { dirty = false; });
+    window.addEventListener("beforeunload", (e) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
+  });
+
+  // Dosya seçimi (toplu işlemler)
+  const selall = $("[data-selall]");
+  const bar = $("[data-bulkbar]");
+  const updSel = () => {
+    const n = $$("[data-sel]:checked").length;
+    if (bar) { bar.hidden = n === 0; $("[data-selcount]", bar).textContent = n + " seçili"; }
+  };
+  if (selall) selall.addEventListener("change", () => { $$("[data-sel]").forEach((c) => { c.checked = selall.checked; }); updSel(); });
+  $$("[data-sel]").forEach((c) => c.addEventListener("change", updSel));
+
+  // Yükleme: ilerleme çubuğu + sürükle bırak
+  const up = $("[data-upload]");
+  if (up) {
+    const input = $("input[type=file]", up);
+    const prog = $(".up-prog", up), msg = $(".up-msg", up);
+    const send = (files) => {
+      if (!files.length) return;
+      const fd = new FormData(up);
+      fd.delete("files");
+      Array.from(files).forEach((f) => fd.append("files", f, f.name));
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", up.action);
+      xhr.setRequestHeader("X-Requested-With", "fetch");
+      prog.hidden = false; prog.value = 0;
+      msg.textContent = files.length + " dosya yükleniyor...";
+      xhr.upload.onprogress = (e) => { if (e.lengthComputable) prog.value = Math.round(100 * e.loaded / e.total); };
+      xhr.onload = () => {
+        let r = null; try { r = JSON.parse(xhr.responseText); } catch (_) { }
+        const path = (new FormData(up)).get("path") || "";
+        const q = new URLSearchParams({ path: path });
+        if (r && r.done && r.done.length) q.set("ok", r.done.length + " dosya yüklendi");
+        if (r && r.errors && r.errors.length) q.set("err", r.errors.join("; ").slice(0, 380));
+        if (!r) q.set("err", "Yükleme başarısız (HTTP " + xhr.status + ")");
+        location.href = location.pathname + "?" + q.toString();
+      };
+      xhr.onerror = () => { msg.textContent = "Bağlantı hatası"; prog.hidden = true; };
+      xhr.send(fd);
+    };
+    input.addEventListener("change", () => send(input.files));
+    const dz = $("[data-dropzone]");
+    let depth = 0;
+    document.addEventListener("dragenter", (e) => { if (e.dataTransfer && Array.from(e.dataTransfer.types).includes("Files")) { depth++; dz.hidden = false; } });
+    document.addEventListener("dragleave", () => { depth = Math.max(0, depth - 1); if (!depth) dz.hidden = true; });
+    document.addEventListener("dragover", (e) => { e.preventDefault(); });
+    document.addEventListener("drop", (e) => { e.preventDefault(); depth = 0; dz.hidden = true; if (e.dataTransfer.files.length) send(e.dataTransfer.files); });
+  }
+
+  // Arka plan işi takibi
+  const job = $("[data-job]");
+  if (job && job.dataset.status === "running") {
+    const log = $("[data-job-log]", job), st = $("[data-job-state]", job);
+    const tick = () => {
+      fetch("/jobs/" + job.dataset.job + ".json", { credentials: "same-origin" })
+        .then((r) => r.json()).then((j) => {
+          log.textContent = (j.log || []).join("\n");
+          log.scrollTop = log.scrollHeight;
+          if (j.status !== "running") { location.reload(); return; }
+          setTimeout(tick, 1500);
+        }).catch(() => setTimeout(tick, 4000));
+    };
+    setTimeout(tick, 1000);
+    if (st) st.setAttribute("aria-live", "polite");
+  }
+
+  // Canlı istatistikler (genel bakış)
+  const live = $("[data-live]");
+  if (live) {
+    const set = (k, v) => { const el = $('[data-k="' + k + '"]', live); if (el) { if (el.tagName === "PROGRESS") el.value = v; else el.textContent = v; } };
+    setInterval(() => {
+      if (document.hidden) return;
+      fetch(live.dataset.live, { credentials: "same-origin" }).then((r) => r.json()).then((s) => {
+        if (s.error) return;
+        set("cpu", s.cpu); set("cpu-bar", s.cpu); set("load", s.load[0].toFixed(2));
+        const mem = Math.round(100 * (s.mem_total - s.mem_avail) / s.mem_total);
+        set("mem", mem); set("mem-bar", mem);
+      }).catch(() => { });
+    }, 5000);
+  }
+})();

@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Giriş{% endblock %}
+{% block body %}
+<div class="login-wrap">
+  <form class="card login" method="post" action="/login">
+    <div class="login-brand"><span class="logo lg">H</span><div><h1>Hostpanel</h1><p class="muted">Sunucu yönetim paneli</p></div></div>
+    <input type="hidden" name="next" value="{{ next or '/' }}">
+    <label class="field"><span>Kullanıcı adı</span><input name="username" autocomplete="username" autofocus required></label>
+    <label class="field"><span>Şifre</span><input name="password" type="password" autocomplete="current-password" required></label>
+    <label class="field"><span>2FA kodu</span><input name="otp" maxlength="12" autocomplete="one-time-code" placeholder="123456 veya kurtarma kodu" required></label>
+    <button class="btn primary block">Giriş yap</button>
+  </form>
+</div>
+{% endblock %}

@@ -1,0 +1,95 @@
+{% extends "site_base.html" %}
+{% from "_macros.html" import icon, copy %}
+{% block site %}
+<div class="grid two">
+  <section class="card">
+    <div class="card-h"><h3>{{ icon("lock") }} SSL (HTTPS)</h3></div>
+    {% if s.ssl %}
+      {% set left = s.ssl_expires|days %}
+      <p>Let's Encrypt sertifikası <b>etkin</b>{% if s.ssl.www %} (www dahil){% endif %}.</p>
+      <dl class="kv"><dt>Bitiş</dt><dd>{{ s.ssl_expires|dt }} {% if left is not none %}<span class="badge {{ 'warn' if left < 14 else 'ok' }}">{{ left }} gün</span>{% endif %}</dd>
+      <dt>Yenileme</dt><dd>Otomatik (certbot zamanlayıcısı)</dd></dl>
+      <form method="post" action="/sites/{{ d }}/ssl/off" data-confirm="HTTPS kapatılsın mı? Site HTTP'ye döner."><input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="btn danger-ghost sm">HTTPS'i kapat</button></form>
+    {% else %}
+      <p>Ücretsiz Let's Encrypt sertifikası alıp HTTPS'i tek tıkla aç. HTTP istekleri otomatik HTTPS'e yönlendirilir.</p>
+      <form method="post" action="/sites/{{ d }}/ssl"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <label class="check"><input type="checkbox" name="www" value="1" {% if dns and dns.records[1].ips %}checked{% endif %}> www.{{ d }} için de sertifika al</label>
+        <button class="btn primary">{{ icon("lock") }} Sertifika al ve HTTPS'i aç</button></form>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <div class="card-h"><h3>{{ icon("globe") }} DNS durumu</h3></div>
+    {% if dns %}
+    <table class="table compact"><thead><tr><th>Ad</th><th>A kaydı</th><th></th></tr></thead><tbody>
+    {% for r in dns.records %}<tr><td>{{ r.name }}</td><td><code>{{ r.ips|join(", ") or "yok" }}</code></td>
+      <td>{% if r.ok %}<span class="badge ok">{{ icon("check") }} doğru</span>{% elif r.ips %}<span class="badge warn">farklı IP</span>{% else %}<span class="badge danger">kayıt yok</span>{% endif %}</td></tr>{% endfor %}
+    </tbody></table>
+    <p class="hint">Sunucu IP adresi: <code>{{ dns.server_ip or "?" }}</code> {% if dns.server_ip %}{{ copy(dns.server_ip) }}{% endif %} — alan adı sağlayıcında A kaydını bu adrese yönlendir.</p>
+    {% else %}<p class="muted">DNS bilgisi alınamadı.</p>{% endif %}
+  </section>
+</div>
+
+<div class="grid two">
+  <section class="card">
+    <div class="card-h"><h3>{{ icon("shield") }} Güvenlik</h3></div>
+    <form method="post" action="/sites/{{ d }}/hardening"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="check"><input type="checkbox" name="block_exec" value="1" {% if s.block_exec %}checked{% endif %}> Komut çalıştırma fonksiyonlarını kapat</label>
+      <p class="hint">exec, system, shell_exec, passthru, proc_open, popen, pcntl_exec, dl. Bazı yedekleme eklentileri ve görsel araçları bunlara ihtiyaç duyar; sorun yaşarsan yalnızca bu site için kapat.</p>
+      <button class="btn sm">Kaydet</button></form>
+    <dl class="kv mt"><dt>İzolasyon</dt><dd>Ayrı Linux kullanıcısı ({{ s.user }}), open_basedir</dd>
+      <dt>Web kökü</dt><dd><code>/var/www/{{ d }}/public_html</code></dd>
+      <dt>Oluşturulma</dt><dd>{{ s.created|dt }}</dd></dl>
+  </section>
+
+  <section class="card">
+    <div class="card-h"><h3>{{ icon("activity") }} Hızlı erişim</h3></div>
+    <div class="quick">
+      <a href="/sites/{{ d }}/files">{{ icon("folder") }}<span>Dosya yöneticisi</span></a>
+      <a href="/sites/{{ d }}/databases">{{ icon("db") }}<span>Veritabanları ({{ s.dbs|length }})</span></a>
+      <a href="/sites/{{ d }}/backups">{{ icon("archive") }}<span>Yedekler</span></a>
+      <a href="/sites/{{ d }}/stats">{{ icon("activity") }}<span>İstatistik</span></a>
+      <a href="/sites/{{ d }}/apps">{{ icon("wp") }}<span>WordPress kur</span></a>
+      <a href="/mail">{{ icon("mail") }}<span>E-posta</span></a>
+    </div>
+  </section>
+</div>
+
+<section class="card">
+  <div class="card-h"><h3>{{ icon("copy") }} Klonla (staging kopyası)</h3></div>
+  <p>Sitenin dosyalarını, ayarlarını ve istersen veritabanlarını yeni bir alan adına kopyala. Değişiklikleri canlı siteye dokunmadan denemek için idealdir.</p>
+  <form method="post" action="/sites/{{ d }}/clone" class="form-grid"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="field span2"><span>Yeni alan adı</span><input name="target" required placeholder="staging.{{ d }}" autocomplete="off"></label>
+    <div class="field checks"><span>&nbsp;</span><label class="check"><input type="checkbox" name="copy_dbs" value="1" checked> Veritabanlarını da kopyala ({{ s.dbs|length }})</label></div>
+    <div class="span3"><button class="btn">{{ icon("copy") }} Klonla</button>
+    <p class="hint">Kopya veritabanları yeni adlar ve yeni şifrelerle oluşturulur. WordPress sitelerinde <code>wp-config.php</code> ve site adresi (siteurl/home) otomatik güncellenir. Yeni alan adının DNS kaydını sonra yönlendirebilirsin.</p></div>
+  </form>
+</section>
+
+<section class="card">
+  <div class="card-h"><h3>{{ icon("power") }} Yayın durumu</h3></div>
+  {% if s.suspended %}
+  <p>Site şu an <span class="badge danger">askıda</span>. Ziyaretçiler "geçici olarak hizmet dışı" sayfası görüyor (HTTP 503); dosyalar ve veritabanları olduğu gibi duruyor.</p>
+  <form method="post" action="/sites/{{ d }}/suspend"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="suspended" value="0">
+    <button class="btn primary">{{ icon("power") }} Siteyi yeniden yayına al</button></form>
+  {% else %}
+  <p>Site <span class="badge ok">yayında</span>. Bakım sırasında veya ödeme/kötüye kullanım durumunda siteyi geçici olarak askıya alabilirsin. Dosyalara ve veritabanına dokunulmaz; SSL yenilemeleri çalışmaya devam eder.</p>
+  <form method="post" action="/sites/{{ d }}/suspend" class="row" data-confirm="{{ d }} askıya alınsın mı? Ziyaretçiler bakım sayfası görecek."><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="suspended" value="1">
+    <input name="note" placeholder="Not (isteğe bağlı, yalnızca panelde görünür)" maxlength="200" class="grow"><button class="btn danger-ghost">Askıya al</button></form>
+  {% endif %}
+</section>
+
+<section class="card danger-zone">
+  <div class="card-h"><h3>{{ icon("trash") }} Siteyi sil</h3></div>
+  <form method="post" action="/sites/{{ d }}/delete" class="form-grid" data-confirm="{{ d }} kalıcı olarak silinsin mi?">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="field"><span>Onay için alan adını yaz</span><input name="confirm" autocomplete="off" placeholder="{{ d }}"></label>
+    <div class="field checks span2">
+      <label class="check"><input type="checkbox" name="delete_files" value="1"> Dosyaları kalıcı olarak sil <span class="muted">(işaretlenmezse arşivlenir)</span></label>
+      <label class="check"><input type="checkbox" name="delete_dbs" value="1"> Veritabanlarını da sil ({{ s.dbs|length }})</label>
+    </div>
+    <div class="span3"><button class="btn danger">{{ icon("trash") }} Siteyi sil</button></div>
+  </form>
+</section>
+{% endblock %}

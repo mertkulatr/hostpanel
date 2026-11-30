@@ -1,0 +1,137 @@
+#!/usr/bin/python3
+"""Hostpanel yetkili yardımcı servisi.
+
+Unix soketi üzerinden yalnızca root ve hostpanel kullanıcısından gelen JSON istekleri kabul
+eder. Her işlem modüllerdeki ACTIONS tablosunda tanımlıdır:
+  "lock" -> CONFIG_LOCK altında (nginx/php-fpm/kullanıcı değişiklikleri)
+  "free" -> kilitsiz (okuma işlemleri veya kendi kilidini yöneten arka plan işleri)
+"""
+import json
+import os
+import shutil
+import socket
+import socketserver
+import struct
+import sys
+import threading
+import time
+import traceback
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import hp_core  # noqa: E402
+from hp_core import (  # noqa: E402
+    CONFIG_LOCK, CUSTOM_DIR, GLOBAL_DIR, PHP_DIR, STATE_DIR, BACKUP_DIR, SPOOL_DIR, HelperError,
+    panel_uid,
+)
+import hp_sites, hp_files, hp_db, hp_backup, hp_cron, hp_system, hp_mail, hp_apps, hp_siteext, hp_clone  # noqa
+
+SOCK = os.environ.get("HP_SOCK", "/run/hostpanel/helper.sock")
+MAX_REQ = 8 * 1024 * 1024
+
+ACTIONS = {}
+for mod in (hp_core, hp_sites, hp_files, hp_db, hp_backup, hp_cron, hp_system, hp_mail, hp_apps,
+            hp_siteext, hp_clone):
+    for name, spec in mod.ACTIONS.items():
+        if name in ACTIONS:
+            raise SystemExit(f"cift tanimli islem: {name}")
+        ACTIONS[name] = spec
+ACTIONS["ping"] = (lambda p: {"pong": True, "actions": len(ACTIONS)}, "free")
+
+
+def dispatch(req):
+    name = req.get("action")
+    spec = ACTIONS.get(name)
+    if not spec:
+        raise HelperError("bilinmeyen islem")
+    fn, mode = spec
+    params = req.get("params") or {}
+    if not isinstance(params, dict):
+        raise HelperError("gecersiz parametre")
+    if mode == "lock":
+        with CONFIG_LOCK:
+            return fn(params)
+    return fn(params)
+
+
+class Handler(socketserver.StreamRequestHandler):
+    def handle(self):
+        self.request.settimeout(300)
+        pid, uid, gid = struct.unpack(
+            "3i", self.request.getsockopt(
+                socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")))
+        if uid not in ALLOWED_UIDS:
+            return
+        try:
+            line = self.rfile.readline(MAX_REQ + 1)
+            if len(line) > MAX_REQ:
+                raise HelperError("istek cok buyuk")
+            req = json.loads(line)
+            resp = {"ok": True, "data": dispatch(req)}
+        except HelperError as e:
+            resp = {"ok": False, "error": str(e)}
+        except (ValueError, KeyError, TypeError) as e:
+            traceback.print_exc()
+            resp = {"ok": False, "error": f"gecersiz istek: {e}"}
+        except Exception:
+            traceback.print_exc()
+            resp = {"ok": False, "error": "ic hata (gunluge bakin: journalctl -u hostpanel-helper)"}
+        try:
+            self.wfile.write((json.dumps(resp) + "\n").encode())
+        except (BrokenPipeError, ConnectionResetError, socket.timeout):
+            pass
+
+
+class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    daemon_threads = True
+
+
+def janitor():
+    """Eski spool dosyalarını (2 saatten eski) temizler."""
+    while True:
+        try:
+            if SPOOL_DIR.is_dir() and not SPOOL_DIR.is_symlink():
+                now = time.time()
+                dfd = os.open(SPOOL_DIR, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                try:
+                    for n in os.listdir(dfd):
+                        try:
+                            st = os.stat(n, dir_fd=dfd, follow_symlinks=False)
+                            if now - st.st_mtime > 7200:
+                                os.unlink(n, dir_fd=dfd)
+                        except OSError:
+                            pass
+                finally:
+                    os.close(dfd)
+        except Exception:
+            traceback.print_exc()
+        time.sleep(600)
+
+
+def main():
+    global ALLOWED_UIDS
+    ALLOWED_UIDS = {0, panel_uid()}
+    for d in (STATE_DIR, CUSTOM_DIR, PHP_DIR, GLOBAL_DIR):
+        d.mkdir(parents=True, exist_ok=True)
+    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    os.chmod(BACKUP_DIR, 0o700)
+    os.chmod(STATE_DIR, 0o700)
+    if not SPOOL_DIR.exists():
+        SPOOL_DIR.mkdir(mode=0o700)
+        shutil.chown(SPOOL_DIR, "hostpanel", "hostpanel")
+    hp_core.load_jobs()
+    hp_siteext.ensure_pages()
+    try:
+        os.unlink(SOCK)
+    except FileNotFoundError:
+        pass
+    srv = Server(SOCK, Handler)
+    shutil.chown(SOCK, "root", "hostpanel")
+    os.chmod(SOCK, 0o660)
+    threading.Thread(target=janitor, daemon=True).start()
+    print(f"hostpanel-helper hazir, {len(ACTIONS)} islem", flush=True)
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

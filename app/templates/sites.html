@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, ssl_badge %}
+{% block title %}Siteler{% endblock %}
+{% block crumb %}Siteler{% endblock %}
+{% block body %}
+<section class="card">
+  <div class="card-h"><h3>{{ icon("globe") }} Siteler <span class="count">{{ sites|length }}</span></h3>
+    <input class="filter" type="search" placeholder="Ara..." data-filter="#site-table"></div>
+  {% if sites %}
+  <div class="table-wrap"><table class="table" id="site-table"><thead><tr><th>Alan adı</th><th>PHP</th><th>SSL</th><th>Veritabanı</th><th>Oto. yedek</th><th class="r">Disk</th><th></th></tr></thead><tbody>
+  {% for x in sites %}<tr>
+    <td><a class="strong" href="/sites/{{ x.domain }}">{{ x.domain }}</a>{% if x.suspended %} <span class="badge danger">askıda</span>{% endif %}{% if x.aliases %} <span class="badge muted" title="alias">+{{ x.aliases }}</span>{% endif %}
+      <a class="muted ml" href="{{ 'https' if x.ssl else 'http' }}://{{ x.domain }}" target="_blank" rel="noopener" title="Siteyi aç">{{ icon("external", "sm") }}</a></td>
+    <td><span class="badge muted">PHP {{ x.php }}</span></td>
+    <td>{{ ssl_badge(x) }}</td>
+    <td>{{ x.dbs }}</td>
+    <td>{% if x.auto_backup %}<span class="badge ok">açık</span>{% else %}<span class="badge muted">kapalı</span>{% endif %}</td>
+    <td class="r muted">{{ x.disk|size }}</td>
+    <td class="r nowrap"><a class="btn ghost xs" href="/sites/{{ x.domain }}/files" title="Dosyalar">{{ icon("folder") }}</a>
+      <a class="btn ghost xs" href="/sites/{{ x.domain }}/databases" title="Veritabanları">{{ icon("db") }}</a>
+      <a class="btn ghost xs" href="/sites/{{ x.domain }}/backups" title="Yedekler">{{ icon("archive") }}</a></td>
+  </tr>{% endfor %}
+  </tbody></table></div>
+  {% else %}<div class="empty">Henüz site yok.</div>{% endif %}
+</section>
+
+<section class="card" id="yeni">
+  <div class="card-h"><h3>{{ icon("plus") }} Yeni site</h3></div>
+  <form method="post" action="/sites" class="form-grid">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="field span2"><span>Alan adı</span><input name="domain" placeholder="ornek.com veya alt.ornek.com" required pattern="[A-Za-z0-9.\-:/]{4,260}" autocomplete="off"></label>
+    <label class="field"><span>PHP sürümü</span><select name="php">{% for v in versions %}<option value="{{ v }}" {% if v == "8.3" %}selected{% endif %}>PHP {{ v }}</option>{% endfor %}</select></label>
+    <div class="field span3 checks">
+      <label class="check"><input type="checkbox" name="create_db" value="1"> Bir MySQL veritabanı da oluştur</label>
+      <label class="check"><input type="checkbox" name="wordpress" value="1"> Ardından WordPress kur</label>
+    </div>
+    <div class="span3"><button class="btn primary">{{ icon("plus") }} Siteyi oluştur</button>
+    <p class="hint">Site için ayrı bir Linux kullanıcısı, PHP-FPM havuzu ve nginx yapılandırması oluşturulur. www.{alan adı} otomatik eklenir.
+    {% if info.ip %}Alan adının A kaydı <code>{{ info.ip }}</code> adresine işaret etmeli.{% endif %}</p></div>
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,47 @@
+{% extends "site_base.html" %}
+{% from "_macros.html" import icon %}
+{% block site %}
+<div class="row wrap mb">
+  {% for n in [7, 14, 30] %}<a class="btn sm {{ 'primary' if n == days else 'ghost' }}" href="/sites/{{ d }}/stats?days={{ n }}">Son {{ n }} gün</a>{% endfor %}
+  <a class="btn ghost sm" href="/sites/{{ d }}/stats?days={{ days }}&refresh=1">{{ icon("refresh") }} Yenile</a>
+  {% if st %}<span class="muted sm">Hesaplandı: {{ st.generated|dt("%H:%M") }} · nginx erişim logları</span>{% endif %}
+</div>
+{% if st %}
+<div class="stats">
+  <div class="stat"><div class="stat-h">{{ icon("activity") }} İstek</div><div class="stat-v">{{ "{:,}".format(st.requests).replace(",", ".") }}</div><div class="stat-f">{{ st.bots }} bot / araç</div></div>
+  <div class="stat"><div class="stat-h">{{ icon("users") }} Tekil ziyaretçi (IP)</div><div class="stat-v">{{ "{:,}".format(st.visitors).replace(",", ".") }}</div><div class="stat-f">son {{ days }} gün</div></div>
+  <div class="stat"><div class="stat-h">{{ icon("download") }} Trafik</div><div class="stat-v sm">{{ st.bytes|size }}</div><div class="stat-f">gönderilen veri</div></div>
+  <div class="stat"><div class="stat-h">{{ icon("alert") }} Hata oranı</div>
+    {% set errs = (st.status.get("4xx", 0) + st.status.get("5xx", 0)) %}
+    <div class="stat-v">{{ errs|pct(st.requests) }}%</div><div class="stat-f">4xx: {{ st.status.get("4xx", 0) }} · 5xx: {{ st.status.get("5xx", 0) }}</div></div>
+</div>
+
+<section class="card">
+  <div class="card-h"><h3>{{ icon("activity") }} Günlük istekler</h3><span class="legend"><i class="lg-req"></i> istek <i class="lg-page"></i> sayfa</span></div>
+  {% set n = st.days|length %}{% set w = 100.0 / n %}{% set mx = st.max_requests %}
+  <svg class="chart" viewBox="0 0 100 40" preserveAspectRatio="none" role="img" aria-label="Günlük istek grafiği">
+    {% for x in st.days %}{% set h = 38.0 * x.requests / mx %}{% set hp = 38.0 * x.pages / mx %}
+    <rect class="bar-req" x="{{ loop.index0 * w + w * 0.12 }}" y="{{ 40 - h }}" width="{{ w * 0.76 }}" height="{{ h }}"><title>{{ x.date }}: {{ x.requests }} istek, {{ x.visitors }} ziyaretçi</title></rect>
+    <rect class="bar-page" x="{{ loop.index0 * w + w * 0.3 }}" y="{{ 40 - hp }}" width="{{ w * 0.4 }}" height="{{ hp }}"/>
+    {% endfor %}
+  </svg>
+  <div class="chart-x">{% for x in st.days %}<span>{{ x.date[8:10] }}.{{ x.date[5:7] }}</span>{% endfor %}</div>
+</section>
+
+<div class="grid two">
+  <section class="card"><div class="card-h"><h3>{{ icon("file") }} En çok ziyaret edilen sayfalar</h3></div>
+    {% if st.top_pages %}<table class="table compact"><tbody>{% for p, c in st.top_pages %}<tr><td class="ellip wide"><code>{{ p }}</code></td><td class="r">{{ c }}</td></tr>{% endfor %}</tbody></table>{% else %}<div class="empty">Veri yok.</div>{% endif %}</section>
+  <section class="card"><div class="card-h"><h3>{{ icon("external") }} Yönlendiren siteler</h3></div>
+    {% if st.top_refs %}<table class="table compact"><tbody>{% for p, c in st.top_refs %}<tr><td class="ellip wide">{{ p }}</td><td class="r">{{ c }}</td></tr>{% endfor %}</tbody></table>{% else %}<div class="empty">Veri yok.</div>{% endif %}</section>
+</div>
+<div class="grid two">
+  <section class="card"><div class="card-h"><h3>{{ icon("users") }} En çok istek yapan IP'ler</h3></div>
+    {% if st.top_ips %}<table class="table compact"><tbody>{% for p, c in st.top_ips %}<tr><td><code>{{ p }}</code></td><td class="r">{{ c }}</td></tr>{% endfor %}</tbody></table>{% else %}<div class="empty">Veri yok.</div>{% endif %}</section>
+  <section class="card"><div class="card-h"><h3>{{ icon("alert") }} Bulunamayan sayfalar (404)</h3></div>
+    {% if st.top_404 %}<table class="table compact"><tbody>{% for p, c in st.top_404 %}<tr><td class="ellip wide"><code>{{ p }}</code></td><td class="r">{{ c }}</td></tr>{% endfor %}</tbody></table>{% else %}<div class="empty">404 yok.</div>{% endif %}</section>
+</div>
+<section class="card"><div class="card-h"><h3>{{ icon("list") }} Yanıt kodları</h3></div>
+  <div class="row wrap">{% for k in ["2xx", "3xx", "4xx", "5xx"] %}<span class="badge {{ {'2xx':'ok','3xx':'info','4xx':'warn','5xx':'danger'}[k] }}">{{ k }}: {{ st.status.get(k, 0) }}</span>{% endfor %}</div>
+  <p class="hint">Ziyaretçi sayısı tekil IP adresine göre hesaplanır; botlar dahildir. Statik dosyalar (css, js, görseller) sayfa listesinde gösterilmez.</p></section>
+{% endif %}
+{% endblock %}

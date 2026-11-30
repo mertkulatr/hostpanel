@@ -1,0 +1,27 @@
+{% macro icon(name, cls="") %}<svg class="i {{ cls }}" aria-hidden="true"><use href="/static/icons.svg#{{ name }}"/></svg>{% endmacro %}
+
+{% macro state(s) -%}
+{%- if s in ("active", "running", "done", "ok", True) -%}<span class="badge ok">{{ {"active":"çalışıyor","running":"çalışıyor","done":"tamamlandı"}.get(s, "tamam") if s is string else "evet" }}</span>
+{%- elif s in ("failed", "dead", "exited", False) -%}<span class="badge danger">{{ {"failed":"başarısız","exited":"durdu"}.get(s, "hayır") if s is string else "hayır" }}</span>
+{%- elif s == "inactive" -%}<span class="badge muted">kapalı</span>
+{%- elif s in ("activating", "reloading") -%}<span class="badge warn">başlıyor</span>
+{%- else -%}<span class="badge muted">{{ s }}</span>{%- endif -%}
+{%- endmacro %}
+
+{% macro jobstate(s) -%}
+{%- if s == "running" -%}<span class="badge info"><span class="spin"></span> çalışıyor</span>
+{%- elif s == "done" -%}<span class="badge ok">tamamlandı</span>
+{%- else -%}<span class="badge danger">başarısız</span>{%- endif -%}
+{%- endmacro %}
+
+{% macro csrf_input(csrf) %}<input type="hidden" name="csrf" value="{{ csrf }}">{% endmacro %}
+
+{% macro ssl_badge(s) -%}
+{%- if s.ssl -%}
+  {%- set left = s.ssl_expires|days -%}
+  {%- if left is not none and left < 14 -%}<span class="badge warn">{{ icon("lock") }} {{ left }} gün</span>
+  {%- else -%}<span class="badge ok">{{ icon("lock") }} HTTPS</span>{%- endif -%}
+{%- else -%}<span class="badge muted">{{ icon("unlock") }} HTTP</span>{%- endif -%}
+{%- endmacro %}
+
+{% macro copy(value) %}<button type="button" class="btn ghost xs" data-copy="{{ value }}" title="Kopyala">{{ icon("copy") }}</button>{% endmacro %}

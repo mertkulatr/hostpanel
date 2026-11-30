@@ -1,0 +1,55 @@
+from fastapi import FastAPI, Request
+from fastapi.exceptions import HTTPException
+from fastapi.responses import RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+import core
+from core import BASE, Redirect, current, init_db, render
+
+init_db()
+
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
+
+
+@app.middleware("http")
+async def security_headers(request, call_next):
+    r = await call_next(request)
+    r.headers["Content-Security-Policy"] = (
+        "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; "
+        "form-action 'self'; base-uri 'none'; object-src 'none'")
+    r.headers["X-Frame-Options"] = "DENY"
+    r.headers["X-Content-Type-Options"] = "nosniff"
+    r.headers["Referrer-Policy"] = "same-origin"
+    r.headers["Strict-Transport-Security"] = "max-age=31536000"
+    r.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    if not request.url.path.startswith("/static"):
+        r.headers["Cache-Control"] = "no-store"
+    return r
+
+
+@app.exception_handler(Redirect)
+async def on_redirect(request: Request, exc: Redirect):
+    return RedirectResponse(exc.url, status_code=303)
+
+
+@app.exception_handler(StarletteHTTPException)
+async def on_http_error(request: Request, exc: StarletteHTTPException):
+    if exc.status_code in (301, 302, 303, 307) and exc.headers and "Location" in exc.headers:
+        return RedirectResponse(exc.headers["Location"], status_code=303)
+    u = current(request)
+    msg = {404: "Sayfa bulunamadı.", 403: "Bu işlem için yetki yok.",
+           405: "Bu adres bu yöntemi desteklemiyor."}.get(exc.status_code, "Bir hata oluştu.")
+    if isinstance(exc.detail, str) and exc.status_code == 403 and exc.detail:
+        msg = exc.detail
+    return render(request, "error.html", u, _status=exc.status_code, code=exc.status_code,
+                  message=msg)
+
+
+from routes import auth, dashboard, sites, files, databases, backups, mail, system, admin  # noqa: E402
+
+for r in (auth, dashboard, sites, files, databases, backups, mail, system, admin):
+    app.include_router(r.router)
+
+__all__ = ["app", "core", "HTTPException"]

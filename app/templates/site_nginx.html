@@ -1,0 +1,39 @@
+{% extends "site_base.html" %}
+{% from "_macros.html" import icon %}
+{% block site %}
+<section class="card">
+  <div class="card-h"><h3>{{ icon("activity") }} Performans ve güvenlik</h3></div>
+  <form method="post" action="/sites/{{ d }}/web"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="opt-list">
+      <label class="opt"><input type="checkbox" name="gzip" value="1" {% if s.web.gzip %}checked{% endif %}><span><b>Gzip sıkıştırma</b><small>HTML, CSS, JS, JSON ve SVG yanıtları sıkıştırılır; sayfalar daha hızlı yüklenir.</small></span></label>
+      <label class="opt"><input type="checkbox" name="cache" value="1" {% if s.web.cache %}checked{% endif %}><span><b>Statik dosya önbelleği</b><small>Görsel, CSS, JS ve fontlar tarayıcıda 7 gün önbelleğe alınır; erişim loguna yazılmaz.</small></span></label>
+      <label class="opt"><input type="checkbox" name="headers" value="1" {% if s.web.headers %}checked{% endif %}><span><b>Güvenlik başlıkları</b><small>X-Content-Type-Options, X-Frame-Options (SAMEORIGIN) ve Referrer-Policy eklenir.</small></span></label>
+      <label class="opt {% if not s.ssl %}disabled{% endif %}"><input type="checkbox" name="hsts" value="1" {% if s.web.hsts %}checked{% endif %} {% if not s.ssl %}disabled{% endif %}><span><b>HSTS</b><small>Tarayıcılara bu siteye 1 yıl boyunca yalnızca HTTPS ile bağlanmasını söyler.{% if not s.ssl %} Önce HTTPS'i aç.{% else %} Açtıktan sonra HTTPS'i kapatmak ziyaretçiler için sorun yaratır.{% endif %}</small></span></label>
+    </div>
+    <button class="btn primary mt">Kaydet</button>
+  </form>
+</section>
+<section class="card">
+  <div class="card-h"><h3>{{ icon("settings") }} Özel nginx direktifleri</h3></div>
+  <form method="post" action="/sites/{{ d }}/nginx"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <textarea name="content" class="code" rows="16" spellcheck="false" wrap="off" data-tab>{{ s.custom }}</textarea>
+    <div class="row mt"><button class="btn primary">Kaydet</button></div>
+  </form>
+  <p class="hint">Bu içerik sitenin <code>server</code> bloğuna eklenir. Kaydetmeden önce <code>nginx -t</code> çalışır, hata olursa değişiklik geri alınır.
+    Güvenlik için <code>include, root, alias, fastcgi_pass, listen, server_name</code>, log yolları ve <code>PHP_VALUE</code> kullanılamaz.</p>
+  <details class="mt"><summary>Örnekler</summary>
+<pre class="log">client_max_body_size 256m;
+
+# Statik dosyalar için tarayıcı önbelleği
+location ~* \.(jpg|jpeg|png|gif|webp|svg|css|js|woff2?)$ {
+    expires 30d;
+    add_header Cache-Control "public";
+}
+
+# Belirli bir yolu kapat
+location ^~ /private/ { deny all; }
+
+# Node.js uygulamasına yönlendir
+location /api/ { proxy_pass http://127.0.0.1:3000; }</pre></details>
+</section>
+{% endblock %}

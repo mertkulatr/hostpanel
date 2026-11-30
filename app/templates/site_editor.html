@@ -1,0 +1,18 @@
+{% extends "site_base.html" %}
+{% from "_macros.html" import icon %}
+{% block site %}
+<section class="card editor">
+  <form method="post" action="/sites/{{ d }}/files/save" data-editor>
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="path" value="{{ f.path }}">
+    <div class="card-h"><h3>{{ icon("edit") }} <code>{{ f.path }}</code></h3>
+      <div class="row">
+        <a class="btn ghost sm" href="/sites/{{ d }}/files?path={{ f.path|parent|urlencode }}">Kapat</a>
+        <a class="btn ghost sm" href="/sites/{{ d }}/files/download?path={{ f.path|urlencode }}">{{ icon("download") }}</a>
+        <button class="btn sm" name="close" value="1">Kaydet ve kapat</button>
+        <button class="btn primary sm">{{ icon("check") }} Kaydet <kbd>Ctrl+S</kbd></button>
+      </div></div>
+    <textarea name="content" class="code" spellcheck="false" wrap="off" data-tab>{{ f.content }}</textarea>
+    <div class="editor-foot muted"><span data-pos>Satır 1, Sütun 1</span> · <span>{{ f.content|length }} karakter</span> · UTF-8</div>
+  </form>
+</section>
+{% endblock %}

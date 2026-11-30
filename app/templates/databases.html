@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+{% block title %}Veritabanları{% endblock %}
+{% block crumb %}Veritabanları{% endblock %}
+{% block actions %}{% if adminer %}<a class="btn ghost sm" href="/adminer/" target="_blank" rel="noopener">{{ icon("external") }} Adminer</a>{% endif %}{% endblock %}
+{% block body %}
+<section class="card">
+  <div class="card-h"><h3>{{ icon("db") }} Tüm veritabanları <span class="count">{{ dbs|length }}</span></h3></div>
+  {% if dbs %}
+  <div class="table-wrap"><table class="table"><thead><tr><th>Ad</th><th>Site</th><th>Tablo</th><th class="r">Boyut</th><th></th></tr></thead><tbody>
+  {% for x in dbs %}<tr>
+    <td><b>{{ x.name }}</b></td>
+    <td>{% if x.site %}<a href="/sites/{{ x.site }}/databases">{{ x.site }}</a>{% else %}<span class="badge warn">sahipsiz</span>{% endif %}</td>
+    <td>{{ x.tables }}</td><td class="r muted">{{ x.size|size }}</td>
+    <td class="r nowrap">
+      {% if not x.site %}
+      <details class="pop right"><summary class="btn ghost xs">⋯</summary><div class="pop-body col">
+        <form method="post" action="/databases/assign"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="name" value="{{ x.name }}">
+          <label class="field"><span>Siteye bağla</span><select name="domain">{% for s in sites %}<option>{{ s.domain }}</option>{% endfor %}</select></label>
+          <button class="btn sm">Bağla</button></form>
+        <form method="post" action="/databases/drop"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="name" value="{{ x.name }}">
+          <label class="field"><span>Silmek için adı yaz</span><input name="confirm" placeholder="{{ x.name }}" autocomplete="off"></label>
+          <button class="btn danger-ghost sm">{{ icon("trash") }} Sil</button></form>
+      </div></details>
+      {% else %}<a class="btn ghost xs" href="/sites/{{ x.site }}/databases">Yönet</a>{% endif %}
+    </td></tr>{% endfor %}
+  </tbody></table></div>
+  {% else %}<div class="empty">Henüz veritabanı yok. Veritabanları sitenin "Veritabanları" sekmesinden oluşturulur.</div>{% endif %}
+</section>
+<p class="hint">MariaDB yalnızca yerel bağlantıları (127.0.0.1) kabul eder. Sistem veritabanları listelenmez.</p>
+{% endblock %}

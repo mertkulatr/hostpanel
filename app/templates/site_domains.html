@@ -1,0 +1,34 @@
+{% extends "site_base.html" %}
+{% from "_macros.html" import icon %}
+{% block site %}
+{% set covered = s.cert_names %}
+<section class="card">
+  <div class="card-h"><h3>{{ icon("globe") }} Alan adları</h3>
+    {% if s.ssl %}<form method="post" action="/sites/{{ d }}/ssl/expand" data-confirm="Sertifika, DNS'i bu sunucuyu gösteren tüm alias'ları kapsayacak şekilde yenilensin mi?"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="btn sm">{{ icon("lock") }} SSL sertifikasını genişlet</button></form>{% endif %}</div>
+  <div class="table-wrap"><table class="table"><thead><tr><th>Alan adı</th><th>Tür</th><th>HTTPS</th><th></th></tr></thead><tbody>
+    <tr><td><b>{{ d }}</b></td><td><span class="badge info">ana alan adı</span></td>
+      <td>{% if d in covered %}<span class="badge ok">{{ icon("lock") }} sertifikalı</span>{% else %}<span class="badge muted">yok</span>{% endif %}</td><td></td></tr>
+    <tr><td>www.{{ d }}</td><td><span class="badge muted">otomatik</span></td>
+      <td>{% if ("www." ~ d) in covered %}<span class="badge ok">{{ icon("lock") }} sertifikalı</span>{% elif s.ssl %}<span class="muted sm">→ https://{{ d }}</span>{% else %}<span class="badge muted">yok</span>{% endif %}</td><td></td></tr>
+    {% for a in s.aliases %}<tr>
+      <td><b>{{ a.name }}</b> <a class="muted" href="http://{{ a.name }}" target="_blank" rel="noopener">{{ icon("external", "sm") }}</a></td>
+      <td>{% if a.mode == "serve" %}<span class="badge ok">aynı içerik</span>{% else %}<span class="badge warn">301 → {{ d }}</span>{% endif %}</td>
+      <td>{% if a.name in covered %}<span class="badge ok">{{ icon("lock") }} sertifikalı</span>{% elif s.ssl %}<span class="badge warn">sertifikada yok</span>{% else %}<span class="badge muted">yok</span>{% endif %}</td>
+      <td class="r"><form method="post" action="/sites/{{ d }}/aliases/delete" class="inline" data-confirm="{{ a.name }} kaldırılsın mı?"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="name" value="{{ a.name }}">
+        <button class="btn ghost xs">{{ icon("trash") }}</button></form></td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+<section class="card">
+  <div class="card-h"><h3>{{ icon("plus") }} Alias / yönlendirme ekle</h3></div>
+  <form method="post" action="/sites/{{ d }}/aliases" class="form-grid"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="field span2"><span>Alan adı</span><input name="name" required placeholder="ornek.net veya kampanya.{{ d }}" autocomplete="off"></label>
+    <label class="field"><span>Davranış</span><select name="mode">
+      <option value="serve">Aynı içeriği göster (alias)</option>
+      <option value="redirect">{{ d }} adresine 301 yönlendir</option></select></label>
+    <div class="span3"><button class="btn primary">{{ icon("plus") }} Ekle</button>
+      <p class="hint">Alias'ın A kaydı da bu sunucuya işaret etmeli. www. ile başlayan sürümü istiyorsan ayrıca ekle.
+      {% if s.ssl %}HTTPS açık olduğu için yeni alias'ı ekledikten sonra <b>SSL sertifikasını genişlet</b> düğmesine bas; o zamana kadar alias HTTP üzerinden çalışır.{% endif %}</p></div>
+  </form>
+</section>
+{% endblock %}

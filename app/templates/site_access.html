@@ -1,0 +1,27 @@
+{% extends "site_base.html" %}
+{% from "_macros.html" import icon %}
+{% block site %}
+<section class="card">
+  <div class="card-h"><h3>{{ icon("lock") }} Şifre korumalı dizinler</h3></div>
+  {% if s.protected %}
+  <div class="table-wrap"><table class="table"><thead><tr><th>Yol</th><th>Kullanıcılar</th><th></th></tr></thead><tbody>
+  {% for pr in s.protected %}<tr>
+    <td><code>{{ pr.path }}/</code> <a class="muted" href="{{ 'https' if s.ssl else 'http' }}://{{ d }}{{ pr.path }}/" target="_blank" rel="noopener">{{ icon("external", "sm") }}</a></td>
+    <td>{% for usr in pr.users %}<form method="post" action="/sites/{{ d }}/protect/{{ pr.id }}/user-delete" class="inline" data-confirm="{{ usr }} silinsin mi?"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="user" value="{{ usr }}">
+      <button class="badge muted btnlike" title="Kullanıcıyı sil" {% if pr.users|length == 1 %}disabled{% endif %}>{{ icon("user") }} {{ usr }}{% if pr.users|length > 1 %} ×{% endif %}</button></form> {% endfor %}</td>
+    <td class="r"><form method="post" action="/sites/{{ d }}/protect/{{ pr.id }}/delete" class="inline" data-confirm="{{ pr.path }} korumasını kaldır?"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="btn danger-ghost xs">Korumayı kaldır</button></form></td></tr>{% endfor %}
+  </tbody></table></div>
+  {% else %}<div class="empty">Korumalı dizin yok.</div>{% endif %}
+</section>
+<section class="card">
+  <div class="card-h"><h3>{{ icon("plus") }} Dizin koru / kullanıcı ekle</h3></div>
+  <form method="post" action="/sites/{{ d }}/protect" class="form-grid"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="field"><span>Yol</span><input name="path" required placeholder="/yonetim" pattern="/?[A-Za-z0-9._~\-/]{1,200}"></label>
+    <label class="field"><span>Kullanıcı adı</span><input name="user" required pattern="[A-Za-z0-9._\-]{1,32}" autocomplete="off"></label>
+    <label class="field"><span>Şifre</span><div class="prefixed"><input name="password" type="text" required minlength="8" autocomplete="new-password" data-pw><button type="button" class="btn ghost xs" data-genpw>{{ icon("refresh") }}</button></div></label>
+    <div class="span3"><button class="btn primary">{{ icon("lock") }} Kaydet</button>
+      <p class="hint">Tarayıcı bu yolun altındaki her şey için kullanıcı adı ve şifre sorar (HTTP Basic Auth). Aynı yola yeni kullanıcı eklemek veya mevcut kullanıcının şifresini değiştirmek için aynı formu kullan. Şifreler SHA-512 ile saklanır. Basic Auth şifreyi her istekte gönderdiği için HTTPS açık olmalı.</p></div>
+  </form>
+</section>
+{% endblock %}

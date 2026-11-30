@@ -1,0 +1,27 @@
+# hostpanel tarafindan yonetilir
+[DEFAULT]
+ignoreip = 127.0.0.1/8 ::1 __TRUSTED_IPS__
+bantime = 1h
+findtime = 10m
+maxretry = 5
+backend = systemd
+
+[sshd]
+enabled = true
+
+[hostpanel]
+enabled = true
+filter = hostpanel
+port = http,https
+maxretry = 6
+
+# Site loglarinda hassas dosya (/.env, /.git, phpinfo...) tarayan botlar
+[hostpanel-scan]
+enabled = true
+filter = hostpanel-scan
+backend = auto
+logpath = /var/log/nginx/*.access.log
+port = http,https
+maxretry = 5
+findtime = 10m
+bantime = 6h

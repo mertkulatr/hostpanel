@@ -1,0 +1,140 @@
+# Hostpanel 2.4
+
+Tek sunucu için hafif ve güvenli bir hosting kontrol paneli (cPanel/Plesk benzeri):
+siteler, PHP 8.1–8.4, SSL, dosya yöneticisi, MariaDB, yedekler, e-posta (mailcow), WordPress, istatistik.
+
+## Kurulum (tek komut)
+
+Temiz bir **Ubuntu 24.04** (22.04, Debian 12/13 de desteklenir) sunucuda, panel için kullanacağın alan adının
+DNS A kaydı sunucuyu gösterirken:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mertkulatr/hostpanel/main/install.sh | sudo bash -s -- --domain panel.ornek.com --email sen@ornek.com
+```
+
+Kurulum nginx, MariaDB, PHP-FPM, certbot, fail2ban ve paneli kurar; panel için Let's Encrypt sertifikası alır
+(DNS hazır değilse geçici olarak kendinden imzalı sertifika kullanır) ve sonunda ilk yöneticinin **şifresini ve
+2FA QR kodunu** ekrana basar (`/root/hostpanel-ilk-giris.txt` dosyasına da yazar; girişten sonra sil).
+
+| Seçenek | Açıklama |
+|---|---|
+| `--domain` | Panel adresi (zorunlu) |
+| `--email` | Let's Encrypt bildirim e-postası |
+| `--admin` | İlk yönetici adı (varsayılan `admin`) |
+| `--php "8.3 8.4"` | Kurulacak PHP sürümleri (varsayılan `8.1 8.2 8.3 8.4`) |
+| `--trusted-ips "1.2.3.4 10.0.0.0/8"` | fail2ban'ın asla engellemeyeceği adresler |
+| `--no-ssl` | Let's Encrypt deneme |
+
+Güncelleme: `sudo bash /opt/hostpanel-src/update.sh` (yedek + sağlık kontrolü + otomatik geri dönüş).
+Sunucuya özel ayarlar: `/etc/hostpanel/hostpanel.conf`. E-posta isteniyorsa mailcow ayrıca
+(`/opt/mailcow-dockerized`) kurulur; panel onu otomatik tanır.
+
+## Mimari (korunuyor)
+
+```
+nginx :443 ─► uvicorn 127.0.0.1:8000  (app/, kullanıcı: hostpanel, yetkisiz, ProtectSystem=strict)
+                    │ unix soket /run/hostpanel/helper.sock (yalnızca root + hostpanel)
+                    ▼
+              helper/helper.py (root)  ─► nginx, php-fpm, certbot, MariaDB, crontab, apt, docker/mailcow API
+                    │
+                    └─► fileworker.py  (site kullanıcısına düşürülmüş yetkiyle dosya işlemleri)
+```
+
+- **Web (app/)**: FastAPI + Jinja2, SQLite (`/opt/hostpanel/data/panel.db`). Hiçbir root işi yapmaz.
+- **Helper (helper/)**: Her işlem `ACTIONS` tablosunda tanımlı ve parametreleri doğrulanır. Yapılandırma
+  değişiklikleri `CONFIG_LOCK` altında, uzun işler (yedek, geri yükleme, SSL, apt, WordPress) arka plan
+  **işi** olarak çalışır ve panelde `/jobs` altında canlı izlenir.
+- **Dosya işlemleri** root olarak değil, sitenin kendi Linux kullanıcısıyla yapılır (symlink kaçışları
+  çekirdek seviyesinde engellenir).
+- Panel ↔ helper arasında dosya aktarımı `/opt/hostpanel/data/spool` üzerinden, `O_NOFOLLOW` ile yapılır;
+  2 saatten eski dosyalar otomatik silinir.
+
+| Modül | Dosya |
+|---|---|
+| Siteler, PHP, nginx, SSL, loglar, DNS | `helper/hp_sites.py`, `app/routes/sites.py` |
+| Dosya yöneticisi | `helper/hp_files.py`, `helper/fileworker.py`, `app/routes/files.py` |
+| Veritabanları (MariaDB) | `helper/hp_db.py`, `app/routes/databases.py` |
+| Yedekler | `helper/hp_backup.py`, `app/routes/backups.py` |
+| Zamanlanmış görevler | `helper/hp_cron.py` |
+| Sistem, servisler, PHP sürümleri, fail2ban | `helper/hp_system.py`, `app/routes/system.py` |
+| E-posta (mailcow API) | `helper/hp_mail.py`, `app/routes/mail.py` |
+| WordPress kurulumu | `helper/hp_apps.py` |
+| Alias, askıya alma, korumalı dizin, havuz, web ayarları, istatistik | `helper/hp_siteext.py` |
+| Site klonlama | `helper/hp_clone.py` |
+| Giriş, 2FA, oturumlar, yöneticiler, işlem kaydı | `app/routes/auth.py`, `app/routes/admin.py` |
+
+## Özellikler
+
+- **Siteler**: oluşturma (site başına Linux kullanıcısı + PHP-FPM havuzu + open_basedir), PHP 8.1–8.4 geçişi,
+  site bazlı php.ini, özel nginx direktifleri (`nginx -t` + otomatik geri alma), tek tıkla Let's Encrypt,
+  DNS kontrolü, komut çalıştırma fonksiyonlarını kapatma, log görüntüleme, silerken dosyaları arşivleme.
+- **Dosya yöneticisi**: gezinme, arama, çoklu yükleme (sürükle-bırak, ilerleme çubuğu, 1 GB'a kadar),
+  indirme, kod editörü (Ctrl+S), yeni dosya/klasör, yeniden adlandırma, izin, taşıma, kopyalama, zip
+  oluşturma, zip/tar açma (zip-slip korumalı).
+- **Veritabanları**: site başına MariaDB veritabanı + kullanıcı, şifre değiştirme, .sql/.sql.gz içe/dışa
+  aktarma, sahipsiz veritabanlarını siteye bağlama, **Adminer** (`/adminer/`, yalnızca panel oturumuyla).
+- **Yedekler**: dosyalar + veritabanları tek arşivde, indirme, geri yükleme (önce otomatik güvenlik yedeği),
+  her gece 03:30 otomatik yedek (`hostpanel-backup.timer`), saklama sayısı, panel yapılandırma yedeği.
+- **E-posta**: mailcow üzerinden alan adı, posta kutusu, yönlendirme (catch-all dahil), kota, DKIM,
+  gerekli DNS kayıtları ve mevcut değer kontrolü, istemci ayarları.
+- **Alan adları**: alias (aynı içerik) ve 301 yönlendirme alan adları; SSL sertifikası DNS'i doğru alias'ları kapsar, "genişlet" ile sonradan eklenir.
+- **Erişim**: şifre korumalı dizinler (HTTP Basic Auth, SHA-512, korumalı dizinde PHP çalışır, dotfile'lar engelli).
+- **Yayın durumu**: siteyi askıya alma / bakım modu (503 + bakım sayfası, SSL yenilemesi çalışmaya devam eder).
+- **Klonlama**: siteyi staging alan adına kopyalama (dosyalar, ayarlar, veritabanları yeni şifrelerle; WordPress config ve siteurl/home otomatik).
+- **İstatistik**: nginx erişim loglarından 7/14/30 günlük istek, tekil IP, trafik, hata oranı, en çok ziyaret edilen sayfalar, yönlendirenler, 404'ler.
+- **Performans ve güvenlik (site başına)**: gzip, statik dosya önbelleği, güvenlik başlıkları, HSTS; PHP-FPM kaynak limitleri.
+- **Uygulamalar**: tek tıkla WordPress (SHA1 doğrulamalı indirme, yeni DB, benzersiz anahtarlar, otomatik kurulum).
+- **Sistem**: CPU/RAM/disk (canlı), servis durumu ve yeniden başlatma, sistem güncellemeleri, PHP modülleri,
+  sürüm bazlı php.ini, Docker/mailcow konteyner durumu.
+- **Güvenlik**: argon2 şifreler, zorunlu TOTP 2FA (tekrar kullanım engelli), CSRF, sıkı CSP, oturum zaman
+  aşımı (8 sa / 2 sa boşta), DB tabanlı giriş kilidi, 2FA kurtarma kodları, **fail2ban** (sshd, panel girişi,
+  `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
+  oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
+
+## Geliştirme ve yayın
+
+Kaynak: `/opt/hostpanel-src` (git deposu). Canlı kopya: `/opt/hostpanel` (root'a ait, salt okunur).
+
+```bash
+sudo bash /opt/hostpanel-src/update.sh                        # GitHub'dan çek + yayınla
+sudo bash /opt/hostpanel-src/deploy/deploy.sh                 # yerel kaynağı yayınla (yedek + sağlık kontrolü)
+sudo bash /opt/hostpanel-src/deploy/deploy.sh --rollback /var/backups/hostpanel/_deploy/<zaman>
+sudo bash /opt/hostpanel-src/deploy/system-setup.sh           # Adminer, panel nginx, fail2ban (idempotent)
+sudo bash /opt/hostpanel-src/deploy/system-setup.sh --panel-ssl  # panel sertifikasını (yeniden) al
+```
+
+Testler (canlı servislere dokunmaz; ayrı soket/port ve `*.invalid` test siteleriyle gerçek nginx/PHP/MariaDB üzerinde çalışır):
+
+```bash
+sudo bash /opt/hostpanel-src/tests/run.sh          # ~260 kontrol: helper + panel
+sudo bash /opt/hostpanel-src/tests/verify-live.sh  # yayından sonra canlı paneli doğrula (geçici yönetici, iz bırakmaz)
+```
+
+`deploy.sh` önce Python ve şablonları derler, `/var/backups/hostpanel/_deploy/<zaman>/` altına kodu ve
+panel veritabanını yedekler, kopyalar, servisleri yeniden başlatır; sağlık kontrolü başarısızsa otomatik geri döner.
+
+## Önemli yollar
+
+| Ne | Nerede |
+|---|---|
+| Sunucu ayarları (panel alan adı, güvenilir IP'ler) | `/etc/hostpanel/hostpanel.conf` |
+| Site durumları | `/var/lib/hostpanel-helper/sites/*.json` |
+| İş geçmişi | `/var/lib/hostpanel-helper/jobs.json` |
+| mailcow API anahtarı | `/var/lib/hostpanel-helper/mailcow.json` (600) |
+| Site yedekleri | `/var/backups/hostpanel/<alan adı>/` |
+| Panel yapılandırma yedekleri | `/var/backups/hostpanel/_panel/` |
+| Yayın / sistem yedekleri | `/var/backups/hostpanel/_deploy/`, `/var/backups/hostpanel/_system/` |
+| Silinen sitelerin dosyaları | `/var/backups/hostpanel/_deleted/` |
+| Adminer | `/usr/share/hostpanel-adminer/`, havuz `/etc/php/8.3/fpm/pool.d/hpadminer.conf` |
+| Komut satırı | `sudo python3 /opt/hostpanel/helper/hpctl.py <işlem> '<json>'` |
+
+## Sorun giderme
+
+```bash
+journalctl -u hostpanel -u hostpanel-helper -n 100
+sudo python3 /opt/hostpanel/helper/hpctl.py ping
+sudo fail2ban-client status hostpanel
+sudo fail2ban-client set hostpanel unbanip <IP>
+```
+
+Yönetici ekleme / kurtarma: `cd /opt/hostpanel/app && sudo -u hostpanel ../venv/bin/python create_admin.py <ad>`

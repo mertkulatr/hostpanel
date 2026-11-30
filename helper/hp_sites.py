@@ -1,0 +1,741 @@
+"""Site yaşam döngüsü: oluşturma, silme, PHP, ini, nginx, SSL, güvenlik, loglar, DNS."""
+import json
+import os
+import re
+import shutil
+import socket
+import threading
+import time
+from pathlib import Path
+
+from hp_core import (
+    CONFIG_LOCK, CUSTOM_DIR, PANEL_DOMAIN, NGX_AVAIL, NGX_ENABLED, PHP_DIR, STATE_DIR, WEB_ROOT, BACKUP_DIR,
+    HelperError, atomic, check_bool, check_domain, check_php, check_int, installed_php, load,
+    must, run, save, sp, uname, start_job,
+)
+
+INI_RULES = {
+    "memory_limit": re.compile(r"-1|\d{1,5}[KMG]?"),
+    "upload_max_filesize": re.compile(r"\d{1,5}[KMG]?"),
+    "post_max_size": re.compile(r"\d{1,5}[KMG]?"),
+    "max_execution_time": re.compile(r"\d{1,5}"),
+    "max_input_time": re.compile(r"-1|\d{1,5}"),
+    "max_input_vars": re.compile(r"\d{1,6}"),
+    "display_errors": re.compile(r"On|Off"),
+    "date.timezone": re.compile(r"[A-Za-z]+(/[A-Za-z_+-]+){0,2}"),
+}
+FORBIDDEN = re.compile(
+    r"(^|[;{}])\s*(include|alias|root|listen|server_name|load_module|perl\w*|"
+    r"js_\w+|\w*lua\w*|env|user|daemon|pid|fastcgi_pass|uwsgi_pass|scgi_pass|"
+    r"ssl_certificate\w*|access_log|error_log|client_body_temp_path|proxy_temp_path)\b", re.M)
+FORBIDDEN_TEXT = re.compile(r"PHP_(ADMIN_)?VALUE", re.I)
+EXEC_FUNCS = "exec,passthru,shell_exec,system,proc_open,popen,pcntl_exec,dl"
+
+
+def check_ini(ini, rules=None):
+    if not isinstance(ini, dict):
+        raise HelperError("gecersiz ini verisi")
+    out = {}
+    for k, val in ini.items():
+        rule = (rules or INI_RULES).get(k)
+        if rule is None:
+            raise HelperError(f"izin verilmeyen ayar: {k}")
+        if val is None:
+            out[k] = None
+            continue
+        if not isinstance(val, str) or not rule.fullmatch(val):
+            raise HelperError(f"gecersiz deger: {k}")
+        out[k] = val
+    return out
+
+
+def check_custom(text):
+    if not isinstance(text, str) or len(text) > 20000 or "\x00" in text:
+        raise HelperError("gecersiz icerik")
+    if FORBIDDEN.search(text):
+        raise HelperError("izin verilmeyen direktif (include, root, fastcgi_pass, log yollari vb.)")
+    if FORBIDDEN_TEXT.search(text):
+        raise HelperError("PHP_VALUE / PHP_ADMIN_VALUE kullanilamaz; PHP ayarlarini panelden yap")
+    depth = 0
+    for line in text.splitlines():
+        for ch in line.split("#", 1)[0]:
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth < 0:
+                    raise HelperError("dengesiz parantez")
+    if depth != 0:
+        raise HelperError("dengesiz parantez")
+
+
+def pool_path(v, u):
+    return Path(f"/etc/php/{v}/fpm/pool.d/{u}.conf")
+
+
+POOL_DEFAULTS = {"max_children": 8, "idle_timeout": 20, "max_requests": 500, "request_timeout": 0}
+POOL_LIMITS = {"max_children": (1, 64), "idle_timeout": (5, 600), "max_requests": (0, 100000),
+               "request_timeout": (0, 3600)}
+
+
+def pool_settings(st):
+    out = dict(POOL_DEFAULTS)
+    out.update({k: v for k, v in (st.get("pool") or {}).items() if k in POOL_DEFAULTS})
+    return out
+
+
+def render_pool(d, u, v, ini, block_exec=True, pool=None):
+    b = f"{WEB_ROOT}/{d}"
+    pl = dict(POOL_DEFAULTS)
+    pl.update(pool or {})
+    lines = [
+        f"[{u}]", f"user = {u}", f"group = {u}",
+        f"listen = /run/php/php{v}-fpm-{u}.sock",
+        "listen.owner = www-data", "listen.group = www-data", "listen.mode = 0660",
+        "pm = ondemand", f"pm.max_children = {int(pl['max_children'])}",
+        f"pm.process_idle_timeout = {int(pl['idle_timeout'])}s",
+        f"pm.max_requests = {int(pl['max_requests'])}",
+        "chdir = /", "security.limit_extensions = .php",
+        f"php_admin_value[open_basedir] = {b}/:/usr/share/php/",
+        f"php_admin_value[sys_temp_dir] = {b}/tmp",
+        f"php_admin_value[upload_tmp_dir] = {b}/tmp",
+        f"php_admin_value[session.save_path] = {b}/sessions",
+        f"php_admin_value[error_log] = {b}/logs/php-error.log",
+        "php_admin_flag[log_errors] = on",
+    ]
+    if int(pl["request_timeout"]):
+        lines.append(f"request_terminate_timeout = {int(pl['request_timeout'])}s")
+    if block_exec:
+        lines.append("php_admin_value[disable_functions] = " + EXEC_FUNCS)
+    for k, val in sorted(ini.items()):
+        lines.append(f"php_value[{k}] = {val}")
+    return "\n".join(lines) + "\n"
+
+
+PAGES_DIR = Path("/usr/share/hostpanel/pages")
+HTPASSWD_DIR = Path("/etc/nginx/hostpanel/htpasswd")
+
+
+def htpasswd_path(d, pid):
+    return HTPASSWD_DIR / f"{d}-{pid}"
+
+
+def _php_loc(d, indent="    "):
+    return [f"{indent}location ~ \\.php$ {{",
+            f"{indent}    include snippets/fastcgi-php.conf;",
+            f"{indent}    include {PHP_DIR}/{d}.conf;",
+            f"{indent}}}"]
+
+
+WEB_DEFAULTS = {"gzip": False, "cache": False, "headers": False, "hsts": False}
+WEB_NEW_SITE = {"gzip": True, "cache": True, "headers": True, "hsts": False}
+GZIP_TYPES = ("text/plain text/css text/xml text/javascript application/javascript application/json "
+              "application/xml application/rss+xml application/atom+xml image/svg+xml font/ttf font/otf")
+STATIC_RE = r"\\.(?:css|js|mjs|jpg|jpeg|png|gif|webp|avif|svg|ico|woff2?|ttf|otf|eot|mp4|webm)$"
+
+
+def web_settings(st):
+    out = dict(WEB_DEFAULTS)
+    out.update({k: bool(v) for k, v in (st.get("web") or {}).items() if k in WEB_DEFAULTS})
+    return out
+
+
+def _headers(web, https):
+    h = []
+    if web["headers"]:
+        h += ['    add_header X-Content-Type-Options "nosniff" always;',
+              '    add_header X-Frame-Options "SAMEORIGIN" always;',
+              '    add_header Referrer-Policy "strict-origin-when-cross-origin" always;']
+    if web["hsts"] and https:
+        h.append('    add_header Strict-Transport-Security "max-age=31536000" always;')
+    return h
+
+
+def _site_body(st, https=False):
+    d = st["domain"] if isinstance(st, dict) else st
+    st = st if isinstance(st, dict) else {}
+    head = [
+        f"    root {WEB_ROOT}/{d}/public_html;",
+        "    index index.php index.html;",
+        f"    access_log /var/log/nginx/{d}.access.log;",
+        f"    error_log /var/log/nginx/{d}.error.log;",
+    ]
+    if st.get("suspended"):
+        return head + [
+            "    location ^~ /.well-known/acme-challenge/ { try_files $uri =404; }",
+            "    error_page 503 /__hp_suspended.html;",
+            "    location = /__hp_suspended.html {",
+            f"        root {PAGES_DIR};",
+            "        rewrite ^ /suspended.html break;",
+            "        internal;",
+            "    }",
+            "    location / {",
+            "        return 503;",
+            "    }",
+        ]
+    web = web_settings(st)
+    hdrs = _headers(web, https)
+    body = head + hdrs
+    if web["gzip"]:
+        body += ["    gzip on;", "    gzip_vary on;", "    gzip_proxied any;", "    gzip_comp_level 5;",
+                 "    gzip_min_length 256;", f"    gzip_types {GZIP_TYPES};"]
+    body += [f"    include {CUSTOM_DIR}/{d}.conf;"]
+    for pr in st.get("protected", []):
+        path = pr["path"].rstrip("/")
+        body += [
+            f"    location = {path} {{ return 301 {path}/; }}",
+            f"    location ^~ {path}/ {{",
+            '        auth_basic "Korumali alan";',
+            f"        auth_basic_user_file {htpasswd_path(d, pr['id'])};",
+            "        try_files $uri $uri/ /index.php?$query_string;",
+            "        location ~ /\\.(?!well-known) { deny all; }",
+            *_php_loc(d, "        "),
+            "    }",
+        ]
+    if web["cache"]:
+        body += [f"    location ~* {STATIC_RE} {{",
+                 "        expires 7d;",
+                 '        add_header Cache-Control "public";',
+                 *["    " + x for x in hdrs],
+                 "        access_log off;",
+                 "        try_files $uri =404;",
+                 "    }"]
+    body += [
+        "    location / {",
+        "        try_files $uri $uri/ /index.php?$query_string;",
+        "    }",
+        *_php_loc(d),
+        "    location ~ /\\.(?!well-known) {",
+        "        deny all;",
+        "    }",
+    ]
+    return body
+
+
+def _acme(d):
+    return ["    location ^~ /.well-known/acme-challenge/ {",
+            f"        root {WEB_ROOT}/{d}/public_html;",
+            "    }"]
+
+
+def _listen(ssl):
+    if ssl:
+        return ["    listen 443 ssl;", "    listen [::]:443 ssl;"]
+    return ["    listen 80;", "    listen [::]:80;"]
+
+
+def _ssl_lines(d):
+    cert = f"/etc/letsencrypt/live/{d}"
+    return [f"    ssl_certificate {cert}/fullchain.pem;",
+            f"    ssl_certificate_key {cert}/privkey.pem;",
+            "    include /etc/letsencrypt/options-ssl-nginx.conf;",
+            "    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;"]
+
+
+def _block(lines):
+    return ["server {", *lines, "}", ""]
+
+
+def cert_names(st):
+    """SSL sertifikasının kapsadığı adlar (eski durum dosyalarıyla uyumlu)."""
+    ssl = st.get("ssl") or {}
+    if not ssl:
+        return []
+    if ssl.get("names"):
+        return list(ssl["names"])
+    d = st["domain"]
+    return [d] + ([f"www.{d}"] if ssl.get("www") else [])
+
+
+def render_site(st):
+    d = st["domain"]
+    aliases = st.get("aliases", [])
+    serve = [d, f"www.{d}"] + [a["name"] for a in aliases if a["mode"] == "serve"]
+    redirect = [a["name"] for a in aliases if a["mode"] == "redirect"]
+    out = []
+    if not st.get("ssl"):
+        out += _block([*_listen(False), f"    server_name {' '.join(serve)};", *_site_body(st)])
+        if redirect:
+            out += _block([*_listen(False), f"    server_name {' '.join(redirect)};", *_acme(d),
+                           "    location / {", f"        return 301 http://{d}$request_uri;", "    }"])
+        return "\n".join(out)
+    covered = set(cert_names(st))
+    serve_cov = [n for n in serve if n in covered]
+    serve_unc = [n for n in serve if n not in covered and n != f"www.{d}"]
+    to_primary = ([f"www.{d}"] if f"www.{d}" not in covered else []) + redirect
+    out += _block([*_listen(False), f"    server_name {' '.join(serve_cov)};", *_acme(d),
+                   "    location / {", "        return 301 https://$host$request_uri;", "    }"])
+    if to_primary:
+        out += _block([*_listen(False), f"    server_name {' '.join(to_primary)};", *_acme(d),
+                       "    location / {", f"        return 301 https://{d}$request_uri;", "    }"])
+    if serve_unc:
+        # sertifikada olmayan alias'lar: SSL yenilenene kadar HTTP üzerinden sunulur
+        out += _block([*_listen(False), f"    server_name {' '.join(serve_unc)};", *_site_body(st)])
+    out += _block([*_listen(True), f"    server_name {' '.join(serve_cov)};", *_ssl_lines(d),
+                   *_site_body(st, https=True)])
+    redir_cov = [n for n in redirect if n in covered]
+    if redir_cov:
+        out += _block([*_listen(True), f"    server_name {' '.join(redir_cov)};", *_ssl_lines(d),
+                       "    location / {", f"        return 301 https://{d}$request_uri;", "    }"])
+    return "\n".join(out)
+
+
+def render_vhost(d):
+    """Geriye dönük uyumluluk: durumu olmayan yeni site için düz HTTP vhost."""
+    return render_site({"domain": d})
+
+
+def apply_vhost(st):
+    """Vhost'u durumdan yeniden üret; nginx -t başarısızsa eskiye döner."""
+    vhost = NGX_AVAIL / st["domain"]
+    old = vhost.read_text() if vhost.exists() else None
+
+    def restore():
+        if old is None:
+            vhost.unlink(missing_ok=True)
+        else:
+            atomic(vhost, old)
+    atomic(vhost, render_site(st))
+    nginx_test_reload(restore)
+
+
+def fpm_reload(v):
+    must(["systemctl", "reload-or-restart", f"php{v}-fpm"], "php-fpm yuklenemedi")
+
+
+def nginx_test_reload(restore=None):
+    """nginx -t; hata olursa restore() çağrılır ve hata fırlatılır."""
+    rc, out = run(["nginx", "-t"])
+    if rc:
+        if restore:
+            restore()
+        raise HelperError(f"nginx hatasi: {out[-500:]}")
+    must(["systemctl", "reload", "nginx"], "nginx yuklenemedi")
+
+
+def rewrite_pool(st):
+    path = pool_path(st["php"], st["user"])
+    old = path.read_text()
+    atomic(path, render_pool(st["domain"], st["user"], st["php"], st["ini"],
+                             st.get("block_exec", True), pool_settings(st)))
+    rc, out = run([f"php-fpm{st['php']}", "-t"])
+    if rc:
+        atomic(path, old)
+        raise HelperError(f"php-fpm hatasi: {out[-500:]}")
+
+
+# ---------------- disk kullanımı (önbellekli) ----------------
+
+_DU = {}
+_DU_LOCK = threading.Lock()
+
+
+def disk_usage(path, ttl=600):
+    now = time.time()
+    with _DU_LOCK:
+        hit = _DU.get(str(path))
+        if hit and now - hit[1] < ttl:
+            return hit[0]
+    rc, out = run(["du", "-sb", "--", str(path)], timeout=60)
+    size = int(out.split()[0]) if rc == 0 and out else 0
+    with _DU_LOCK:
+        _DU[str(path)] = (size, now)
+    return size
+
+
+def du_forget(path):
+    with _DU_LOCK:
+        _DU.pop(str(path), None)
+
+
+# ---------------- SSL bilgisi ----------------
+
+def ssl_expiry(d, st):
+    if not st.get("ssl"):
+        return None
+    rc, out = run(["openssl", "x509", "-enddate", "-noout", "-in",
+                   f"/etc/letsencrypt/live/{d}/fullchain.pem"])
+    if rc:
+        return None
+    rc2, ts = run(["date", "-d", out.replace("notAfter=", ""), "+%s"])
+    return int(ts) if rc2 == 0 and ts.isdigit() else None
+
+
+# ---------------- DNS ----------------
+
+def resolve4(name):
+    try:
+        return sorted({a[4][0] for a in socket.getaddrinfo(name, 80, socket.AF_INET,
+                                                            proto=socket.IPPROTO_TCP)})
+    except OSError:
+        return []
+
+
+_PUBIP = {"ip": None, "ts": 0}
+
+
+def server_ip():
+    if time.time() - _PUBIP["ts"] < 3600 and _PUBIP["ip"]:
+        return _PUBIP["ip"]
+    ip = None
+    rc, out = run(["curl", "-s4", "-m", "5", "https://api.ipify.org"], timeout=10)
+    if rc == 0 and re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}", out):
+        ip = out
+    else:
+        ips = resolve4(PANEL_DOMAIN) if PANEL_DOMAIN else []
+        ip = ips[0] if ips else None
+    _PUBIP.update(ip=ip, ts=time.time())
+    return ip
+
+
+def a_server_info(p):
+    return {"ip": server_ip(), "hostname": socket.gethostname()}
+
+
+def a_dns_check(p):
+    d = check_domain(p.get("domain"))
+    ip = server_ip()
+    out = {"server_ip": ip, "records": []}
+    for n in (d, f"www.{d}"):
+        ips = resolve4(n)
+        out["records"].append({"name": n, "ips": ips, "ok": bool(ip and ip in ips)})
+    return out
+
+
+# ---------------- işlemler ----------------
+
+def a_php_versions(p):
+    return installed_php()
+
+
+def a_site_create(p):
+    d = check_domain(p.get("domain"))
+    v = check_php(p.get("php", "8.3"))
+    u, base = uname(d), WEB_ROOT / d
+    if sp(d).exists() or (NGX_AVAIL / d).exists():
+        raise HelperError("site zaten var")
+    if base.exists():
+        raise HelperError(f"{base} dizini zaten var (eski bir siteden kalmis olabilir)")
+    undo = []
+    try:
+        must(["useradd", "-M", "-d", str(base), "-s", "/usr/sbin/nologin", "-U", u],
+             "kullanici olusturulamadi")
+        undo.append(lambda: run(["userdel", u]))
+        base.mkdir(mode=0o750)
+        undo.append(lambda: shutil.rmtree(base, ignore_errors=True))
+        shutil.chown(base, u, "www-data")
+        os.chmod(base, 0o750)
+        for sub, grp in (("public_html", "www-data"), ("tmp", u),
+                         ("sessions", u), ("logs", u)):
+            (base / sub).mkdir(mode=0o750)
+            shutil.chown(base / sub, u, grp)
+            os.chmod(base / sub, 0o750)
+        idx = base / "public_html" / "index.html"
+        idx.write_text(WELCOME.replace("{d}", d))
+        shutil.chown(idx, u, "www-data")
+        os.chmod(idx, 0o644)
+
+        pool = pool_path(v, u)
+        atomic(pool, render_pool(d, u, v, {}))
+        undo.append(lambda: pool.unlink(missing_ok=True))
+        must([f"php-fpm{v}", "-t"], "php-fpm yapilandirmasi hatali")
+
+        custom, snip, vhost = CUSTOM_DIR / f"{d}.conf", PHP_DIR / f"{d}.conf", NGX_AVAIL / d
+        atomic(custom, "client_max_body_size 64m;\n")
+        undo.append(lambda: custom.unlink(missing_ok=True))
+        atomic(snip, f"fastcgi_pass unix:/run/php/php{v}-fpm-{u}.sock;\n")
+        undo.append(lambda: snip.unlink(missing_ok=True))
+        atomic(vhost, render_site({"domain": d, "web": dict(WEB_NEW_SITE)}))
+        undo.append(lambda: vhost.unlink(missing_ok=True))
+        (NGX_ENABLED / d).symlink_to(vhost)
+        undo.append(lambda: (NGX_ENABLED / d).unlink(missing_ok=True))
+        must(["nginx", "-t"], "nginx yapilandirmasi hatali")
+
+        save({"domain": d, "user": u, "php": v, "ini": {}, "block_exec": True, "web": dict(WEB_NEW_SITE),
+              "dbs": [], "cron": [], "backup": {"auto": True, "keep": 7},
+              "created": int(time.time())})
+        fpm_reload(v)
+        must(["systemctl", "reload", "nginx"], "nginx yuklenemedi")
+        run(["fail2ban-client", "reload", "hostpanel-scan"], timeout=30)  # yeni logu izlemeye al
+    except Exception:
+        for fn in reversed(undo):
+            try:
+                fn()
+            except Exception:
+                pass
+        sp(d).unlink(missing_ok=True)
+        raise
+    return {"domain": d, "user": u, "php": v}
+
+
+def a_site_delete(p):
+    import hp_db  # döngüsel içe aktarmayı önlemek için burada
+    d = check_domain(p.get("domain"))
+    st = load(d)
+    u, v = st["user"], st["php"]
+    delete_files = p.get("delete_files") is True
+    delete_dbs = p.get("delete_dbs") is True
+    (NGX_ENABLED / d).unlink(missing_ok=True)
+    for f in (NGX_AVAIL / d, CUSTOM_DIR / f"{d}.conf", PHP_DIR / f"{d}.conf",
+              pool_path(v, u)):
+        f.unlink(missing_ok=True)
+    run(["systemctl", "reload", "nginx"])
+    run(["systemctl", "reload-or-restart", f"php{v}-fpm"])
+    run(["crontab", "-r", "-u", u])
+    run(["pkill", "-u", u])
+    time.sleep(0.5)
+    run(["userdel", u])
+    if st.get("ssl"):
+        run(["certbot", "delete", "--cert-name", d, "--non-interactive"], timeout=120)
+    for f in HTPASSWD_DIR.glob(f"{d}-*"):
+        f.unlink(missing_ok=True)
+    if delete_dbs:
+        for db in list(st.get("dbs", [])):
+            hp_db.drop_db(db["name"])
+    base = WEB_ROOT / d
+    moved = None
+    if base.exists() and not base.is_symlink() and base.resolve() == WEB_ROOT / d:
+        if delete_files:
+            shutil.rmtree(base)
+        else:
+            arch = BACKUP_DIR / "_deleted"
+            arch.mkdir(parents=True, exist_ok=True)
+            os.chmod(BACKUP_DIR, 0o700)
+            moved = arch / f"{d}-{time.strftime('%Y%m%d-%H%M%S')}"
+            shutil.move(str(base), str(moved))
+            run(["chown", "-R", "root:root", str(moved)])
+    sp(d).unlink(missing_ok=True)
+    du_forget(base)
+    return {"deleted": d, "archived_to": str(moved) if moved else None}
+
+
+def a_site_set_php(p):
+    d = check_domain(p.get("domain"))
+    v = check_php(p.get("php"))
+    st = load(d)
+    old_v, u = st["php"], st["user"]
+    if v == old_v:
+        return {"php": v}
+    newpool, oldpool = pool_path(v, u), pool_path(old_v, u)
+    snip = PHP_DIR / f"{d}.conf"
+    old_snip = snip.read_text()
+    atomic(newpool, render_pool(d, u, v, st["ini"], st.get("block_exec", True), pool_settings(st)))
+    rc, out = run([f"php-fpm{v}", "-t"])
+    if rc:
+        newpool.unlink(missing_ok=True)
+        raise HelperError(f"php-fpm hatasi: {out[-500:]}")
+    fpm_reload(v)
+    atomic(snip, f"fastcgi_pass unix:/run/php/php{v}-fpm-{u}.sock;\n")
+
+    def restore():
+        atomic(snip, old_snip)
+        newpool.unlink(missing_ok=True)
+        run(["systemctl", "reload-or-restart", f"php{v}-fpm"])
+    nginx_test_reload(restore)
+    oldpool.unlink(missing_ok=True)
+    st["php"] = v
+    save(st)
+    run(["systemctl", "reload-or-restart", f"php{old_v}-fpm"])
+    return {"php": v}
+
+
+def a_site_set_ini(p):
+    d = check_domain(p.get("domain"))
+    st = load(d)
+    new = check_ini(p.get("ini"))
+    ini = dict(st["ini"])
+    for k, val in new.items():
+        if val is None:
+            ini.pop(k, None)
+        else:
+            ini[k] = val
+    st["ini"] = ini
+    rewrite_pool(st)
+    save(st)
+    fpm_reload(st["php"])
+    return {"ini": ini}
+
+
+def a_site_set_hardening(p):
+    d = check_domain(p.get("domain"))
+    st = load(d)
+    st["block_exec"] = check_bool(p.get("block_exec"))
+    rewrite_pool(st)
+    save(st)
+    fpm_reload(st["php"])
+    return {"block_exec": st["block_exec"]}
+
+
+def a_nginx_custom_save(p):
+    d = check_domain(p.get("domain"))
+    load(d)
+    content = p.get("content")
+    check_custom(content)
+    path = CUSTOM_DIR / f"{d}.conf"
+    old = path.read_text()
+    atomic(path, content)
+    nginx_test_reload(lambda: atomic(path, old))
+    return {"saved": d}
+
+
+def a_site_list(p):
+    out = []
+    for f in sorted(STATE_DIR.glob("*.json")):
+        try:
+            st = json.loads(f.read_text())
+            d = st["domain"]
+            out.append({"domain": d, "php": st["php"], "ssl": bool(st.get("ssl")),
+                        "ssl_expires": ssl_expiry(d, st),
+                        "disk": disk_usage(WEB_ROOT / d),
+                        "dbs": len(st.get("dbs", [])),
+                        "created": st.get("created"),
+                        "auto_backup": st.get("backup", {}).get("auto", False),
+                        "suspended": bool(st.get("suspended")),
+                        "aliases": len(st.get("aliases", []))})
+        except Exception:
+            pass
+    return out
+
+
+def a_site_get(p):
+    d = check_domain(p.get("domain"))
+    st = load(d)
+    return {"domain": d, "user": st["user"], "php": st["php"], "ini": st["ini"],
+            "block_exec": st.get("block_exec", True),
+            "ssl": st.get("ssl"), "ssl_expires": ssl_expiry(d, st),
+            "custom": (CUSTOM_DIR / f"{d}.conf").read_text(),
+            "versions": installed_php(), "dbs": st["dbs"], "backup": st["backup"], "cron": st["cron"],
+            "aliases": st.get("aliases", []), "suspended": bool(st.get("suspended")),
+            "suspended_at": st.get("suspended_at"), "suspend_note": st.get("suspend_note", ""),
+            "protected": [{"id": x["id"], "path": x["path"], "users": sorted(x["users"])}
+                          for x in st.get("protected", [])],
+            "pool": pool_settings(st), "cert_names": cert_names(st), "web": web_settings(st),
+            "disk": disk_usage(WEB_ROOT / d), "created": st.get("created")}
+
+
+def a_site_ssl_issue(p):
+    d = check_domain(p.get("domain"))
+    st = load(d)
+    expand = p.get("expand") is True
+    if st.get("ssl") and not expand:
+        raise HelperError("SSL zaten etkin")
+    if expand and not st.get("ssl"):
+        raise HelperError("SSL etkin degil")
+    www = bool(st["ssl"].get("www")) if expand else check_bool(p.get("www"), "www")
+    for f in ("/etc/letsencrypt/options-ssl-nginx.conf", "/etc/letsencrypt/ssl-dhparams.pem"):
+        if not Path(f).exists():
+            raise HelperError("certbot nginx ayar dosyalari eksik")
+    names = [d] + ([f"www.{d}"] if www else [])
+    for n in names:
+        if not resolve4(n):
+            raise HelperError(f"{n} icin DNS kaydi bulunamadi")
+    ip = server_ip()
+    skipped = []
+    for a in st.get("aliases", []):
+        ips = resolve4(a["name"])
+        if ips and (not ip or ip in ips):
+            names.append(a["name"])
+        else:
+            skipped.append(a["name"])
+    title = f"SSL sertifikası {'genişletme' if expand else ''}: {d}".replace("  ", " ")
+    return start_job("ssl", title, _ssl_job, d, www, names, skipped, domain=d)
+
+
+def _ssl_job(job, d, www, names, skipped=()):
+    ip = server_ip()
+    for n in skipped:
+        job.log(f"ATLANDI: {n} (DNS bu sunucuyu gostermiyor; DNS duzelince 'SSL'i genislet' ile eklenebilir)")
+    for n in names:
+        ips = resolve4(n)
+        job.log(f"{n} -> {', '.join(ips) or 'yok'}" + ("" if not ip or ip in ips
+                                                        else f"  (UYARI: sunucu IP {ip})"))
+    cmd = ["certbot", "certonly", "--webroot", "-w", str(WEB_ROOT / d / "public_html"),
+           "--cert-name", d]
+    for n in names:
+        cmd += ["-d", n]
+    cmd += ["--non-interactive", "--agree-tos", "--keep-until-expiring",
+            "--register-unsafely-without-email", "--expand", "--deploy-hook", "systemctl reload nginx"]
+    job.log("certbot calisiyor...")
+    rc, out = run(cmd, timeout=300)
+    job.log(out[-1500:])
+    if rc:
+        raise HelperError("certbot basarisiz (yukaridaki ciktiya bak)")
+    with CONFIG_LOCK:
+        st = load(d)
+        st["ssl"] = {"www": www, "names": list(names)}
+        apply_vhost(st)
+        save(st)
+    job.log("HTTPS etkinlestirildi.")
+    return {"ssl": True}
+
+
+def a_site_ssl_disable(p):
+    d = check_domain(p.get("domain"))
+    st = load(d)
+    if not st.get("ssl"):
+        raise HelperError("SSL zaten kapali")
+    st.pop("ssl", None)
+    apply_vhost(st)
+    save(st)
+    return {"ssl": False}
+
+
+# ---------------- loglar ----------------
+
+LOG_KINDS = {
+    "access": lambda d: Path(f"/var/log/nginx/{d}.access.log"),
+    "error": lambda d: Path(f"/var/log/nginx/{d}.error.log"),
+    "php": lambda d: WEB_ROOT / d / "logs" / "php-error.log",
+}
+
+
+def tail_file(path, lines, max_bytes=512 * 1024):
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return ""
+    except OSError as e:
+        raise HelperError(f"log okunamadi: {e.strerror}")
+    with os.fdopen(fd, "rb") as f:
+        f.seek(0, 2)
+        size = f.tell()
+        f.seek(max(0, size - max_bytes))
+        data = f.read()
+    text = data.decode("utf-8", "replace").splitlines()
+    return "\n".join(text[-lines:])
+
+
+def a_log_tail(p):
+    d = check_domain(p.get("domain"))
+    load(d)
+    kind = p.get("kind")
+    if kind not in LOG_KINDS:
+        raise HelperError("gecersiz log turu")
+    n = check_int(p.get("lines", 200), 10, 2000, "satir")
+    return {"kind": kind, "text": tail_file(LOG_KINDS[kind](d), n)}
+
+
+WELCOME = """<!doctype html>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{d}</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px system-ui,sans-serif;background:#0f172a;color:#e2e8f0}
+main{text-align:center;padding:24px}h1{font-size:28px;margin:0 0 8px}p{color:#94a3b8;margin:0}</style></head>
+<body><main><h1>{d}</h1><p>Bu site hazır. İçeriği yüklemek için paneldeki dosya yöneticisini kullanabilirsin.</p></main></body></html>
+"""
+
+ACTIONS = {
+    "php_versions": (a_php_versions, "free"),
+    "server_info": (a_server_info, "free"),
+    "dns_check": (a_dns_check, "free"),
+    "site_list": (a_site_list, "free"),
+    "site_get": (a_site_get, "free"),
+    "site_create": (a_site_create, "lock"),
+    "site_delete": (a_site_delete, "lock"),
+    "site_set_php": (a_site_set_php, "lock"),
+    "site_set_ini": (a_site_set_ini, "lock"),
+    "site_set_hardening": (a_site_set_hardening, "lock"),
+    "nginx_custom_save": (a_nginx_custom_save, "lock"),
+    "site_ssl_issue": (a_site_ssl_issue, "free"),
+    "site_ssl_disable": (a_site_ssl_disable, "lock"),
+    "log_tail": (a_log_tail, "free"),
+}

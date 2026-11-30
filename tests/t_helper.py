@@ -1,0 +1,345 @@
+import sys
+import io, json, os, pwd, secrets, socket, sys, time, zipfile, gzip
+
+SOCK = os.environ.get("HP_SOCK", "/run/hostpanel/test.sock")
+D = "hptest.invalid"
+SPOOL = "/opt/hostpanel/data/spool"
+HP = pwd.getpwnam("hostpanel")
+
+
+def _panel_domain():
+    try:
+        for line in open("/etc/hostpanel/hostpanel.conf"):
+            if line.startswith("PANEL_DOMAIN="):
+                return line.split("=", 1)[1].strip().strip('"')
+    except OSError:
+        pass
+    return "panel.example.com"
+
+
+PROT = _panel_domain()
+fails = 0
+
+
+def call(_a, **p):
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(300)
+        s.connect(SOCK)
+        s.sendall((json.dumps({"action": _a, "params": p}) + "\n").encode())
+        return json.loads(s.makefile("rb").readline())
+
+
+def ok(action, **p):
+    global fails
+    r = call(action, **p)
+    if not r["ok"]:
+        fails += 1
+        print(f"FAIL {action}: {r['error']}")
+        return None
+    print(f"ok   {action}")
+    return r["data"]
+
+
+def bad(act, why, **p):
+    global fails
+    r = call(act, **p)
+    if r["ok"]:
+        fails += 1
+        print(f"FAIL (beklenen hata gelmedi) {act}: {why}")
+    else:
+        print(f"ok   {act} reddedildi ({why}): {r['error'][:70]}")
+
+
+def wait(job):
+    jid = job["job"]
+    for _ in range(600):
+        j = call("job_get", id=jid)["data"]
+        if j["status"] != "running":
+            print(f"     job {j['title']}: {j['status']}")
+            if j["status"] != "done":
+                print("     " + "\n     ".join(j["log"][-8:]))
+            return j
+        time.sleep(1)
+
+
+def spool_put(data):
+    tok = secrets.token_urlsafe(24)
+    path = os.path.join(SPOOL, tok)
+    with open(path, "wb") as f:
+        f.write(data)
+    os.chown(path, HP.pw_uid, HP.pw_gid)
+    os.chmod(path, 0o600)
+    return tok
+
+
+def spool_get(tok):
+    path = os.path.join(SPOOL, tok)
+    st = os.stat(path)
+    assert st.st_uid == HP.pw_uid, "spool sahibi hostpanel degil"
+    data = open(path, "rb").read()
+    os.unlink(path)
+    return data
+
+
+step = sys.argv[1] if len(sys.argv) > 1 else "all"
+
+if step in ("all", "create"):
+    call("site_delete", domain=D, delete_files=True, delete_dbs=True)
+    ok("site_create", domain=D, php="8.3")
+    bad("site_create", "tekrar", domain=D, php="8.3")
+    bad("site_create", "korumali", domain=PROT, php="8.3")
+    bad("site_create", "gecersiz", domain="../etc", php="8.3")
+    g = ok("site_get", domain=D)
+    assert g["backup"]["auto"] is True
+
+if step in ("all", "files"):
+    ok("file_op", domain=D, op="mkdir", dir="public_html", name="dir1")
+    ok("file_write", domain=D, path="public_html/dir1/a.php", content="<?php echo 'merhaba';\n")
+    r = ok("file_op", domain=D, op="read", path="public_html/dir1/a.php")
+    assert r["content"].startswith("<?php"), r
+    l = ok("file_op", domain=D, op="list", path="public_html")
+    assert any(i["name"] == "dir1" for i in l["items"])
+    bad("file_op", "dizin disi", domain=D, op="list", path="../../etc")
+    bad("file_op", "mutlak yol kacisi", domain=D, op="read", path="/../../../etc/shadow")
+    bad("file_op", "korumali dizin", domain=D, op="delete", paths=["public_html"])
+    bad("file_op", "o+w", domain=D, op="chmod", path="public_html/dir1/a.php", mode="777")
+    ok("file_op", domain=D, op="chmod", path="public_html/dir1/a.php", mode="640")
+    # upload
+    tok = spool_put(b"hello upload\n")
+    ok("file_upload", domain=D, token=tok, dir="public_html", name="up.txt")
+    assert not os.path.exists(os.path.join(SPOOL, tok))
+    tok = spool_put(b"x")
+    bad("file_upload", "var olan", domain=D, token=tok, dir="public_html", name="up.txt")
+    bad("file_upload", "gecersiz token", domain=D, token="../../etc/passwd", dir="public_html", name="z")
+    # download
+    r = ok("file_download", domain=D, path="public_html/up.txt")
+    assert spool_get(r["token"]) == b"hello upload\n"
+    # zip extract (zip-slip dahil)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("pkg/x.txt", "x")
+        z.writestr("pkg/sub/y.txt", "y")
+    tok = spool_put(buf.getvalue())
+    ok("file_upload", domain=D, token=tok, dir="public_html", name="pkg.zip")
+    ok("file_op", domain=D, op="extract", path="public_html/pkg.zip")
+    r = ok("file_op", domain=D, op="read", path="public_html/pkg/sub/y.txt")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("../../evil.txt", "evil")
+    tok = spool_put(buf.getvalue())
+    ok("file_upload", domain=D, token=tok, dir="public_html", name="evil.zip")
+    bad("file_op", "zip-slip", domain=D, op="extract", path="public_html/evil.zip")
+    ok("file_op", domain=D, op="compress", dir="public_html", name="arsiv", paths=["public_html/pkg"])
+    ok("file_op", domain=D, op="rename", path="public_html/up.txt", name="up2.txt")
+    ok("file_op", domain=D, op="copy", paths=["public_html/up2.txt"], dest="public_html/dir1")
+    ok("file_op", domain=D, op="move", paths=["public_html/dir1/up2.txt"], dest="public_html/pkg")
+    s = ok("file_op", domain=D, op="search", path="", q="up2")
+    assert len(s["items"]) == 2, s
+    ok("file_op", domain=D, op="delete", paths=["public_html/evil.zip", "public_html/pkg.zip"])
+    # symlink kaçışı: site kullanıcısı /etc/shadow'a link koysa bile okunamamalı
+    os.symlink("/etc/shadow", f"/var/www/{D}/public_html/sh")
+    bad("file_op", "symlink kacisi", domain=D, op="read", path="public_html/sh")
+    bad("file_download", "symlink indirme", domain=D, path="public_html/sh")
+    ok("file_op", domain=D, op="delete", paths=["public_html/sh"])
+    assert os.path.exists("/etc/shadow")
+    st = os.stat(f"/var/www/{D}/public_html/dir1/a.php")
+    assert pwd.getpwuid(st.st_uid).pw_name.startswith("s_"), "dosya sahibi site kullanicisi degil"
+
+if step in ("all", "db"):
+    r = ok("db_create", domain=D, name="app")
+    print("     ", r)
+    bad("db_create", "tekrar", domain=D, name="app")
+    bad("db_create", "gecersiz ad", domain=D, name="a-b;drop")
+    bad("db_create", "kotu sifre", domain=D, name="app2", password="kisa'")
+    ok("db_password", domain=D, name=r["name"])
+    tok = spool_put(gzip.compress(b"CREATE TABLE t1 (id int primary key, v varchar(20));\nINSERT INTO t1 VALUES (1,'bir'),(2,'iki');\n"))
+    wait(ok("db_import", domain=D, name=r["name"], token=tok, filename="x.sql.gz"))
+    l = ok("db_list", domain=D)
+    assert l and l[0]["tables"] == 1, l
+    e = ok("db_export", domain=D, name=r["name"])
+    sqltext = gzip.decompress(spool_get(e["token"])).decode()
+    assert "INSERT INTO `t1`" in sqltext and "CREATE DATABASE" not in sqltext
+
+if step in ("all", "cron"):
+    j = ok("cron_add", domain=D, schedule="*/5 * * * *", command="php /var/www/hptest.invalid/public_html/dir1/a.php")
+    bad("cron_add", "yeni satir", domain=D, schedule="* * * * *", command="echo a\n* * * * * root x")
+    bad("cron_add", "kotu zaman", domain=D, schedule="* * *", command="echo")
+    ok("cron_toggle", domain=D, id=j["id"])
+    os.system(f"crontab -l -u $(python3 -c \"import hashlib;print('s_'+hashlib.sha1(b'{D}').hexdigest()[:10])\") | tail -2")
+    ok("cron_delete", domain=D, id=j["id"])
+
+if step in ("all", "site"):
+    ok("site_set_ini", domain=D, ini={"memory_limit": "256M", "date.timezone": "Europe/Istanbul"})
+    bad("site_set_ini", "enjeksiyon", domain=D, ini={"memory_limit": "1M\nphp_admin_value[x]=1"})
+    ok("site_set_hardening", domain=D, block_exec=False)
+    ok("site_set_hardening", domain=D, block_exec=True)
+    ok("site_set_php", domain=D, php="8.4")
+    ok("site_set_php", domain=D, php="8.3")
+    ok("nginx_custom_save", domain=D, content="client_max_body_size 128m;\nlocation /x { return 204; }\n")
+    bad("nginx_custom_save", "fastcgi_pass", domain=D, content="location /y { fastcgi_pass unix:/x; }")
+    bad("nginx_custom_save", "PHP_VALUE", domain=D, content='fastcgi_param PHP_VALUE "x";')
+    bad("nginx_custom_save", "nginx -t hatasi", domain=D, content="bozuk_direktif on;")
+    os.system(f"curl -s -o /dev/null -w '     http /x -> %{{http_code}}\\n' --resolve {D}:80:127.0.0.1 http://{D}/x")
+    os.system(f"curl -s -w '     php -> %{{http_code}}\\n' --resolve {D}:80:127.0.0.1 http://{D}/dir1/a.php")
+    ok("log_tail", domain=D, kind="access", lines=20)
+    ok("dns_check", domain=D)
+
+if step in ("all", "ext"):
+    import subprocess
+    def http(host, path="/", auth=None):
+        cmd = ["curl", "-s", "-o", "/tmp/hp-body", "-w", "%{http_code} %{redirect_url}", "--resolve", f"{host}:80:127.0.0.1", f"http://{host}{path}"]
+        if auth: cmd[1:1] = ["-u", auth]
+        out = subprocess.run(cmd, capture_output=True, text=True).stdout.split(" ", 1)
+        return out[0], (out[1] if len(out) > 1 else ""), open("/tmp/hp-body", errors="replace").read()
+    def expect(name, cond, info=""):
+        global fails
+        if cond: print(f"ok   {name}")
+        else:
+            fails += 1; print(f"FAIL {name} {info}")
+    ok("file_write", domain=D, path="public_html/index.html", content="ANA-ICERIK\n")
+    ok("alias_add", domain=D, name="hpalias.invalid", mode="serve")
+    ok("alias_add", domain=D, name="hpredir.invalid", mode="redirect")
+    bad("alias_add", "tekrar", domain=D, name="hpalias.invalid", mode="serve")
+    bad("alias_add", "korumali", domain=D, name=PROT, mode="serve")
+    others = [x["domain"] for x in call("site_list")["data"] if x["domain"] != D]
+    if others:
+        bad("alias_add", "baska site", domain=D, name=others[0], mode="serve")
+    bad("alias_add", "kendi www", domain=D, name=f"www.{D}", mode="serve")
+    bad("alias_add", "gecersiz mod", domain=D, name="x1.invalid", mode="proxy")
+    time.sleep(0.5)
+    c, loc, body = http("hpalias.invalid")
+    expect("alias ayni icerigi sunar", c == "200" and "ANA-ICERIK" in body, c)
+    c, loc, body = http("hpredir.invalid", "/yol?a=1")
+    expect("yonlendirme alias 301", c == "301" and loc == f"http://{D}/yol?a=1", f"{c} {loc}")
+    ok("site_suspend", domain=D, suspended=True, note="test")
+    time.sleep(0.5)
+    c, loc, body = http(D, "/herhangi")
+    expect("askida site 503 + bakim sayfasi", c == "503" and "hizmet dışı" in body, c)
+    c, loc, body = http("hpalias.invalid")
+    expect("askida alias da 503", c == "503", c)
+    ok("site_suspend", domain=D, suspended=False)
+    time.sleep(0.5)
+    c, loc, body = http(D)
+    expect("yeniden yayinda 200", c == "200" and "ANA-ICERIK" in body, c)
+    ok("file_op", domain=D, op="mkdir", dir="public_html", name="gizli")
+    ok("file_write", domain=D, path="public_html/gizli/index.php", content="<?php echo 'KORUMALI-PHP';\n")
+    ok("file_write", domain=D, path="public_html/gizli/.env", content="SECRET=1\n")
+    ok("protect_add", domain=D, path="/gizli", user="ali", password="AliSifre123")
+    bad("protect_add", "kotu yol", domain=D, path="/../etc", user="x", password="12345678")
+    bad("protect_add", "gizli segment", domain=D, path="/a/.git", user="x", password="12345678")
+    bad("protect_add", "kisa sifre", domain=D, path="/gizli", user="x", password="123")
+    time.sleep(0.5)
+    c, _, _ = http(D, "/gizli/")
+    expect("korumali dizin sifresiz 401", c == "401", c)
+    c, _, _ = http(D, "/gizli")
+    expect("korumali dizin / eklemeden 301", c == "301", c)
+    c, _, body = http(D, "/gizli/", "ali:AliSifre123")
+    expect("dogru sifreyle PHP calisir", c == "200" and "KORUMALI-PHP" in body, f"{c} {body[:80]}")
+    c, _, _ = http(D, "/gizli/", "ali:yanlis")
+    expect("yanlis sifre 401", c == "401", c)
+    c, _, _ = http(D, "/gizli/.env", "ali:AliSifre123")
+    expect("korumali dizinde dotfile 403", c == "403", c)
+    bad("protect_user_delete", "son kullanici", domain=D, id=ok("site_get", domain=D)["protected"][0]["id"], user="ali")
+    ok("protect_add", domain=D, path="/gizli", user="veli", password="VeliSifre123")
+    pid = ok("site_get", domain=D)["protected"][0]["id"]
+    ok("protect_user_delete", domain=D, id=pid, user="ali")
+    c, _, _ = http(D, "/gizli/", "ali:AliSifre123")
+    expect("silinen kullanici 401", c == "401", c)
+    c, _, _ = http(D, "/gizli/", "veli:VeliSifre123")
+    expect("yeni kullanici 200", c == "200", c)
+    ok("protect_delete", domain=D, id=pid)
+    time.sleep(0.5)
+    c, _, body = http(D, "/gizli/")
+    expect("koruma kalkinca 200", c == "200" and "KORUMALI-PHP" in body, c)
+    ok("site_pool", domain=D, max_children=3, idle_timeout=15, max_requests=200, request_timeout=60)
+    pool = open(f"/etc/php/8.3/fpm/pool.d/{ok('site_get', domain=D)['user']}.conf").read()
+    expect("havuz ayari yazildi", "pm.max_children = 3" in pool and "request_terminate_timeout = 60s" in pool)
+    bad("site_pool", "sinir disi", domain=D, max_children=999)
+    st = ok("site_stats", domain=D, days=7, refresh=True)
+    expect("istatistik istekleri sayar", st and st["requests"] >= 10 and st["visitors"] >= 1, st and st["requests"])
+    g = ok("site_get", domain=D)
+    expect("yeni sitede web varsayilanlari", g["web"] == {"gzip": True, "cache": True, "headers": True, "hsts": False}, g["web"])
+    subprocess.run(["curl", "-s", "-o", "/dev/null", "--resolve", f"{D}:80:127.0.0.1", f"http://{D}/"])
+    ok("file_write", domain=D, path="public_html/app.css", content="body{color:red}\n" * 100)
+    time.sleep(0.3)
+    hdr = subprocess.run(["curl", "-s", "-D-", "-o", "/dev/null", "-H", "Accept-Encoding: gzip", "--resolve", f"{D}:80:127.0.0.1", f"http://{D}/app.css"], capture_output=True, text=True).stdout.lower()
+    expect("css: gzip + onbellek + guvenlik basligi", "content-encoding: gzip" in hdr and "cache-control: public" in hdr and "x-content-type-options: nosniff" in hdr, hdr[:400])
+    hdr = subprocess.run(["curl", "-s", "-D-", "-o", "/dev/null", "--resolve", f"{D}:80:127.0.0.1", f"http://{D}/"], capture_output=True, text=True).stdout.lower()
+    expect("html: guvenlik basliklari", "x-frame-options: sameorigin" in hdr and "strict-transport" not in hdr, hdr[:300])
+    bad("site_web", "https olmadan hsts", domain=D, gzip=True, cache=True, headers=True, hsts=True)
+    ok("site_web", domain=D, gzip=False, cache=False, headers=False, hsts=False)
+    time.sleep(0.3)
+    hdr = subprocess.run(["curl", "-s", "-D-", "-o", "/dev/null", "-H", "Accept-Encoding: gzip", "--resolve", f"{D}:80:127.0.0.1", f"http://{D}/app.css"], capture_output=True, text=True).stdout.lower()
+    expect("ayarlar kapaninca basliklar yok", "x-content-type-options" not in hdr and "cache-control: public" not in hdr, hdr[:300])
+    ok("site_web", domain=D, gzip=True, cache=True, headers=True, hsts=False)
+    ok("alias_delete", domain=D, name="hpredir.invalid")
+    ok("protect_add", domain=D, path="/kalici", user="ali", password="AliSifre123")
+
+if step in ("all", "backup"):
+    j = wait(ok("backup_create", domain=D, note="test"))
+    bl = ok("backup_list", domain=D)
+    print("     ", [(b["name"], b["size"], b["dbs"]) for b in bl])
+    name = bl[0]["name"]
+    ok("file_op", domain=D, op="delete", paths=["public_html/dir1"])
+    os.system("mariadb -e 'DROP TABLE hptest_app.t1'")
+    wait(ok("backup_restore", domain=D, name=name, files=True, dbs=True))
+    r = ok("file_op", domain=D, op="read", path="public_html/dir1/a.php")
+    out = os.popen("mariadb -N -e 'SELECT COUNT(*) FROM hptest_app.t1'").read().strip()
+    assert out == "2", out
+    print("     geri yukleme dogrulandi (dosya + tablo)")
+    st = os.stat(f"/var/www/{D}/public_html/dir1/a.php")
+    assert pwd.getpwuid(st.st_uid).pw_name.startswith("s_")
+    d = ok("backup_download", domain=D, name=name)
+    assert len(spool_get(d["token"])) == bl[0]["size"]
+    ok("backup_settings", domain=D, auto=True, keep=3)
+    bad("backup_delete", "gecersiz ad", domain=D, name="../../x")
+
+if step in ("all", "sys"):
+    s = ok("sys_status", docker=True)
+    print("     cpu", s["cpu"], "servis", len(s["services"]), "konteyner", len(s["containers"] or []))
+    ok("php_status")
+    ok("security_status")
+    ok("job_list")
+    ok("server_info")
+    bad("service_action", "izinsiz", name="ssh", action="stop")
+
+if step in ("wp",):
+    ok("file_op", domain=D, op="delete", paths=["public_html/" + n for n in ("dir1", "pkg", "arsiv.zip", "up2.txt")])
+    wait(ok("wp_install", domain=D, title="Test", admin_user="hpyonetici", admin_email="test@example.com"))
+    C = "hpclone.invalid"
+    call("site_delete", domain=C, delete_files=True, delete_dbs=True)
+    bad("site_clone", "ayni alan adi", domain=D, target=D, copy_dbs=True)
+    bad("site_clone", "korumali hedef", domain=D, target=PROT, copy_dbs=True)
+    j = wait(ok("site_clone", domain=D, target=C, copy_dbs=True))
+    cg = ok("site_get", domain=C)
+    if cg and cg["dbs"] and cg["dbs"][0]["name"] == "hpclone_wp":
+        print("ok   klon veritabani adi hpclone_wp")
+    else:
+        fails += 1; print("FAIL klon veritabani", cg and cg["dbs"])
+    cfg = open(f"/var/www/{C}/public_html/wp-config.php").read()
+    surl = os.popen("mariadb -N -e \"SELECT option_value FROM hpclone_wp.wp_options WHERE option_name='siteurl'\"").read().strip()
+    src_surl = os.popen("mariadb -N -e \"SELECT option_value FROM hptest_wp.wp_options WHERE option_name='siteurl'\"").read().strip()
+    page = os.popen(f"curl -s --resolve {C}:80:127.0.0.1 http://{C}/").read()
+    owner = pwd.getpwuid(os.stat(f"/var/www/{C}/public_html/wp-config.php").st_uid).pw_name
+    checks = [("wp-config DB_NAME guncellendi", "'DB_NAME', 'hpclone_wp'" in cfg),
+              ("klon siteurl", surl == f"http://{C}"), ("kaynak siteurl degismedi", src_surl == f"http://{D}"),
+              ("klon WordPress yanit veriyor", "wp-" in page and C in page),
+              ("klon dosya sahibi klon kullanicisi", owner == cg["user"])]
+    for name, cond in checks:
+        if cond: print(f"ok   {name}")
+        else:
+            fails += 1; print(f"FAIL {name}")
+    ok("site_delete", domain=C, delete_files=True, delete_dbs=True)
+
+if step in ("all", "delete", "wp"):
+    r = ok("site_delete", domain=D, delete_files=True, delete_dbs=True)
+    left = os.popen("mariadb -N -e \"SHOW DATABASES LIKE 'hptest%'\"").read().strip()
+    assert left == "", left
+    assert not os.path.exists(f"/var/www/{D}")
+    import glob
+    left_ht = glob.glob(f"/etc/nginx/hostpanel/htpasswd/{D}-*")
+    if left_ht:
+        fails += 1; print("FAIL htpasswd temizlenmedi", left_ht)
+
+print("\nSONUC:", "HEPSI GECTI" if fails == 0 else f"{fails} HATA")
+sys.exit(1 if fails else 0)

@@ -1,0 +1,337 @@
+"""Panel çekirdeği: veritabanı, oturum, CSRF, şablonlar, yardımcılar."""
+import hashlib
+import json
+import os
+import re
+import secrets
+import sqlite3
+import time
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import urlencode
+
+from argon2 import PasswordHasher
+from fastapi import HTTPException
+from fastapi.responses import RedirectResponse
+from fastapi.templating import Jinja2Templates
+
+import helper_client as helper
+
+VERSION = "2.4.0"
+BASE = Path(__file__).resolve().parent
+DB = os.environ.get("HP_DB", "/opt/hostpanel/data/panel.db")
+SPOOL = Path(os.environ.get("HP_SPOOL", "/opt/hostpanel/data/spool"))
+COOKIE = "hp_session"
+TTL = 8 * 3600
+IDLE = 2 * 3600
+ph = PasswordHasher()
+DUMMY = ph.hash("dummy-password")
+DOMAIN_RE = re.compile(r"[a-z0-9.-]{4,253}")
+ADMINER = Path("/usr/share/hostpanel-adminer/index.php")
+
+templates = Jinja2Templates(directory=BASE / "templates")
+
+
+# ---------------- veritabanı ----------------
+
+def q(sql, args=(), one=False):
+    c = sqlite3.connect(DB, timeout=10)
+    c.row_factory = sqlite3.Row
+    try:
+        cur = c.execute(sql, args)
+        rows = cur.fetchone() if one else cur.fetchall()
+        c.commit()
+        return rows
+    finally:
+        c.close()
+
+
+def _cols(c, table):
+    return {r[1] for r in c.execute(f"PRAGMA table_info({table})")}
+
+
+def init_db():
+    c = sqlite3.connect(DB)
+    c.executescript("""
+    CREATE TABLE IF NOT EXISTS admins(id INTEGER PRIMARY KEY, username TEXT UNIQUE NOT NULL,
+        pw_hash TEXT NOT NULL, totp_secret TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY, admin_id INTEGER NOT NULL,
+        csrf TEXT NOT NULL, expires INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, ts INTEGER, admin TEXT,
+        ip TEXT, action TEXT, detail TEXT);
+    CREATE TABLE IF NOT EXISTS login_fail(key TEXT PRIMARY KEY, n INTEGER NOT NULL,
+        first INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS secrets(id TEXT PRIMARY KEY, session TEXT NOT NULL,
+        data TEXT NOT NULL, expires INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
+    CREATE INDEX IF NOT EXISTS audit_ts ON audit(ts);
+    """)
+    migrations = {
+        "admins": [("totp_last", "INTEGER DEFAULT 0"), ("created", "INTEGER"),
+                   ("last_login", "INTEGER"), ("pending_totp", "TEXT"), ("recovery", "TEXT")],
+        "sessions": [("ip", "TEXT"), ("ua", "TEXT"), ("created", "INTEGER"),
+                     ("last_seen", "INTEGER")],
+    }
+    for table, cols in migrations.items():
+        have = _cols(c, table)
+        for name, typ in cols:
+            if name not in have:
+                c.execute(f"ALTER TABLE {table} ADD COLUMN {name} {typ}")
+    c.commit()
+    c.close()
+    SPOOL.mkdir(mode=0o700, exist_ok=True)
+
+
+# ---------------- istemci / audit ----------------
+
+def ip_of(request):
+    return request.client.host if request.client else "?"
+
+
+def audit(admin, request, action, detail=""):
+    q("INSERT INTO audit(ts,admin,ip,action,detail) VALUES(?,?,?,?,?)",
+      (int(time.time()), (admin or "")[:64], ip_of(request), action[:64], (detail or "")[:500]))
+
+
+def token_hash(tok):
+    return hashlib.sha256(tok.encode()).hexdigest()
+
+
+def current(request):
+    tok = request.cookies.get(COOKIE)
+    if not tok:
+        return None
+    th = token_hash(tok)
+    row = q("SELECT s.token_hash, s.csrf, s.expires, s.last_seen, a.id AS admin_id, a.username "
+            "FROM sessions s JOIN admins a ON a.id = s.admin_id WHERE s.token_hash = ?",
+            (th,), one=True)
+    now = int(time.time())
+    if not row or row["expires"] < now or (row["last_seen"] and now - row["last_seen"] > IDLE):
+        if row:
+            q("DELETE FROM sessions WHERE token_hash = ?", (th,))
+        return None
+    if not row["last_seen"] or now - row["last_seen"] > 60:
+        q("UPDATE sessions SET last_seen = ? WHERE token_hash = ?", (now, th))
+    return row
+
+
+class Redirect(Exception):
+    def __init__(self, url):
+        self.url = url
+
+
+def need(request, csrf=None):
+    u = current(request)
+    if not u:
+        raise Redirect("/login?next=" + _safe_next(request.url.path))
+    if csrf is not None and not secrets.compare_digest(str(csrf), u["csrf"]):
+        raise HTTPException(status_code=403, detail="Oturum doğrulaması (CSRF) başarısız. Sayfayı yenileyip tekrar dene.")
+    return u
+
+
+def _safe_next(path):
+    return path if path.startswith("/") and not path.startswith("//") else "/"
+
+
+def chk(domain):
+    if not isinstance(domain, str) or not DOMAIN_RE.fullmatch(domain):
+        raise HTTPException(status_code=404)
+    return domain
+
+
+# ---------------- gizli değerler (tek seferlik gösterim) ----------------
+
+def put_secret(u, data):
+    sid = secrets.token_urlsafe(16)
+    q("DELETE FROM secrets WHERE expires < ?", (int(time.time()),))
+    q("INSERT INTO secrets(id, session, data, expires) VALUES(?,?,?,?)",
+      (sid, u["token_hash"], json.dumps(data), int(time.time()) + 600))
+    return sid
+
+
+def take_secret(u, sid):
+    if not sid:
+        return None
+    row = q("SELECT data FROM secrets WHERE id = ? AND session = ? AND expires > ?",
+            (sid, u["token_hash"], int(time.time())), one=True)
+    if not row:
+        return None
+    q("DELETE FROM secrets WHERE id = ?", (sid,))
+    return json.loads(row["data"])
+
+
+# ---------------- yanıt yardımcıları ----------------
+
+def redirect(_to, **params):
+    params = {k: v for k, v in params.items() if v not in (None, "")}
+    return RedirectResponse(_to + ("?" + urlencode(params) if params else ""), status_code=303)
+
+
+def back(request, fallback="/"):
+    ref = request.headers.get("referer", "")
+    host = request.headers.get("host", "")
+    for prefix in (f"https://{host}", f"http://{host}"):
+        if host and ref.startswith(prefix + "/"):
+            path = ref[len(prefix):].split("?")[0]
+            return _safe_next(path)
+    return fallback
+
+
+def render(request, _name, u=None, _status=200, **ctx):
+    ctx["user"] = u["username"] if u else None
+    ctx["csrf"] = u["csrf"] if u else ""
+    ctx["path"] = request.url.path
+    ctx["version"] = VERSION
+    ctx["adminer"] = ADMINER.exists()
+    ctx.setdefault("ok", request.query_params.get("ok", "")[:400])
+    ctx.setdefault("err", request.query_params.get("err", "")[:400])
+    if u and "secret" not in ctx:
+        ctx["secret"] = take_secret(u, request.query_params.get("secret"))
+    return templates.TemplateResponse(request, _name, ctx, status_code=_status)
+
+
+def call(_action, **params):
+    """Helper çağrısı; hata metnini RuntimeError olarak iletir."""
+    return helper.call(_action, **params)
+
+
+def act(_request, _u, _action, _detail, _ok, _dest, **params):
+    """Helper işlemini yap, kaydet, mesajla yönlendir."""
+    try:
+        res = helper.call(_action, **params)
+        audit(_u["username"], _request, _action, _detail)
+        if isinstance(res, dict) and res.get("job"):
+            return redirect(f"/jobs/{res['job']}")
+        return redirect(_dest, ok=_ok)
+    except (RuntimeError, OSError) as e:
+        audit(_u["username"], _request, _action + ":HATA", f"{_detail} {e}")
+        return redirect(_dest, err=str(e))
+
+
+# ---------------- şablon filtreleri ----------------
+
+def f_size(n):
+    try:
+        n = float(n or 0)
+    except (TypeError, ValueError):
+        return "-"
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if n < 1024 or unit == "TB":
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1024
+
+
+def f_dt(ts, fmt="%d.%m.%Y %H:%M"):
+    if not ts:
+        return "-"
+    try:
+        return datetime.fromtimestamp(int(ts)).strftime(fmt)
+    except (TypeError, ValueError, OSError):
+        return "-"
+
+
+def f_ago(ts):
+    if not ts:
+        return "-"
+    d = int(time.time()) - int(ts)
+    if d < 60:
+        return "az önce"
+    if d < 3600:
+        return f"{d // 60} dk önce"
+    if d < 86400:
+        return f"{d // 3600} sa önce"
+    return f"{d // 86400} gün önce"
+
+
+def f_days(ts):
+    if not ts:
+        return None
+    return int((int(ts) - time.time()) // 86400)
+
+
+def f_duration(sec):
+    sec = int(sec or 0)
+    d, rem = divmod(sec, 86400)
+    h, rem = divmod(rem, 3600)
+    m = rem // 60
+    return (f"{d} gün " if d else "") + f"{h} sa {m} dk"
+
+
+def f_pct(a, b):
+    try:
+        return max(0, min(100, round(100.0 * float(a) / float(b)))) if float(b) else 0
+    except (TypeError, ValueError):
+        return 0
+
+
+def f_parent(path):
+    path = (path or "").strip("/")
+    return path.rsplit("/", 1)[0] if "/" in path else ""
+
+
+def f_join(a, b):
+    a = (a or "").strip("/")
+    return f"{a}/{b}" if a else b
+
+
+def f_crumbs(path):
+    parts = [p for p in (path or "").strip("/").split("/") if p]
+    out, acc = [], ""
+    for p in parts:
+        acc = f"{acc}/{p}" if acc else p
+        out.append((p, acc))
+    return out
+
+
+EDITABLE = {".php", ".html", ".htm", ".css", ".js", ".json", ".txt", ".md", ".xml", ".svg",
+            ".ini", ".conf", ".htaccess", ".env", ".yml", ".yaml", ".sql", ".log", ".csv",
+            ".ts", ".vue", ".twig", ".tpl", ".py", ".sh", ".lock", ".map", ".po", ".scss", ".less"}
+ARCHIVE = (".zip", ".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tar.xz")
+
+
+def f_editable(name):
+    n = name.lower()
+    return any(n.endswith(e) for e in EDITABLE) or "." not in n or n.startswith(".")
+
+
+def f_archive(name):
+    return name.lower().endswith(ARCHIVE)
+
+
+templates.env.filters.update(size=f_size, dt=f_dt, ago=f_ago, days=f_days, duration=f_duration,
+                             pct=f_pct, parent=f_parent, pjoin=f_join, crumbs=f_crumbs,
+                             editable=f_editable, archive=f_archive)
+templates.env.globals["now"] = lambda: int(time.time())
+
+
+def spool_save(upload_file):
+    """UploadFile'ı spool'a yaz, token döndür."""
+    tok = secrets.token_urlsafe(24)
+    path = SPOOL / tok
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "wb") as out:
+        while True:
+            chunk = upload_file.file.read(1024 * 1024)
+            if not chunk:
+                break
+            out.write(chunk)
+    return tok
+
+
+def spool_path(token):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", token or ""):
+        raise HTTPException(status_code=404)
+    return SPOOL / token
+
+
+def clean_spool(max_age=7200):
+    now = time.time()
+    try:
+        for p in SPOOL.iterdir():
+            try:
+                if now - p.lstat().st_mtime > max_age:
+                    p.unlink()
+            except OSError:
+                pass
+    except OSError:
+        pass

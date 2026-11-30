@@ -1,0 +1,19 @@
+[Unit]
+Description=Hostpanel web
+After=network.target hostpanel-helper.service
+Requires=hostpanel-helper.service
+
+[Service]
+User=hostpanel
+Group=hostpanel
+WorkingDirectory=/opt/hostpanel/app
+ExecStart=/opt/hostpanel/venv/bin/uvicorn main:app --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips=127.0.0.1
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/hostpanel/data
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

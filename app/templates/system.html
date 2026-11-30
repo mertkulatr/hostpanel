@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, state %}
+{% block title %}Sistem{% endblock %}
+{% block crumb %}Sistem{% endblock %}
+{% block body %}
+{% if s %}
+<div class="grid two">
+<section class="card">
+  <div class="card-h"><h3>{{ icon("server") }} Sunucu</h3></div>
+  <dl class="kv"><dt>Ana makine</dt><dd>{{ s.hostname }}</dd><dt>İşletim sistemi</dt><dd>{{ s.os }}</dd>
+    <dt>Çekirdek</dt><dd>{{ s.kernel }}</dd><dt>Çalışma süresi</dt><dd>{{ s.uptime|duration }}</dd>
+    <dt>CPU</dt><dd>{{ s.cpus }} çekirdek · %{{ s.cpu }} · yük {{ "%.2f / %.2f / %.2f"|format(*s.load) }}</dd>
+    {% set mu = s.mem_total - s.mem_avail %}<dt>Bellek</dt><dd>{{ mu|size }} / {{ s.mem_total|size }} <progress class="mini" value="{{ mu|pct(s.mem_total) }}" max="100"></progress></dd>
+    {% if s.swap_total %}<dt>Swap</dt><dd>{{ (s.swap_total - s.swap_free)|size }} / {{ s.swap_total|size }}</dd>{% endif %}
+    {% set du = s.disk_total - s.disk_free %}<dt>Disk (/)</dt><dd>{{ du|size }} / {{ s.disk_total|size }} <progress class="mini" value="{{ du|pct(s.disk_total) }}" max="100"></progress></dd></dl>
+</section>
+<section class="card">
+  <div class="card-h"><h3>{{ icon("refresh") }} Sistem güncellemeleri</h3>
+    <form method="post" action="/system/updates/refresh"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn ghost sm">{{ icon("refresh") }} Denetle</button></form></div>
+  {% if upd %}
+    {% if upd.reboot %}<div class="alert warn">{{ icon("alert") }}<span>Yeniden başlatma gerekiyor (çekirdek güncellemesi).</span></div>{% endif %}
+    <p><b>{{ upd.count }}</b> paket güncellenebilir{% if upd.security %}, bunların <b class="text-danger">{{ upd.security }}</b> tanesi güvenlik güncellemesi{% endif %}.</p>
+    {% if upd.count %}
+    <details><summary>Paketleri göster</summary><div class="pkg-list">{% for p in upd.packages %}<span class="badge {{ 'danger' if p.security else 'muted' }}">{{ p.name }}</span> {% endfor %}</div></details>
+    <form method="post" action="/system/updates/install" class="mt" data-confirm="Tüm sistem paketleri güncellensin mi? Mevcut yapılandırma dosyaları korunur."><input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="check"><input type="checkbox" name="confirm" value="1"> Yedeklerimi kontrol ettim, güncellemeyi başlat</label>
+      <button class="btn primary sm">Güncellemeleri kur</button></form>
+    {% endif %}
+    <p class="hint">Güvenlik güncellemeleri ayrıca unattended-upgrades ile otomatik kurulur.</p>
+  {% endif %}
+</section>
+</div>
+
+<section class="card">
+  <div class="card-h"><h3>{{ icon("power") }} Servisler</h3></div>
+  <div class="table-wrap"><table class="table"><thead><tr><th>Servis</th><th>Durum</th><th></th></tr></thead><tbody>
+  {% for x in s.services %}<tr><td><b>{{ x.name }}</b></td><td>{{ state(x.state) }}</td>
+    <td class="r nowrap">{% for a in x.actions %}
+      <form method="post" action="/system/service" class="inline" data-confirm="{{ x.name }}: {{ a }}?"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="name" value="{{ x.name }}"><input type="hidden" name="action" value="{{ a }}">
+      <button class="btn ghost xs">{{ {"restart": "Yeniden başlat", "reload": "Yeniden yükle", "start": "Başlat", "stop": "Durdur"}[a] }}</button></form>{% endfor %}</td></tr>{% endfor %}
+  </tbody></table></div>
+  <p class="hint">nginx ve PHP-FPM işlemlerinden önce yapılandırma testi çalışır; hata varsa işlem yapılmaz.</p>
+</section>
+
+{% if s.containers %}
+<section class="card">
+  <div class="card-h"><h3>{{ icon("mail") }} Docker konteynerleri</h3></div>
+  <div class="table-wrap"><table class="table compact"><thead><tr><th>Ad</th><th>Durum</th><th>Ayrıntı</th></tr></thead><tbody>
+  {% for c in s.containers %}<tr><td>{{ c.name|replace("mailcowdockerized-", "")|replace("-mailcow-1", "") }}</td>
+    <td>{% if c.state == "running" and c.healthy %}<span class="badge ok">çalışıyor</span>{% elif c.state == "running" %}<span class="badge warn">sağlıksız</span>{% else %}<span class="badge danger">{{ c.state }}</span>{% endif %}</td>
+    <td class="muted">{{ c.status }}</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}

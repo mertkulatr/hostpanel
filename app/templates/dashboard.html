@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, state, jobstate, ssl_badge %}
+{% block title %}Genel bakış{% endblock %}
+{% block crumb %}Genel bakış{% endblock %}
+{% block actions %}<a class="btn primary sm" href="/sites#yeni">{{ icon("plus") }} Yeni site</a>{% endblock %}
+{% block body %}
+{% for w in warn %}<div class="alert warn">{{ icon("alert") }}<span>{{ w }}</span></div>{% endfor %}
+{% if s %}
+<div class="stats" data-live="/system/status.json">
+  <div class="stat"><div class="stat-h">{{ icon("activity") }} CPU</div>
+    <div class="stat-v"><span data-k="cpu">{{ s.cpu }}</span>%</div>
+    <progress data-k="cpu-bar" value="{{ s.cpu }}" max="100"></progress>
+    <div class="stat-f">{{ s.cpus }} çekirdek · yük <span data-k="load">{{ "%.2f"|format(s.load[0]) }}</span></div></div>
+  <div class="stat"><div class="stat-h">{{ icon("server") }} Bellek</div>
+    {% set mu = s.mem_total - s.mem_avail %}
+    <div class="stat-v"><span data-k="mem">{{ mu|pct(s.mem_total) }}</span>%</div>
+    <progress data-k="mem-bar" value="{{ mu|pct(s.mem_total) }}" max="100"></progress>
+    <div class="stat-f">{{ mu|size }} / {{ s.mem_total|size }}</div></div>
+  <div class="stat"><div class="stat-h">{{ icon("archive") }} Disk</div>
+    {% set du = s.disk_total - s.disk_free %}
+    <div class="stat-v"><span data-k="disk">{{ du|pct(s.disk_total) }}</span>%</div>
+    <progress value="{{ du|pct(s.disk_total) }}" max="100"></progress>
+    <div class="stat-f">{{ s.disk_free|size }} boş / {{ s.disk_total|size }}</div></div>
+  <div class="stat"><div class="stat-h">{{ icon("clock") }} Çalışma süresi</div>
+    <div class="stat-v sm">{{ s.uptime|duration }}</div>
+    <div class="stat-f">{{ s.os }}<br>{{ info.ip or "" }} · {{ s.hostname }}</div></div>
+</div>
+{% endif %}
+
+<div class="grid two">
+  <section class="card">
+    <div class="card-h"><h3>{{ icon("globe") }} Siteler</h3><a class="btn ghost sm" href="/sites">Tümü</a></div>
+    {% if sites %}
+    <table class="table"><thead><tr><th>Alan adı</th><th>PHP</th><th>SSL</th><th class="r">Disk</th></tr></thead><tbody>
+    {% for x in sites %}<tr><td><a class="strong" href="/sites/{{ x.domain }}">{{ x.domain }}</a></td>
+      <td><span class="badge muted">{{ x.php }}</span></td><td>{{ ssl_badge(x) }}</td><td class="r muted">{{ x.disk|size }}</td></tr>{% endfor %}
+    </tbody></table>
+    {% else %}<div class="empty">Henüz site yok. <a href="/sites#yeni">İlk siteyi oluştur</a>.</div>{% endif %}
+  </section>
+
+  <section class="card">
+    <div class="card-h"><h3>{{ icon("server") }} Servisler</h3><a class="btn ghost sm" href="/system">Yönet</a></div>
+    {% if s %}
+    <div class="svc-grid">{% for x in s.services %}<div class="svc"><span class="dot {{ 'on' if x.state == 'active' else 'off' }}"></span>{{ x.name }}</div>{% endfor %}</div>
+    {% if mailcow %}<p class="muted mt">{{ icon("mail") }} mailcow: {{ mailcow|selectattr("state", "equalto", "running")|list|length }}/{{ mailcow|length }} konteyner çalışıyor
+      {% set unh = mailcow|rejectattr("healthy")|list %}{% if unh %} · <span class="text-danger">{{ unh|length }} sağlıksız</span>{% endif %}</p>{% endif %}
+    {% endif %}
+  </section>
+</div>
+
+<div class="grid two">
+  <section class="card">
+    <div class="card-h"><h3>{{ icon("list") }} Son işler</h3><a class="btn ghost sm" href="/jobs">Tümü</a></div>
+    {% if jobs %}<table class="table"><tbody>
+    {% for j in jobs %}<tr><td><a href="/jobs/{{ j.id }}">{{ j.title }}</a></td><td>{{ jobstate(j.status) }}</td><td class="r muted">{{ j.started|ago }}</td></tr>{% endfor %}
+    </tbody></table>{% else %}<div class="empty">Henüz iş yok.</div>{% endif %}
+  </section>
+  <section class="card">
+    <div class="card-h"><h3>{{ icon("shield") }} Son olaylar</h3><a class="btn ghost sm" href="/security">Tümü</a></div>
+    <p class="muted">Son 24 saatte <b>{{ fails24 }}</b> hatalı panel girişi.
+      {% if sec %}fail2ban: {% for jl in sec %}<span class="badge {{ 'danger' if jl.banned else 'muted' }}">{{ jl.name }}: {{ jl.banned|length }} engelli</span> {% endfor %}{% endif %}</p>
+    <div class="table-wrap"><table class="table compact fixed"><tbody>
+    {% for e in events %}<tr><td class="muted nowrap">{{ e.ts|ago }}</td><td>{{ e.admin or "-" }}</td>
+      <td><span class="badge {{ 'danger' if e.action.endswith(':HATA') else 'muted' }}">{{ e.action }}</span></td><td class="muted ellip">{{ e.detail }}</td></tr>{% endfor %}
+    </tbody></table></div>
+  </section>
+</div>
+{% endblock %}

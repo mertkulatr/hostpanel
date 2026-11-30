@@ -1,0 +1,63 @@
+{% from "_macros.html" import icon, copy %}<!doctype html>
+<html lang="tr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>{% block title %}Hostpanel{% endblock %} · Hostpanel</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css?v={{ version }}">
+<script src="/static/app.js?v={{ version }}" defer></script>
+</head>
+<body class="{% if user %}app{% else %}guest{% endif %}">
+{% if user %}
+{% macro nav(href, ic, label, match=None) -%}
+{%- set m = match or href -%}
+<a href="{{ href }}" class="{% if (m == '/' and path == '/') or (m != '/' and path.startswith(m)) %}active{% endif %}">{{ icon(ic) }}<span>{{ label }}</span></a>
+{%- endmacro %}
+<aside class="side" id="side">
+  <a class="brand" href="/"><span class="logo">H</span><span>Hostpanel</span></a>
+  <nav>
+    {{ nav("/", "home", "Genel bakış") }}
+    {{ nav("/sites", "globe", "Siteler") }}
+    {{ nav("/databases", "db", "Veritabanları") }}
+    {{ nav("/mail", "mail", "E-posta") }}
+    {{ nav("/backups", "archive", "Yedekler") }}
+    <div class="nav-h">Sunucu</div>
+    {{ nav("/system", "server", "Sistem") }}
+    {{ nav("/php", "code", "PHP") }}
+    {{ nav("/jobs", "list", "İşler") }}
+    {% if adminer %}<a href="/adminer/" target="_blank" rel="noopener">{{ icon("db") }}<span>Adminer</span>{{ icon("external", "sm") }}</a>{% endif %}
+    <div class="nav-h">Yönetim</div>
+    {{ nav("/security", "shield", "Güvenlik") }}
+    {{ nav("/admins", "users", "Yöneticiler") }}
+    {{ nav("/account", "user", "Hesabım") }}
+  </nav>
+  <div class="side-foot">
+    <span class="who">{{ icon("user") }} {{ user }}</span>
+    <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="btn ghost sm" title="Çıkış">{{ icon("logout") }}</button></form>
+  </div>
+</aside>
+<div class="scrim" data-close-side></div>
+{% endif %}
+<main class="main">
+  {% if user %}<div class="topbar"><button class="btn ghost sm menu-btn" data-open-side aria-label="Menü">{{ icon("menu") }}</button>
+    <div class="crumb">{% block crumb %}{% endblock %}</div>
+    <div class="top-actions">{% block actions %}{% endblock %}</div></div>{% endif %}
+  <div class="content">
+  {% if ok %}<div class="alert ok">{{ icon("check") }}<span>{{ ok }}</span></div>{% endif %}
+  {% if err %}<div class="alert err">{{ icon("alert") }}<span>{{ err }}</span></div>{% endif %}
+  {% if secret %}
+  <div class="card secret">
+    <div class="card-h"><h3>{{ icon("key") }} {{ secret.title }}</h3></div>
+    <p class="muted">Bu bilgiler yalnızca <b>bir kez</b> gösterilir. Şimdi güvenli bir yere kaydet.</p>
+    <dl class="kv">{% for k, v in secret["items"] %}<dt>{{ k }}</dt><dd><code>{{ v }}</code> {{ copy(v) }}</dd>{% endfor %}</dl>
+    {% if secret.codes %}<div class="codes">{% for c in secret.codes %}<code>{{ c }}</code>{% endfor %}</div>
+    <p>{{ copy(secret.codes|join("\n")) }} <span class="muted sm">Tümünü kopyala</span></p>{% endif %}
+    {% if secret.qr_uri %}<div class="qr">{{ qr(secret.qr_uri) }}</div><p class="muted">Bu QR kodu Google Authenticator, Authy veya benzeri bir uygulamayla tara.</p>{% endif %}
+  </div>
+  {% endif %}
+  {% block body %}{% endblock %}
+  </div>
+  {% if user %}<footer class="foot">Hostpanel {{ version }}</footer>{% endif %}
+</main>
+</body></html>

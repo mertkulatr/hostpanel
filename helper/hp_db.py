@@ -1,0 +1,230 @@
+"""MariaDB veritabanı ve kullanıcı yönetimi (root, unix_socket ile)."""
+import gzip
+import os
+import re
+import secrets
+import shutil
+import subprocess
+
+from hp_core import (
+    HelperError, all_states, check_domain, load, save, start_job,
+    spool_create, spool_open_read, spool_unlink, run,
+)
+
+SYSTEM_DBS = {"information_schema", "mysql", "performance_schema", "sys"}
+NAME_RE = re.compile(r"[a-z0-9_]{1,32}")
+FULL_RE = re.compile(r"[a-z0-9_]{1,64}")
+PW_RE = re.compile(r"[A-Za-z0-9!#$%&()*+,\-./:;<=>?@\[\]^_{|}~]{10,64}")
+
+
+def sql(query, timeout=60):
+    rc, out = run(["mariadb", "--batch", "--skip-column-names", "--default-character-set=utf8mb4"],
+                  input=query, timeout=timeout)
+    if rc:
+        raise HelperError("veritabani hatasi: " + out[-400:])
+    return [line.split("\t") for line in out.splitlines() if line]
+
+
+def prefix(d):
+    label = re.sub(r"[^a-z0-9]", "", d.split(".")[0])[:12] or "site"
+    if label[0].isdigit():
+        label = "s" + label[:11]
+    return label
+
+
+def gen_password():
+    return secrets.token_urlsafe(18)
+
+
+def check_pw(pw):
+    if pw is None or pw == "":
+        return gen_password()
+    if not isinstance(pw, str) or not PW_RE.fullmatch(pw):
+        raise HelperError("sifre 10-64 karakter olmali; tirnak, ters bolu ve bosluk kullanilamaz")
+    return pw
+
+
+def db_exists(name):
+    return bool(sql(f"SELECT 1 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='{name}';"))
+
+
+def owned(st, name):
+    for db in st["dbs"]:
+        if db["name"] == name:
+            return db
+    raise HelperError("bu veritabani bu siteye ait degil")
+
+
+def drop_db(name):
+    if not FULL_RE.fullmatch(name) or name in SYSTEM_DBS:
+        raise HelperError("gecersiz veritabani adi")
+    sql(f"DROP DATABASE IF EXISTS `{name}`; DROP USER IF EXISTS '{name}'@'localhost';")
+
+
+def sizes():
+    rows = sql("SELECT table_schema, COALESCE(SUM(data_length+index_length),0), COUNT(table_name) "
+               "FROM information_schema.TABLES GROUP BY table_schema;")
+    return {r[0]: (int(float(r[1])), int(r[2])) for r in rows}
+
+
+def a_db_list(p):
+    owners = {}
+    for st in all_states():
+        for db in st["dbs"]:
+            owners[db["name"]] = st["domain"]
+    sz = sizes()
+    out = []
+    for (name,) in sql("SHOW DATABASES;"):
+        if name in SYSTEM_DBS:
+            continue
+        s, t = sz.get(name, (0, 0))
+        out.append({"name": name, "size": s, "tables": t, "site": owners.get(name)})
+    d = p.get("domain")
+    if d:
+        d = check_domain(d)
+        out = [x for x in out if x["site"] == d]
+    return out
+
+
+def a_db_create(p):
+    d = check_domain(p.get("domain"))
+    st = load(d)
+    suffix = (p.get("name") or "").strip().lower()
+    if not NAME_RE.fullmatch(suffix):
+        raise HelperError("veritabani adi: kucuk harf, rakam ve _ (en fazla 32)")
+    name = f"{prefix(d)}_{suffix}"
+    if len(name) > 64:
+        raise HelperError("ad cok uzun")
+    if len(st["dbs"]) >= 50:
+        raise HelperError("site basina en fazla 50 veritabani")
+    pw = check_pw(p.get("password"))
+    if db_exists(name):
+        raise HelperError(f"{name} zaten var")
+    if sql(f"SELECT 1 FROM mysql.user WHERE User='{name}';"):
+        raise HelperError(f"{name} kullanicisi zaten var")
+    sql(f"CREATE DATABASE `{name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;\n"
+        f"CREATE USER '{name}'@'localhost' IDENTIFIED BY '{pw}';\n"
+        f"GRANT ALL PRIVILEGES ON `{name}`.* TO '{name}'@'localhost';\nFLUSH PRIVILEGES;")
+    st["dbs"].append({"name": name, "user": name})
+    save(st)
+    return {"name": name, "user": name, "password": pw, "host": "localhost"}
+
+
+def a_db_delete(p):
+    d = check_domain(p.get("domain"))
+    st = load(d)
+    name = p.get("name")
+    owned(st, name)
+    drop_db(name)
+    st["dbs"] = [x for x in st["dbs"] if x["name"] != name]
+    save(st)
+    return {"deleted": name}
+
+
+def a_db_password(p):
+    d = check_domain(p.get("domain"))
+    st = load(d)
+    db = owned(st, p.get("name"))
+    pw = check_pw(p.get("password"))
+    sql(f"ALTER USER '{db['user']}'@'localhost' IDENTIFIED BY '{pw}'; FLUSH PRIVILEGES;")
+    return {"name": db["name"], "user": db["user"], "password": pw}
+
+
+def a_db_assign(p):
+    """Sahipsiz bir veritabanını siteye bağla (eski kurulumlar için)."""
+    d = check_domain(p.get("domain"))
+    st = load(d)
+    name = p.get("name")
+    if not isinstance(name, str) or not FULL_RE.fullmatch(name) or name in SYSTEM_DBS:
+        raise HelperError("gecersiz veritabani")
+    if not db_exists(name):
+        raise HelperError("veritabani yok")
+    for o in all_states():
+        if any(x["name"] == name for x in o["dbs"]):
+            raise HelperError(f"zaten {o['domain']} sitesine bagli")
+    st["dbs"].append({"name": name, "user": name})
+    save(st)
+    return {"assigned": name}
+
+
+def a_db_drop_orphan(p):
+    name = p.get("name")
+    if not isinstance(name, str) or not FULL_RE.fullmatch(name) or name in SYSTEM_DBS:
+        raise HelperError("gecersiz veritabani")
+    for o in all_states():
+        if any(x["name"] == name for x in o["dbs"]):
+            raise HelperError("bu veritabani bir siteye bagli; siteden sil")
+    drop_db(name)
+    return {"deleted": name}
+
+
+def dump_to(name, fileobj, gz=True):
+    proc = subprocess.Popen(["mariadb-dump", "--single-transaction", "--quick", "--routines",
+                             "--triggers", "--default-character-set=utf8mb4", name],
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    out = gzip.GzipFile(fileobj=fileobj, mode="wb") if gz else fileobj
+    shutil.copyfileobj(proc.stdout, out, 1024 * 1024)
+    if gz:
+        out.close()
+    err = proc.stderr.read().decode("utf-8", "replace")
+    if proc.wait() != 0:
+        raise HelperError("dump hatasi: " + err[-400:])
+
+
+def a_db_export(p):
+    d = check_domain(p.get("domain"))
+    st = load(d)
+    db = owned(st, p.get("name"))
+    token, fd = spool_create()
+    try:
+        with os.fdopen(fd, "wb") as f:
+            dump_to(db["name"], f)
+    except Exception:
+        spool_unlink(token)
+        raise
+    return {"token": token, "name": f"{db['name']}.sql.gz"}
+
+
+def a_db_import(p):
+    d = check_domain(p.get("domain"))
+    st = load(d)
+    db = owned(st, p.get("name"))
+    token = p.get("token")
+    fd = spool_open_read(token)
+    return start_job("db_import", f"SQL içe aktarma: {db['name']}", _import_job,
+                     db["name"], fd, token, str(p.get("filename", "")), domain=d)
+
+
+def _import_job(job, name, fd, token, filename):
+    try:
+        with os.fdopen(fd, "rb") as raw:
+            head = raw.read(2)
+            raw.seek(0)
+            src = gzip.GzipFile(fileobj=raw) if head == b"\x1f\x8b" else raw
+            job.log(f"{filename or 'dosya'} -> {name} ice aktariliyor"
+                    + (" (gzip)" if head == b"\x1f\x8b" else ""))
+            proc = subprocess.Popen(["mariadb", "--default-character-set=utf8mb4", name],
+                                    stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+            try:
+                shutil.copyfileobj(src, proc.stdin, 1024 * 1024)
+            except BrokenPipeError:
+                pass
+            proc.stdin.close()
+            err = proc.stderr.read().decode("utf-8", "replace")
+            if proc.wait() != 0:
+                raise HelperError("ice aktarma hatasi: " + err[-600:])
+    finally:
+        spool_unlink(token)
+    return {"imported": name}
+
+
+ACTIONS = {
+    "db_list": (a_db_list, "free"),
+    "db_create": (a_db_create, "lock"),
+    "db_delete": (a_db_delete, "lock"),
+    "db_password": (a_db_password, "lock"),
+    "db_assign": (a_db_assign, "lock"),
+    "db_drop_orphan": (a_db_drop_orphan, "lock"),
+    "db_export": (a_db_export, "free"),
+    "db_import": (a_db_import, "free"),
+}

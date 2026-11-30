@@ -1,0 +1,16 @@
+[Unit]
+Description=Hostpanel privileged helper
+After=network.target nginx.service
+
+[Service]
+ExecStart=/usr/bin/python3 /opt/hostpanel/helper/helper.py
+RuntimeDirectory=hostpanel
+RuntimeDirectoryMode=0755
+StateDirectory=hostpanel-helper
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

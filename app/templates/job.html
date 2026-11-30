@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, jobstate, copy %}
+{% block title %}{{ j.title }}{% endblock %}
+{% block crumb %}<a href="/jobs">İşler</a> <span class="sep">/</span> <b>{{ j.title }}</b>{% endblock %}
+{% block body %}
+<section class="card" data-job="{{ j.id }}" data-status="{{ j.status }}">
+  <div class="card-h"><h3>{{ j.title }}</h3><span data-job-state>{{ jobstate(j.status) }}</span></div>
+  <dl class="kv"><dt>Başlangıç</dt><dd>{{ j.started|dt("%d.%m.%Y %H:%M:%S") }}</dd>
+    <dt>Bitiş</dt><dd data-job-finished>{{ j.finished|dt("%d.%m.%Y %H:%M:%S") if j.finished else "-" }}</dd></dl>
+  <pre class="log tall" data-job-log>{{ j.log|join("\n") }}</pre>
+  <div data-job-result {% if j.status != "done" or not j.result %}hidden{% endif %}>
+  {% if j.status == "done" and j.result and j.kind == "wordpress" %}
+    <h4>{{ icon("wp") }} WordPress hazır</h4>
+    <dl class="kv"><dt>Site</dt><dd><a href="{{ j.result.url }}" target="_blank" rel="noopener">{{ j.result.url }}</a></dd>
+      <dt>Yönetim</dt><dd><a href="{{ j.result.admin_url }}" target="_blank" rel="noopener">{{ j.result.admin_url }}</a></dd>
+      <dt>Kullanıcı</dt><dd><code>{{ j.result.admin_user }}</code> {{ copy(j.result.admin_user) }}</dd>
+      <dt>Şifre</dt><dd><code>{{ j.result.admin_password }}</code> {{ copy(j.result.admin_password) }}</dd>
+      <dt>Veritabanı</dt><dd><code>{{ j.result.db }}</code></dd></dl>
+  {% endif %}
+  {% if j.status == "done" and j.result and j.kind == "clone" %}
+    <h4>{{ icon("copy") }} Klon hazır</h4>
+    <dl class="kv"><dt>Site</dt><dd><a href="/sites/{{ j.result.target }}">{{ j.result.target }}</a></dd>
+    {% for c in j.result.dbs %}<dt>{{ c.from }} →</dt><dd><code>{{ c.name }}</code> şifre <code>{{ c.password }}</code> {{ copy(c.password) }}</dd>{% endfor %}</dl>
+  {% endif %}
+  </div>
+  <div class="row mt">
+    {% if j.domain %}<a class="btn ghost sm" href="/sites/{{ j.domain }}">{{ icon("globe") }} {{ j.domain }}</a>{% endif %}
+    <a class="btn ghost sm" href="/jobs">Tüm işler</a>
+  </div>
+</section>
+{% endblock %}

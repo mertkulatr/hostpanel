@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, copy %}
+{% block title %}{{ d }} · E-posta{% endblock %}
+{% block crumb %}<a href="/mail">E-posta</a> <span class="sep">/</span> <b>{{ d }}</b>{% endblock %}
+{% block actions %}<a class="btn ghost sm" href="https://{{ ms.hostname }}/SOGo/" target="_blank" rel="noopener">{{ icon("mail") }} Webmail</a>{% endblock %}
+{% block body %}
+<section class="card">
+  <div class="card-h"><h3>{{ icon("user") }} Posta kutuları <span class="count">{{ boxes|length }} / {{ dom.max_mailboxes }}</span></h3></div>
+  {% if boxes %}
+  <div class="table-wrap"><table class="table"><thead><tr><th>Adres</th><th>Ad</th><th>Kota</th><th>İleti</th><th>Durum</th><th></th></tr></thead><tbody>
+  {% for b in boxes %}<tr>
+    <td><b>{{ b.username }}</b> {{ copy(b.username) }}</td><td>{{ b.name }}</td>
+    <td><progress class="mini" value="{{ b.quota_used|pct(b.quota) }}" max="100"></progress> <span class="muted">{{ b.quota_used|size }} / {{ b.quota|size if b.quota else "sınırsız" }}</span></td>
+    <td>{{ b.messages }}</td>
+    <td>{% if b.active %}<span class="badge ok">etkin</span>{% else %}<span class="badge muted">pasif</span>{% endif %}</td>
+    <td class="r nowrap"><details class="pop right"><summary class="btn ghost xs">{{ icon("edit") }}</summary><div class="pop-body col">
+      <form method="post" action="/mail/{{ d }}/mailboxes/edit"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="username" value="{{ b.username }}">
+        <label class="field"><span>Ad</span><input name="name" value="{{ b.name }}"></label>
+        <label class="field"><span>Yeni şifre (boş = değişmez)</span><input name="password" type="text" minlength="8" autocomplete="new-password"></label>
+        <label class="field"><span>Kota (MB)</span><input name="quota_mb" type="number" min="0" value="{{ (b.quota / 1048576)|int }}"></label>
+        <label class="check"><input type="checkbox" name="active" value="1" {% if b.active %}checked{% endif %}> Etkin</label>
+        <button class="btn sm">Kaydet</button></form>
+      <form method="post" action="/mail/{{ d }}/mailboxes/delete"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="username" value="{{ b.username }}">
+        <label class="field"><span>Silmek için adresi yaz (tüm e-postalar silinir)</span><input name="confirm" placeholder="{{ b.username }}" autocomplete="off"></label>
+        <button class="btn danger-ghost sm">{{ icon("trash") }} Sil</button></form>
+    </div></details></td></tr>{% endfor %}
+  </tbody></table></div>
+  {% else %}<div class="empty">Henüz posta kutusu yok.</div>{% endif %}
+  <form method="post" action="/mail/{{ d }}/mailboxes" class="form-grid mt"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="field"><span>Adres</span><div class="prefixed"><input name="local_part" required pattern="[A-Za-z0-9._+\-]{1,64}" placeholder="info"><span>@{{ d }}</span></div></label>
+    <label class="field"><span>Ad Soyad</span><input name="name" maxlength="100"></label>
+    <label class="field"><span>Şifre (boş = otomatik)</span><div class="prefixed"><input name="password" type="text" minlength="8" autocomplete="new-password" data-pw><button type="button" class="btn ghost xs" data-genpw>{{ icon("refresh") }}</button></div></label>
+    <label class="field"><span>Kota (MB)</span><input name="quota_mb" type="number" value="{{ (dom.def_quota / 1048576)|int or 2048 }}" min="0"></label>
+    <div class="field"><span>&nbsp;</span><button class="btn primary">{{ icon("plus") }} Posta kutusu oluştur</button></div>
+  </form>
+</section>
+
+<section class="card">
+  <div class="card-h"><h3>{{ icon("refresh") }} Yönlendirmeler (alias)</h3></div>
+  {% if aliases %}
+  <table class="table"><thead><tr><th>Adres</th><th>Hedef</th><th></th></tr></thead><tbody>
+  {% for a in aliases %}<tr><td><b>{{ a.address }}</b>{% if a.address.startswith("@") %} <span class="badge info">catch-all</span>{% endif %}</td><td class="muted">{{ a.goto|replace(",", ", ") }}</td>
+    <td class="r"><form method="post" action="/mail/{{ d }}/aliases/{{ a.id }}/delete" class="inline" data-confirm="Yönlendirme silinsin mi?"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn ghost xs">{{ icon("trash") }}</button></form></td></tr>{% endfor %}
+  </tbody></table>
+  {% else %}<p class="muted">Yönlendirme yok.</p>{% endif %}
+  <form method="post" action="/mail/{{ d }}/aliases" class="form-grid mt"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="field"><span>Adres (veya tüm adresler için @{{ d }})</span><input name="address" required placeholder="satis@{{ d }}"></label>
+    <label class="field span2"><span>Hedef adres(ler), virgülle</span><input name="goto" required placeholder="ali@{{ d }}, veli@gmail.com"></label>
+    <div class="span3"><button class="btn">{{ icon("plus") }} Yönlendirme ekle</button></div>
+  </form>
+</section>
+
+<section class="card">
+  <div class="card-h"><h3>{{ icon("globe") }} DNS kayıtları</h3>
+    {% if not dns.dkim %}<form method="post" action="/mail/{{ d }}/dkim"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm">{{ icon("key") }} DKIM anahtarı oluştur</button></form>{% endif %}</div>
+  <p class="muted">E-postaların teslim edilebilmesi ve spam'e düşmemesi için bu kayıtları alan adı sağlayıcının DNS panelinde oluştur.</p>
+  <div class="table-wrap"><table class="table dns"><thead><tr><th>Tür</th><th>Ad</th><th>Değer</th><th>Mevcut</th></tr></thead><tbody>
+  {% for r in dns.records %}<tr><td><span class="badge muted">{{ r.type }}</span></td><td><code>{{ r.name }}</code></td>
+    <td><code class="wrap">{{ r.value }}</code> {{ copy(r.value) }}</td>
+    <td class="muted sm">{% if r.current is defined %}{% if r.current %}<code class="wrap">{{ r.current }}</code>{% else %}<span class="badge warn">yok</span>{% endif %}{% endif %}</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+
+<div class="grid two">
+<section class="card">
+  <div class="card-h"><h3>{{ icon("settings") }} Alan adı ayarları</h3></div>
+  <form method="post" action="/mail/{{ d }}/edit" class="form-grid"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="field"><span>En fazla posta kutusu</span><input type="number" name="mailboxes" value="{{ dom.max_mailboxes }}" min="1"></label>
+    <label class="field"><span>Toplam kota (MB)</span><input type="number" name="quota_mb" value="{{ (dom.quota / 1048576)|int }}" min="100"></label>
+    <label class="field"><span>Varsayılan kota (MB)</span><input type="number" name="def_quota_mb" value="{{ (dom.def_quota / 1048576)|int }}" min="10"></label>
+    <label class="check span3"><input type="checkbox" name="active" value="1" {% if dom.active %}checked{% endif %}> Etkin</label>
+    <div class="span3"><button class="btn sm">Kaydet</button></div></form>
+</section>
+<section class="card danger-zone">
+  <div class="card-h"><h3>{{ icon("trash") }} Alan adını sil</h3></div>
+  <form method="post" action="/mail/{{ d }}/delete"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="field"><span>Onay için alan adını yaz</span><input name="confirm" placeholder="{{ d }}" autocomplete="off"></label>
+    <p class="hint">mailcow, alan adında posta kutusu varken silmeye izin vermez.</p>
+    <button class="btn danger sm">Sil</button></form>
+</section>
+</div>
+<section class="card"><div class="card-h"><h3>{{ icon("server") }} İstemci ayarları</h3></div>
+  <dl class="kv"><dt>IMAP</dt><dd><code>{{ ms.hostname }}</code> port 993 (SSL/TLS)</dd>
+  <dt>POP3</dt><dd><code>{{ ms.hostname }}</code> port 995 (SSL/TLS)</dd>
+  <dt>SMTP</dt><dd><code>{{ ms.hostname }}</code> port 465 (SSL/TLS) veya 587 (STARTTLS)</dd>
+  <dt>Kullanıcı adı</dt><dd>Tam e-posta adresi</dd>
+  <dt>Webmail</dt><dd><a href="https://{{ ms.hostname }}/SOGo/" target="_blank" rel="noopener">https://{{ ms.hostname }}/SOGo/</a></dd></dl></section>
+{% endblock %}

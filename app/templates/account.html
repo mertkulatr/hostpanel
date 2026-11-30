@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, copy %}
+{% block title %}Hesabım{% endblock %}
+{% block crumb %}Hesabım{% endblock %}
+{% block body %}
+<div class="grid two">
+<section class="card">
+  <div class="card-h"><h3>{{ icon("key") }} Şifre değiştir</h3></div>
+  <form method="post" action="/account/password"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="field"><span>Mevcut şifre</span><input name="current" type="password" autocomplete="current-password" required></label>
+    <label class="field"><span>Yeni şifre (en az 12 karakter, harf + rakam)</span><input name="new" type="password" autocomplete="new-password" minlength="12" required></label>
+    <label class="field"><span>Yeni şifre (tekrar)</span><input name="new2" type="password" autocomplete="new-password" minlength="12" required></label>
+    <button class="btn primary">Şifreyi değiştir</button></form>
+  <p class="hint">Değişiklikten sonra diğer cihazlardaki oturumlar kapatılır.</p>
+</section>
+<section class="card">
+  <div class="card-h"><h3>{{ icon("shield") }} İki adımlı doğrulama (2FA)</h3></div>
+  {% if pending %}
+    <p>Yeni anahtarı authenticator uygulamanla tara, ardından uygulamanın gösterdiği 6 haneli kodu girerek onayla. Onaylayana kadar eski anahtar geçerli kalır.</p>
+    <div class="qr">{{ pending.qr }}</div>
+    <p class="center"><code>{{ pending.secret }}</code> {{ copy(pending.secret) }}</p>
+    <form method="post" action="/account/2fa/confirm" class="row"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <input name="otp" inputmode="numeric" maxlength="7" placeholder="123456" required autocomplete="one-time-code"><button class="btn primary">Onayla</button></form>
+    <form method="post" action="/account/2fa/cancel" class="mt"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn ghost sm">Vazgeç</button></form>
+  {% else %}
+    <p>2FA <span class="badge ok">etkin</span>. Her girişte authenticator uygulamasından kod istenir; aynı kod ikinci kez kullanılamaz.</p>
+    <p class="muted">Telefonunu değiştirdiysen veya anahtarın ele geçtiğinden şüpheleniyorsan yeni anahtar oluştur.</p>
+    <form method="post" action="/account/2fa/start"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">{{ icon("refresh") }} Yeni 2FA anahtarı oluştur</button></form>
+  {% endif %}
+</section>
+</div>
+<section class="card">
+  <div class="card-h"><h3>{{ icon("key") }} Kurtarma kodları</h3></div>
+  {% if recovery_left is none %}<p>Henüz kurtarma kodu oluşturulmadı. Telefonunu kaybedersen panele girebilmek için kod oluşturup güvenli bir yerde sakla.</p>
+  {% else %}<p>Kullanılmamış kod: <b>{{ recovery_left }}</b> / 10{% if recovery_left < 3 %} <span class="badge warn">azaldı</span>{% endif %}</p>{% endif %}
+  <form method="post" action="/account/recovery" {% if recovery_left is not none %}data-confirm="Yeni kodlar oluşturulursa eski kodlar geçersiz olur. Devam?"{% endif %}><input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="btn">{{ icon("refresh") }} {{ "Yeni kurtarma kodları oluştur" if recovery_left is not none else "Kurtarma kodları oluştur" }}</button></form>
+  <p class="hint">Giriş ekranında 2FA kodu yerine bir kurtarma kodu (ör. <code>abcd-2345</code>) girilebilir. Her kod yalnızca bir kez çalışır.</p>
+</section>
+<section class="card"><div class="card-h"><h3>{{ icon("user") }} Hesap</h3></div>
+  <dl class="kv"><dt>Kullanıcı adı</dt><dd>{{ me.username }}</dd><dt>Son giriş</dt><dd>{{ me.last_login|dt }}</dd></dl></section>
+{% endblock %}

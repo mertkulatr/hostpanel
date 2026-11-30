@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+{% block title %}Güvenlik{% endblock %}
+{% block crumb %}Güvenlik{% endblock %}
+{% block body %}
+<div class="grid two">
+<section class="card">
+  <div class="card-h"><h3>{{ icon("shield") }} fail2ban</h3></div>
+  {% if sec.fail2ban is none %}<p class="muted">fail2ban çalışmıyor.</p>
+  {% else %}
+  <table class="table compact"><thead><tr><th>Kural</th><th>Şu an başarısız</th><th>Toplam engel</th><th>Engelli IP'ler</th></tr></thead><tbody>
+  {% for jl in sec.fail2ban %}<tr><td><b>{{ jl.name }}</b></td><td>{{ jl.failed }}</td><td>{{ jl.total }}</td>
+    <td>{% for ip in jl.banned %}<form method="post" action="/security/unban" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="jail" value="{{ jl.name }}"><input type="hidden" name="ip" value="{{ ip }}">
+      <button class="badge danger btnlike" title="Engeli kaldır">{{ ip }} ×</button></form>{% else %}<span class="muted">-</span>{% endfor %}</td></tr>{% endfor %}
+  </tbody></table>
+  {% endif %}
+  {% if top %}<h4 class="mt">Son 7 günde en çok deneyen IP'ler</h4>
+  <table class="table compact"><tbody>{% for t in top %}<tr><td><code>{{ t.ip }}</code></td><td>{{ t.n }} deneme</td><td class="muted">{{ t.last|ago }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+</section>
+<section class="card">
+  <div class="card-h"><h3>{{ icon("user") }} Açık oturumlar</h3>
+    <form method="post" action="/security/sessions/revoke" data-confirm="Senin dışındaki tüm oturumlar kapatılsın mı?"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="token" value="others">
+      <button class="btn ghost sm">Diğerlerini kapat</button></form></div>
+  <table class="table compact"><tbody>
+  {% for x in sessions %}<tr><td><b>{{ x.username }}</b>{% if x.token_hash == me %} <span class="badge info">bu oturum</span>{% endif %}
+      <div class="muted sm ellip">{{ x.ua or "" }}</div></td>
+    <td><code>{{ x.ip or "?" }}</code></td><td class="muted">{{ x.last_seen|ago }}</td>
+    <td class="r">{% if x.token_hash != me %}<form method="post" action="/security/sessions/revoke" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="token" value="{{ x.token_hash }}"><button class="btn ghost xs">{{ icon("x") }}</button></form>{% endif %}</td></tr>{% endfor %}
+  </tbody></table>
+  {% if sec.ufw %}<details class="mt"><summary>Güvenlik duvarı (ufw)</summary><pre class="log">{{ sec.ufw }}</pre></details>{% endif %}
+</section>
+</div>
+
+<section class="card">
+  <div class="card-h"><h3>{{ icon("list") }} İşlem kaydı <span class="count">{{ total }}</span></h3>
+    <form method="get" class="row">
+      <input type="search" name="f" value="{{ f }}" placeholder="kullanıcı, IP, işlem...">
+      <label class="check sm"><input type="checkbox" name="fail_only" value="1" {% if fail_only == "1" %}checked{% endif %}> Yalnızca hatalar</label>
+      <button class="btn sm">{{ icon("search") }} Filtrele</button></form></div>
+  <div class="table-wrap"><table class="table compact"><thead><tr><th>Zaman</th><th>Kullanıcı</th><th>IP</th><th>İşlem</th><th>Ayrıntı</th></tr></thead><tbody>
+  {% for e in rows %}<tr><td class="nowrap muted">{{ e.ts|dt("%d.%m.%Y %H:%M:%S") }}</td><td>{{ e.admin or "-" }}</td><td><code>{{ e.ip }}</code></td>
+    <td><span class="badge {{ 'danger' if e.action.endswith(':HATA') else 'muted' }}">{{ e.action }}</span></td><td class="muted wrap">{{ e.detail }}</td></tr>{% endfor %}
+  </tbody></table></div>
+  {% set pages = ((total + per - 1) // per) %}
+  {% if pages > 1 %}<div class="pager">
+    {% if page > 1 %}<a class="btn ghost sm" href="?page={{ page - 1 }}&f={{ f|urlencode }}&fail_only={{ fail_only }}">← Önceki</a>{% endif %}
+    <span class="muted">{{ page }} / {{ pages }}</span>
+    {% if page < pages %}<a class="btn ghost sm" href="?page={{ page + 1 }}&f={{ f|urlencode }}&fail_only={{ fail_only }}">Sonraki →</a>{% endif %}</div>{% endif %}
+</section>
+{% endblock %}

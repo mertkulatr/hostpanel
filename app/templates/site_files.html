@@ -1,0 +1,94 @@
+{% extends "site_base.html" %}
+{% from "_macros.html" import icon %}
+{% block site %}
+{% set cur = listing.path %}
+<section class="card fm">
+  <div class="fm-bar">
+    <nav class="crumbs"><a href="/sites/{{ d }}/files?path=">{{ icon("home") }}</a>
+      {% for name, p in cur|crumbs %}<span class="sep">/</span><a href="/sites/{{ d }}/files?path={{ p|urlencode }}">{{ name }}</a>{% endfor %}</nav>
+    <form class="fm-search" method="get" action="/sites/{{ d }}/files">
+      <input type="hidden" name="path" value="{{ cur }}">
+      <input type="search" name="q" value="{{ q or '' }}" placeholder="Bu klasörde ara...">
+    </form>
+  </div>
+
+  <div class="fm-tools">
+    <form method="post" action="/sites/{{ d }}/files/upload" enctype="multipart/form-data" class="upload" data-upload>
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="path" value="{{ cur }}">
+      <label class="btn primary sm">{{ icon("upload") }} Dosya yükle<input type="file" name="files" multiple hidden data-autosubmit></label>
+      <label class="check sm"><input type="checkbox" name="overwrite" value="1"> Üzerine yaz</label>
+      <progress class="up-prog" value="0" max="100" hidden></progress><span class="up-msg muted"></span>
+    </form>
+    <details class="pop"><summary class="btn sm">{{ icon("folder") }} Yeni klasör</summary>
+      <form method="post" action="/sites/{{ d }}/files/op" class="pop-body"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="op" value="mkdir"><input type="hidden" name="path" value="{{ cur }}">
+        <input name="name" placeholder="klasor-adi" required autofocus><button class="btn primary sm">Oluştur</button></form></details>
+    <details class="pop"><summary class="btn sm">{{ icon("file") }} Yeni dosya</summary>
+      <form method="post" action="/sites/{{ d }}/files/op" class="pop-body"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="op" value="touch"><input type="hidden" name="path" value="{{ cur }}">
+        <input name="name" placeholder="index.php" required><button class="btn primary sm">Oluştur</button></form></details>
+  </div>
+  <div class="dropzone" data-dropzone hidden>Dosyaları buraya bırak</div>
+
+  {% if results %}
+  <p class="muted">"{{ q }}" için {{ results["items"]|length }} sonuç{% if results.truncated %} (ilk 300){% endif %} · <a href="/sites/{{ d }}/files?path={{ cur|urlencode }}">aramayı temizle</a></p>
+  <table class="table"><tbody>
+  {% for it in results["items"] %}<tr><td>{% if it.type == "dir" %}{{ icon("folder", "fi dir") }} <a href="/sites/{{ d }}/files?path={{ it.path|urlencode }}">{{ it.path }}</a>
+    {% else %}{{ icon("file", "fi") }} <a href="/sites/{{ d }}/files?path={{ it.path|parent|urlencode }}">{{ it.path }}</a>{% endif %}</td>
+    <td class="r muted">{{ it.size|size if it.type != "dir" else "" }}</td></tr>{% endfor %}
+  </tbody></table>
+  {% else %}
+  <form id="bulk" method="post" action="/sites/{{ d }}/files/op">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="path" value="{{ cur }}">
+  </form>
+  <div class="bulk-bar" data-bulkbar hidden>
+    <span data-selcount>0 seçili</span>
+    <button class="btn danger-ghost sm" form="bulk" name="op" value="delete" data-confirm="Seçili öğeler kalıcı olarak silinsin mi?">{{ icon("trash") }} Sil</button>
+    <span class="inline"><input form="bulk" name="name" placeholder="arsiv.zip" class="sm-input"><button class="btn sm" form="bulk" name="op" value="compress">{{ icon("zip") }} Sıkıştır</button></span>
+    <span class="inline"><input form="bulk" name="dest" placeholder="hedef/klasor" class="sm-input" value="{{ cur }}"><button class="btn sm" form="bulk" name="op" value="move">Taşı</button><button class="btn sm" form="bulk" name="op" value="copy">Kopyala</button></span>
+  </div>
+  <div class="table-wrap">
+  <table class="table fm-table">
+    <thead><tr><th class="w1"><input type="checkbox" data-selall></th><th>Ad</th><th class="r hide-m">Boyut</th><th class="hide-m">Değiştirilme</th><th class="hide-m">İzin</th><th></th></tr></thead>
+    <tbody>
+    {% if cur %}<tr><td></td><td colspan="5"><a href="/sites/{{ d }}/files?path={{ cur|parent|urlencode }}">{{ icon("folder", "fi dir") }} ..</a></td></tr>{% endif %}
+    {% for it in listing["items"] %}{% set p = cur|pjoin(it.name) %}
+    <tr>
+      <td><input type="checkbox" form="bulk" name="paths" value="{{ p }}" data-sel></td>
+      <td class="fm-name">
+        {% if it.type == "dir" %}<a href="/sites/{{ d }}/files?path={{ p|urlencode }}">{{ icon("folder", "fi dir") }} {{ it.name }}</a>
+        {% elif it.type == "link" %}{{ icon("link", "fi") }} <span class="muted">{{ it.name }}</span>
+        {% elif it.name|editable %}<a href="/sites/{{ d }}/files/edit?path={{ p|urlencode }}">{{ icon("file", "fi") }} {{ it.name }}</a>
+        {% else %}<a href="/sites/{{ d }}/files/download?path={{ p|urlencode }}">{{ icon("zip" if it.name|archive else "file", "fi") }} {{ it.name }}</a>{% endif %}
+      </td>
+      <td class="r muted nowrap hide-m">{{ it.size|size if it.type == "file" else "" }}</td>
+      <td class="muted nowrap hide-m">{{ it.mtime|dt }}</td>
+      <td class="hide-m"><code class="muted">{{ it.mode }}</code></td>
+      <td class="r nowrap row-actions">
+        {% if it.type == "file" %}
+          {% if it.name|editable %}<a class="btn ghost xs" href="/sites/{{ d }}/files/edit?path={{ p|urlencode }}" title="Düzenle">{{ icon("edit") }}</a>{% endif %}
+          <a class="btn ghost xs" href="/sites/{{ d }}/files/download?path={{ p|urlencode }}" title="İndir">{{ icon("download") }}</a>
+          {% if it.name|archive %}<form method="post" action="/sites/{{ d }}/files/op" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="op" value="extract"><input type="hidden" name="path" value="{{ cur }}"><input type="hidden" name="paths" value="{{ p }}">
+            <button class="btn ghost xs" title="Buraya aç">{{ icon("zip") }} Aç</button></form>{% endif %}
+        {% endif %}
+        <details class="pop right"><summary class="btn ghost xs" title="Diğer">⋯</summary>
+          <div class="pop-body col">
+            <form method="post" action="/sites/{{ d }}/files/op"><input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="op" value="rename"><input type="hidden" name="path" value="{{ cur }}"><input type="hidden" name="paths" value="{{ p }}">
+              <label class="field"><span>Yeni ad</span><input name="name" value="{{ it.name }}" required></label><button class="btn sm">Yeniden adlandır</button></form>
+            <form method="post" action="/sites/{{ d }}/files/op"><input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="op" value="chmod"><input type="hidden" name="path" value="{{ cur }}"><input type="hidden" name="paths" value="{{ p }}">
+              <label class="field"><span>İzin (örn. 644, 755)</span><input name="mode" value="{{ it.mode }}" pattern="[0-7]{3,4}" required></label><button class="btn sm">İzni değiştir</button></form>
+            <form method="post" action="/sites/{{ d }}/files/op" data-confirm="{{ it.name }} silinsin mi?"><input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="op" value="delete"><input type="hidden" name="path" value="{{ cur }}"><input type="hidden" name="paths" value="{{ p }}">
+              <button class="btn danger-ghost sm">{{ icon("trash") }} Sil</button></form>
+          </div></details>
+      </td>
+    </tr>{% else %}<tr><td colspan="6" class="empty">Bu klasör boş.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+  {% if listing.truncated %}<p class="muted">Yalnızca ilk 5000 öğe gösteriliyor.</p>{% endif %}
+  {% endif %}
+</section>
+{% endblock %}

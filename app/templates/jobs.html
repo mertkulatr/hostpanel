@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, jobstate %}
+{% block title %}İşler{% endblock %}
+{% block crumb %}İşler{% endblock %}
+{% block body %}
+<section class="card">
+  <div class="card-h"><h3>{{ icon("list") }} Arka plan işleri</h3></div>
+  {% if jobs %}
+  <div class="table-wrap"><table class="table"><thead><tr><th>İş</th><th>Durum</th><th>Başlangıç</th><th>Süre</th></tr></thead><tbody>
+  {% for j in jobs %}<tr><td><a href="/jobs/{{ j.id }}">{{ j.title }}</a></td><td>{{ jobstate(j.status) }}</td>
+    <td class="muted">{{ j.started|dt }}</td><td class="muted">{% if j.finished %}{{ j.finished - j.started }} sn{% else %}-{% endif %}</td></tr>{% endfor %}
+  </tbody></table></div>
+  {% else %}<div class="empty">Henüz iş yok.</div>{% endif %}
+</section>
+{% endblock %}

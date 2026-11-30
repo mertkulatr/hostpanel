@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+{% block title %}Yöneticiler{% endblock %}
+{% block crumb %}Yöneticiler{% endblock %}
+{% block body %}
+<section class="card">
+  <div class="card-h"><h3>{{ icon("users") }} Yöneticiler</h3></div>
+  <table class="table"><thead><tr><th>Kullanıcı</th><th>Oluşturulma</th><th>Son giriş</th><th></th></tr></thead><tbody>
+  {% for r in rows %}<tr><td><b>{{ r.username }}</b>{% if r.id == me_id %} <span class="badge info">sen</span>{% endif %}</td>
+    <td class="muted">{{ r.created|dt }}</td><td class="muted">{{ r.last_login|dt }}</td>
+    <td class="r">{% if r.id != me_id %}<form method="post" action="/admins/{{ r.id }}/delete" class="inline" data-confirm="{{ r.username }} silinsin mi?"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn ghost xs">{{ icon("trash") }}</button></form>{% endif %}</td></tr>{% endfor %}
+  </tbody></table>
+</section>
+<section class="card">
+  <div class="card-h"><h3>{{ icon("plus") }} Yönetici ekle</h3></div>
+  <form method="post" action="/admins" class="form-grid"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="field"><span>Kullanıcı adı</span><input name="username" required pattern="[A-Za-z0-9_.\-]{3,32}" autocomplete="off"></label>
+    <label class="field"><span>Şifre (en az 12, harf + rakam)</span><input name="password" type="password" minlength="12" required autocomplete="new-password"></label>
+    <div class="field"><span>&nbsp;</span><button class="btn primary">{{ icon("plus") }} Ekle</button></div></form>
+  <p class="hint">Tüm yöneticiler tam yetkilidir. Ekledikten sonra 2FA QR kodu bir kez gösterilir.</p>
+</section>
+{% endblock %}

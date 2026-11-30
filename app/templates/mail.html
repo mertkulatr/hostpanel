@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+{% block title %}E-posta{% endblock %}
+{% block crumb %}E-posta{% endblock %}
+{% block actions %}{% if ms.hostname %}<a class="btn ghost sm" href="https://{{ ms.hostname }}/SOGo/" target="_blank" rel="noopener">{{ icon("mail") }} Webmail</a>
+<a class="btn ghost sm" href="https://{{ ms.hostname }}/admin" target="_blank" rel="noopener">{{ icon("external") }} mailcow</a>{% endif %}{% endblock %}
+{% block body %}
+{% if not ms.installed %}
+<div class="alert warn">{{ icon("alert") }}<span>mailcow kurulu değil.</span></div>
+{% elif not ms.configured %}
+<section class="card">
+  <div class="card-h"><h3>{{ icon("mail") }} E-posta yönetimini etkinleştir</h3></div>
+  <p>Bu sunucuda <b>mailcow</b> ({{ ms.hostname }}) çalışıyor. Panelden e-posta alan adı, posta kutusu ve yönlendirme yönetebilmek için mailcow API'sinin etkinleştirilmesi gerekiyor.</p>
+  <ul class="list"><li>Rastgele bir API anahtarı oluşturulur ve <code>mailcow.conf</code> dosyasına yazılır (önce yedeği alınır).</li>
+    <li>API yalnızca bu sunucudan (127.0.0.1) erişilebilir olacak şekilde sınırlandırılır.</li>
+    <li>Yalnızca <code>php-fpm-mailcow</code> konteyneri yeniden oluşturulur; posta trafiği kesilmez.</li></ul>
+  <form method="post" action="/mail/setup"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn primary">{{ icon("key") }} API'yi etkinleştir</button></form>
+</section>
+{% elif not ms.ok %}
+<div class="alert err">{{ icon("alert") }}<span>mailcow API'sine ulaşılamıyor: {{ ms.error }}</span></div>
+<form method="post" action="/mail/setup"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">{{ icon("refresh") }} Yeniden yapılandır</button></form>
+{% else %}
+<section class="card">
+  <div class="card-h"><h3>{{ icon("mail") }} E-posta alan adları <span class="count">{{ domains|length }}</span></h3><span class="muted">mailcow {{ ms.version }}</span></div>
+  {% if domains %}
+  <div class="table-wrap"><table class="table"><thead><tr><th>Alan adı</th><th>Posta kutusu</th><th>Yönlendirme</th><th>Kota kullanımı</th><th>Durum</th></tr></thead><tbody>
+  {% for x in domains %}<tr>
+    <td><a class="strong" href="/mail/{{ x.domain }}">{{ x.domain }}</a></td>
+    <td>{{ x.mailboxes }} / {{ x.max_mailboxes }}</td><td>{{ x.aliases }}</td>
+    <td><progress value="{{ x.quota_used|pct(x.quota) }}" max="100" class="mini"></progress> <span class="muted">{{ x.quota_used|size }} / {{ x.quota|size }}</span></td>
+    <td>{% if x.active %}<span class="badge ok">etkin</span>{% else %}<span class="badge muted">pasif</span>{% endif %}</td></tr>{% endfor %}
+  </tbody></table></div>
+  {% else %}<div class="empty">Henüz e-posta alan adı yok.</div>{% endif %}
+</section>
+<section class="card">
+  <div class="card-h"><h3>{{ icon("plus") }} E-posta alan adı ekle</h3></div>
+  <form method="post" action="/mail/domains" class="form-grid"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="field"><span>Alan adı</span><input name="domain" list="suggest" required placeholder="ornek.com"><datalist id="suggest">{% for s in suggest %}<option value="{{ s }}">{% endfor %}</datalist></label>
+    <label class="field"><span>En fazla posta kutusu</span><input type="number" name="mailboxes" value="10" min="1" max="1000"></label>
+    <label class="field"><span>Toplam kota (MB)</span><input type="number" name="quota_mb" value="10240" min="100"></label>
+    <label class="field"><span>Varsayılan kutu kotası (MB)</span><input type="number" name="def_quota_mb" value="2048" min="10"></label>
+    <label class="field span2"><span>Açıklama</span><input name="description" maxlength="100"></label>
+    <div class="span3"><button class="btn primary">{{ icon("plus") }} Ekle</button>
+      <p class="hint">Eklendikten sonra 2048 bit DKIM anahtarı otomatik oluşturulur. Gerekli DNS kayıtları (MX, SPF, DKIM, DMARC) alan adı sayfasında gösterilir.</p></div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

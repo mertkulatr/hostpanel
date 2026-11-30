@@ -1,0 +1,8 @@
+[Unit]
+Description=Hostpanel zamanlanmis site yedekleri
+After=hostpanel-helper.service
+Requires=hostpanel-helper.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/hostpanel/helper/hpctl.py backup_scheduled
