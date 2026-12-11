@@ -31,7 +31,9 @@ def _git(*args, timeout=60):
     if st.st_uid != 0:
         # Depo bir kullanıcıya aitse git'i o kullanıcıyla çalıştır (root'a ait nesne dosyaları oluşmasın)
         pw = pwd.getpwuid(st.st_uid)
-        env["HOME"] = pw.pw_dir
+        # helper ProtectHome=yes ile çalışır: ev dizini okunamaz, git uyarı basar. Var olmayan bir
+        # dizin göster (uyarısız), kullanıcı ayarları zaten gerekmiyor.
+        env.update(HOME="/nonexistent", XDG_CONFIG_HOME="/nonexistent")
         cmd = ["runuser", "-u", pw.pw_name, "--"] + cmd
     return run(cmd, timeout=timeout, env=env)
 
