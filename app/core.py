@@ -17,7 +17,7 @@ from fastapi.templating import Jinja2Templates
 
 import helper_client as helper
 
-VERSION = "2.5.0"
+VERSION = "2.6.0"
 BASE = Path(__file__).resolve().parent
 DB = os.environ.get("HP_DB", "/opt/hostpanel/data/panel.db")
 SPOOL = Path(os.environ.get("HP_SPOOL", "/opt/hostpanel/data/spool"))
@@ -305,11 +305,54 @@ def f_archive(name):
     return name.lower().endswith(ARCHIVE)
 
 
+def linepath(points, key, maxv=100.0, w=300, h=60, area=False):
+    """Zaman serisini SVG path'ine çevirir; None olan noktalar çizgide boşluk bırakır."""
+    n = len(points or [])
+    if n < 2:
+        return ""
+    maxv = float(maxv) or 1.0
+    step = w / (n - 1)
+    segs, cur = [], []
+    for i, pt in enumerate(points):
+        v = pt.get(key) if pt else None
+        if v is None:
+            if cur:
+                segs.append(cur)
+            cur = []
+            continue
+        y = h - min(float(v), maxv) / maxv * (h - 2) - 1
+        cur.append((round(i * step, 2), round(y, 2)))
+    if cur:
+        segs.append(cur)
+    out = []
+    for sg in segs:
+        if len(sg) == 1:
+            sg = [sg[0], (sg[0][0] + step / 2, sg[0][1])]
+        d = "M" + " L".join(f"{x},{y}" for x, y in sg)
+        if area:
+            d += f" L{sg[-1][0]},{h} L{sg[0][0]},{h} Z"
+        out.append(d)
+    return " ".join(out)
+
+
+def f_rate(bps):
+    """Bayt/sn -> okunabilir hız."""
+    try:
+        v = float(bps or 0) * 8
+    except (TypeError, ValueError):
+        return "-"
+    for unit in ("bit/s", "Kbit/s", "Mbit/s", "Gbit/s"):
+        if v < 1000 or unit == "Gbit/s":
+            return f"{v:.0f} {unit}" if unit == "bit/s" else f"{v:.1f} {unit}"
+        v /= 1000
+
+
 templates.env.filters.update(size=f_size, dt=f_dt, ago=f_ago, days=f_days, duration=f_duration,
                              pct=f_pct, parent=f_parent, pjoin=f_join, crumbs=f_crumbs,
-                             editable=f_editable, archive=f_archive)
+                             editable=f_editable, archive=f_archive, rate=f_rate)
 templates.env.globals["now"] = lambda: int(time.time())
 templates.env.globals["THEMES"] = THEMES
+templates.env.globals["linepath"] = linepath
 templates.env.globals["DARK_THEMES"] = DARK_THEMES
 
 

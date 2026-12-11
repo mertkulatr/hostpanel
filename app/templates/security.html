@@ -3,6 +3,24 @@
 {% block title %}Güvenlik{% endblock %}
 {% block crumb %}Güvenlik{% endblock %}
 {% block body %}
+{% if adv %}
+<section class="card advisor">
+  <div class="card-h"><h3>{{ icon("shield") }} Güvenlik danışmanı</h3>
+    <form method="post" action="/security/scan"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn ghost sm">{{ icon("refresh") }} Yeniden tara</button></form></div>
+  <div class="adv-top">
+    <div class="score {% if adv.score >= 85 %}good{% elif adv.score >= 60 %}mid{% else %}low{% endif %}"><b>{{ adv.score }}</b><span>/100</span></div>
+    <div><p>{% if adv.counts.bad %}<b>{{ adv.counts.bad }}</b> önemli sorun, {% endif %}{{ adv.counts.warn }} uyarı, {{ adv.counts.ok }} kontrol geçti.</p>
+      <p class="muted sm">Danışman yalnızca okur, hiçbir ayarı değiştirmez. Son tarama {{ adv.time|ago }}.</p></div>
+  </div>
+  <ul class="findings">
+  {% for x in adv.findings %}<li class="fd {{ x.level }}">
+    <span class="fd-dot"></span>
+    <div><b>{{ x.title }}</b>{% if x.detail %}<div class="muted sm">{{ x.detail }}</div>{% endif %}
+      {% if x.fix and x.level != "ok" %}<details><summary>Nasıl düzeltilir?</summary><p class="sm">{{ x.fix }}</p></details>{% endif %}</div>
+  </li>{% endfor %}
+  </ul>
+</section>
+{% endif %}
 <div class="grid two">
 <section class="card">
   <div class="card-h"><h3>{{ icon("shield") }} fail2ban</h3></div>

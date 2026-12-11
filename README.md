@@ -1,4 +1,4 @@
-# Hostpanel 2.5
+# Hostpanel 2.6
 
 Tek sunucu için hafif ve güvenli bir hosting kontrol paneli (cPanel/Plesk benzeri):
 siteler, PHP 8.1–8.4, SSL, dosya yöneticisi, MariaDB, yedekler, e-posta (mailcow), WordPress, istatistik.
@@ -92,6 +92,10 @@ nginx :443 ─► uvicorn 127.0.0.1:8000  (app/, kullanıcı: hostpanel, yetkisi
 - **Uzak yedek**: gece yedekleri rclone ile SFTP sunucusuna (panelin SSH anahtarı, sunucu parmak izi sabitlenir) veya
   S3 uyumlu depolamaya (AWS, Cloudflare R2, Backblaze B2, Wasabi, MinIO) kopyalanır; uzakta saklama süresi,
   uzaktaki yedeği tek tıkla sunucuya geri indirme.
+- **Kaynak geçmişi**: CPU, bellek, ağ ve disk 5 dakikada bir kaydedilir; genel bakışta 24 saat / 7 gün grafikleri.
+- **Güvenlik danışmanı**: güvenlik duvarı, dışa açık hassas portlar, SSH ayarları, fail2ban, güncellemeler,
+  veritabanı kullanıcıları, HTTPS, sertifika bitişi ve uzak yedeği tarar; 100 üzerinden puan ve düzeltme adımları
+  (salt okunur, hiçbir ayarı kendisi değiştirmez).
 - **Temalar**: Hesabım > Görünüm: otomatik, açık, koyu ve pastel temalar (lavanta, nane, şeftali, gökyüzü, gece moru).
 - **Sistem**: CPU/RAM/disk (canlı), servis durumu ve yeniden başlatma, sistem güncellemeleri, PHP modülleri,
   sürüm bazlı php.ini, Docker/mailcow konteyner durumu.
@@ -115,7 +119,7 @@ sudo bash /opt/hostpanel-src/deploy/system-setup.sh --panel-ssl  # panel sertifi
 Testler (canlı servislere dokunmaz; ayrı soket/port ve `*.invalid` test siteleriyle gerçek nginx/PHP/MariaDB üzerinde çalışır):
 
 ```bash
-sudo bash /opt/hostpanel-src/tests/run.sh          # ~370 kontrol: helper + panel
+sudo bash /opt/hostpanel-src/tests/run.sh          # ~385 kontrol: helper + panel
 sudo bash /opt/hostpanel-src/tests/verify-live.sh  # yayından sonra canlı paneli doğrula (geçici yönetici, iz bırakmaz)
 ```
 

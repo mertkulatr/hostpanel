@@ -487,6 +487,29 @@ if step in ("wp",):
             fails += 1; print(f"FAIL {name}")
     ok("site_delete", domain=C, delete_files=True, delete_dbs=True)
 
+if step in ("all", "v26"):
+    # --- kaynak geçmişi ---
+    for _ in range(3):
+        ok("metrics_sample"); time.sleep(1.1)
+    m = ok("metrics_get", range="24h")
+    assert m and m["samples"] >= 3 and len(m["points"]) == 144, m and m["samples"]
+    last = [x for x in m["points"] if x][-1]
+    assert 0 <= last["cpu"] <= 100 and 0 < last["mem"] <= 100 and 0 < last["disk"] <= 100, last
+    assert m["summary"]["cpu"]["max"] >= m["summary"]["cpu"]["avg"]
+    print("     metrik ornek", m["samples"], "cpu", last["cpu"], "bellek", last["mem"])
+    assert ok("metrics_get", range="7d")["points"].__len__() == 168
+    bad("metrics_get", "gecersiz aralik", range="1y")
+    # --- güvenlik danışmanı ---
+    a = ok("advisor_scan", force=True)
+    assert 0 <= a["score"] <= 100 and a["findings"], a
+    keys = {x["key"] for x in a["findings"]}
+    assert {"firewall", "ssh_root", "fail2ban", "autoupd"} <= keys, keys
+    assert all(x["level"] in ("bad", "warn", "info", "ok") for x in a["findings"])
+    lv = [x["level"] for x in a["findings"]]
+    order = {"bad": 0, "warn": 1, "info": 2, "ok": 3}
+    assert lv == sorted(lv, key=order.get), lv
+    print("     danisman puani", a["score"], a["counts"])
+
 if step in ("all", "delete", "wp"):
     r = ok("site_delete", domain=D, delete_files=True, delete_dbs=True)
     left = os.popen("mariadb -N -e \"SHOW DATABASES LIKE 'hptest%'\"").read().strip()

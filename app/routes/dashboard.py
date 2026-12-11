@@ -6,8 +6,9 @@ router = APIRouter()
 
 
 @router.get("/")
-def dashboard(request: Request):
+def dashboard(request: Request, range: str = "24h"):
     u = need(request)
+    rng = range if range in ("24h", "7d") else "24h"
     err = ""
     sysst, sites, jobs, info = None, [], [], {}
     try:
@@ -21,6 +22,10 @@ def dashboard(request: Request):
         sec = call("security_status").get("fail2ban") or []
     except (RuntimeError, OSError):
         sec = []
+    try:
+        met = call("metrics_get", range=rng)
+    except (RuntimeError, OSError):
+        met = None
     try:
         upd = call("update_cached")
     except (RuntimeError, OSError):
@@ -45,5 +50,5 @@ def dashboard(request: Request):
         if sysst["disk_total"] and sysst["disk_free"] / sysst["disk_total"] < 0.1:
             warn.append("Disk alanı %10'un altında.")
     return render(request, "dashboard.html", u, s=sysst, sites=sites, jobs=jobs, info=info,
-                  events=events, fails24=fails24, sec=sec, upd=upd, mailcow=mailcow, warn=warn,
+                  events=events, fails24=fails24, sec=sec, upd=upd, met=met, rng=rng, mailcow=mailcow, warn=warn,
                   err=err or request.query_params.get("err", ""))

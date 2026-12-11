@@ -28,6 +28,34 @@
 </div>
 {% endif %}
 
+{% if met and met.samples %}
+{% set ms = met.summary %}
+{% set netmax = [ms.rx.max if ms.rx else 0, ms.tx.max if ms.tx else 0, 1000]|max * 1.15 %}
+<section class="card">
+  <div class="card-h"><h3>{{ icon("activity") }} Kaynak geçmişi</h3>
+    <nav class="seg">{% for r, l in [("24h", "24 saat"), ("7d", "7 gün")] %}<a href="/?range={{ r }}" class="{% if rng == r %}active{% endif %}">{{ l }}</a>{% endfor %}</nav></div>
+  <div class="charts">
+    <div class="mchart"><div class="mchart-h"><span>CPU</span><b>ort. %{{ ms.cpu.avg|round(1) }}</b><span class="muted sm">en yüksek %{{ ms.cpu.max|round(1) }}</span></div>
+      <svg viewBox="0 0 300 60" preserveAspectRatio="none" role="img" aria-label="CPU kullanımı">
+        <path class="ln-area" d="{{ linepath(met.points, 'cpu', 100, area=True) }}"/><path class="ln" d="{{ linepath(met.points, 'cpu', 100) }}"/></svg></div>
+    <div class="mchart"><div class="mchart-h"><span>Bellek</span><b>%{{ ms.mem.last|round(1) }}</b><span class="muted sm">en yüksek %{{ ms.mem.max|round(1) }}</span></div>
+      <svg viewBox="0 0 300 60" preserveAspectRatio="none" role="img" aria-label="Bellek kullanımı">
+        <path class="ln-area alt" d="{{ linepath(met.points, 'mem', 100, area=True) }}"/><path class="ln alt" d="{{ linepath(met.points, 'mem', 100) }}"/></svg></div>
+    <div class="mchart"><div class="mchart-h"><span>Ağ</span><b>↓ {{ ms.rx.avg|rate }}</b><span class="muted sm">↑ {{ ms.tx.avg|rate }}</span></div>
+      <svg viewBox="0 0 300 60" preserveAspectRatio="none" role="img" aria-label="Ağ trafiği">
+        <path class="ln-area" d="{{ linepath(met.points, 'rx', netmax, area=True) }}"/><path class="ln" d="{{ linepath(met.points, 'rx', netmax) }}"/>
+        <path class="ln alt2" d="{{ linepath(met.points, 'tx', netmax) }}"/></svg></div>
+    <div class="mchart"><div class="mchart-h"><span>Disk</span><b>%{{ ms.disk.last|round(1) }}</b><span class="muted sm">yük ort. {{ ms.load.avg|round(2) }}</span></div>
+      <svg viewBox="0 0 300 60" preserveAspectRatio="none" role="img" aria-label="Disk doluluğu">
+        <path class="ln-area alt2" d="{{ linepath(met.points, 'disk', 100, area=True) }}"/><path class="ln alt2" d="{{ linepath(met.points, 'disk', 100) }}"/></svg></div>
+  </div>
+  <div class="mchart-x"><span>{{ met.start|dt("%d.%m %H:%M") }}</span><span>şimdi</span></div>
+</section>
+{% elif met is not none %}
+<section class="card"><div class="card-h"><h3>{{ icon("activity") }} Kaynak geçmişi</h3></div>
+  <p class="muted">Veri toplanıyor; grafikler 5–10 dakika içinde görünecek.</p></section>
+{% endif %}
+
 <div class="grid two">
   <section class="card">
     <div class="card-h"><h3>{{ icon("globe") }} Siteler</h3><a class="btn ghost sm" href="/sites">Tümü</a></div>

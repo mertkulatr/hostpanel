@@ -49,11 +49,25 @@ def security_page(request: Request, page: int = 1, f: str = "", fail_only: str =
         sec = call("security_status")
     except (RuntimeError, OSError):
         sec = {"fail2ban": None, "ufw": None}
+    try:
+        adv = call("advisor_scan")
+    except (RuntimeError, OSError):
+        adv = None
     top = q("SELECT ip, COUNT(*) AS n, MAX(ts) AS last FROM audit WHERE action='login:HATA' "
             "AND ts > ? GROUP BY ip ORDER BY n DESC LIMIT 10", (int(time.time()) - 7 * 86400,))
     return render(request, "security.html", u, rows=rows, total=total, page=page, per=per,
                   f=f, fail_only=fail_only, sessions=sessions, me=u["token_hash"], sec=sec,
-                  top=top)
+                  top=top, adv=adv)
+
+
+@router.post("/security/scan")
+def security_scan(request: Request, csrf: str = Form("")):
+    need(request, csrf)
+    try:
+        call("advisor_scan", force=True)
+    except RuntimeError as e:
+        return redirect("/security", err=str(e))
+    return redirect("/security", ok="Güvenlik taraması yenilendi")
 
 
 @router.post("/security/sessions/revoke")
