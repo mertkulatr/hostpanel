@@ -11,7 +11,7 @@
     <td class="r nowrap row-actions">
       {% if adminer %}<a class="btn ghost xs" href="/adminer/?server=localhost&username={{ x.name|urlencode }}&db={{ x.name|urlencode }}" target="_blank" rel="noopener" title="Adminer'da aç">{{ icon("external") }}</a>{% endif %}
       <a class="btn ghost xs" href="/sites/{{ d }}/databases/{{ x.name }}/export" title="Dışa aktar (.sql.gz)">{{ icon("download") }}</a>
-      <details class="pop right"><summary class="btn ghost xs">⋯</summary><div class="pop-body col">
+      <details class="pop right" data-title="{{ x.name }}"><summary class="btn ghost xs" title="Diğer işlemler">⋯</summary><div class="pop-body col">
         <form method="post" action="/sites/{{ d }}/databases/{{ x.name }}/import" enctype="multipart/form-data" data-confirm="İçe aktarma mevcut tabloların üzerine yazabilir. Devam edilsin mi?">
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <label class="field"><span>SQL içe aktar (.sql / .sql.gz)</span><input type="file" name="file" accept=".sql,.gz" required></label>

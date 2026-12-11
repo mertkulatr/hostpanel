@@ -197,27 +197,105 @@ code, loc, _ = c1.post("/sites", {"domain": "hpcust1b.invalid", "php": "8.3", "q
 check("site hakki dolu -> reddedildi", "err=" in loc and "site hakkı" in loc, loc)
 code, loc, _ = c1.post("/mail/domains", {"domain": "baska.invalid", "quota_mb": "100", "mailboxes": "1"})
 check("e-posta alan adi kendi sitesi olmali", "err=" in loc and "sitelerden" in loc, loc)
-code, loc, _ = c1.post(f"/sites/{C1}/quota", {"quota_mb": "600"})
-check("pay disinda kota reddedildi", "err=" in loc and "disk kotası" in loc, loc)
 code, loc, _ = c1.post(f"/sites/{C1}/quota", {"quota_mb": "50"})
-check("musteri kendi kotasini dusurdu", okmsg(loc), loc)
+check("normal musteri site kotasini degistiremez", "err=" in loc and "otomatik" in loc, loc)
 check("csrf'siz musteri islemi 403", c1.req("POST", f"/sites/{C1}/quota", {"csrf": "x", "quota_mb": "60"})[0] == 403)
+code, _, text = c1.get("/sites")
+check("yeni site formunda kota alani yok", 'name="quota_mb"' not in text and "Paketten otomatik" in text)
+code, _, text = c1.get(f"/sites/{C1}")
+check("site sayfasinda otomatik kota", "paketten otomatik" in text and f'action="/sites/{C1}/quota"' not in text)
+check("musteri sitesinde otomatik yedek kapali", helper("site_get", domain=C1)["backup"]["auto"] is False)
+
+# ---------------- paket kartı (dairesel) ----------------
+_, _, text = c1.get("/")
+check("paket karti dairesel grafik", text.count('class="donut-svg"') == 4 and "Disk paylaşımı" in text)
+check("dairesel grafik dagilimi", 'stroke-dasharray="100.00 0.00"' in text, "")
+
+# ---------------- cron kaldırıldı ----------------
+code, _, text = c1.get(f"/sites/{C1}")
+check("musteride gorevler sekmesi yok", f"/sites/{C1}/cron" not in text)
+check("musteri cron sayfasi 403", c1.get(f"/sites/{C1}/cron")[0] == 403)
+check("musteri cron ekleyemez", c1.post(f"/sites/{C1}/cron", {"schedule": "* * * * *", "command": "id"})[0] == 403)
+
+# ---------------- PHP üst sınırları ----------------
+code, _, text = c1.get(f"/sites/{C1}/php")
+check("php ayarlari secenekli", code == 200 and '<select name="memory_limit">' in text and '"512M"' in text
+      and '"1024M"' not in text)
+code, loc, _ = c1.post(f"/sites/{C1}/ini", {"memory_limit": "1024M"})
+check("php ust sinir asilamaz", "err=" in loc and "512" in urllib.parse.unquote(loc), loc)
+code, loc, _ = c1.post(f"/sites/{C1}/ini", {"upload_max_filesize": "1G"})
+check("php 1G yukleme reddedildi", "err=" in loc, loc)
+code, loc, _ = c1.post(f"/sites/{C1}/ini", {"memory_limit": "-1"})
+check("php sinirsiz bellek reddedildi", "err=" in loc, loc)
+code, loc, _ = c1.post(f"/sites/{C1}/ini", {"memory_limit": "256M", "upload_max_filesize": "64M"})
+check("php izinli deger kaydedildi", okmsg(loc) and helper("site_get", domain=C1)["ini"].get("memory_limit") == "256M", loc)
+
+# ---------------- paket değişince site kotası kendiliğinden ----------------
+code, r = api("PATCH", "/accounts/hpcust1", {"disk_mb": 600}, KEY)
+check("paket buyuyunce site kotasi buyudu", code == 200 and helper("site_get", domain=C1)["quota_mb"] == 600, r)
+code, r = api("PATCH", "/accounts/hpcust1", {"disk_mb": 30}, KEY)
+check("site basina 50 MB alti reddedildi", code == 422, r)
+code, r = api("PATCH", "/accounts/hpcust1", {"disk_mb": 100}, KEY)
+check("paket kuculunce site kotasi kuculdu", code == 200 and helper("site_get", domain=C1)["quota_mb"] == 100, r)
 
 # ---------------- kota aşımı ----------------
 st = helper("site_get", domain=C1)
-big = f"/var/www/{C1}/public_html/buyuk.bin"
-subprocess.run(["dd", "if=/dev/zero", f"of={big}", "bs=1M", "count=60", "status=none"], check=True)
 pw = pwd.getpwnam(st["user"])
+big = f"/var/www/{C1}/public_html/buyuk.bin"
+subprocess.run(["dd", "if=/dev/zero", f"of={big}", "bs=1M", "count=110", "status=none"], check=True)
 os.chown(big, pw.pw_uid, pw.pw_gid)
 r = helper("quota_check", domain=C1)
-check("kota asimi algilandi", r["over_quota"] and r["usage"] > 50 * 1024 * 1024, r)
+check("kota asimi algilandi", r["over_quota"] and r["usage"] > 100 * 1024 * 1024 and r["level"] == 2, r)
 code, loc, text = c1.post(f"/sites/{C1}/files/upload", {"path": "public_html"}, files=[("files", ("y.txt", b"y"))])
 check("kota asiminda yukleme engellendi", code == 403 and "kota" in text.lower(), code)
 _, _, text = c1.get("/")
 check("genel bakista kota uyarisi", "kotasını aştı" in text)
+code, loc, _ = c1.post(f"/sites/{C1}/backups", {"note": "x"})
+time.sleep(2)
+jobs = helper("job_list", limit=5)
+check("kota doluyken yedek alinmadi", not helper("backup_list", domain=C1), jobs[:1])
 os.unlink(big)
 r = helper("quota_check", domain=C1)
-check("dosya silinince kota normal", not r["over_quota"], r)
+check("dosya silinince kota normal", not r["over_quota"] and r["level"] == 0, r)
+
+# yükleme kotaya sığmıyorsa baştan reddedilir (413)
+code, loc, text = c1.post(f"/sites/{C1}/files/upload", {"path": "public_html"},
+                          files=[("files", ("buyuk.bin", b"0" * (101 * 1024 * 1024)))])
+check("kotaya sigmayan yukleme reddedildi", code == 413 and "sığmıyor" in text, (code, text[:200]))
+check("reddedilen yukleme diske yazilmadi", not os.path.exists(f"/var/www/{C1}/public_html/buyuk.bin"))
+
+# yedekler kotadan düşer: kotaya sığmayan yedek alınmaz
+rnd = f"/var/www/{C1}/public_html/rastgele.bin"
+subprocess.run(["dd", "if=/dev/urandom", f"of={rnd}", "bs=1M", "count=60", "status=none"], check=True)
+os.chown(rnd, pw.pw_uid, pw.pw_gid)
+helper("quota_check", domain=C1)
+code, loc, _ = c1.post(f"/sites/{C1}/backups", {"note": "sigmaz"})
+jid = urllib.parse.parse_qs(urllib.parse.urlparse(loc).query).get("job", [""])[0] or loc.rsplit("/", 1)[-1]
+for _ in range(60):
+    j = helper("job_get", id=jid) if jid else {"status": "?"}
+    if j.get("status") != "running":
+        break
+    time.sleep(1)
+check("kotaya sigmayan yedek basarisiz", j.get("status") == "failed" and "kota" in json.dumps(j, ensure_ascii=False),
+      (loc, j.get("status")))
+check("sigmayan yedek silindi", not helper("backup_list", domain=C1))
+r = helper("quota_check", domain=C1)
+check("kullanimda yedek payi", r["parts"]["backups"] == 0 and r["parts"]["files"] > 50 * 1024 * 1024, r)
+os.unlink(rnd)
+code, loc, _ = c1.post(f"/sites/{C1}/backups", {"note": "sigar"})
+jid = urllib.parse.parse_qs(urllib.parse.urlparse(loc).query).get("job", [""])[0] or loc.rsplit("/", 1)[-1]
+for _ in range(60):
+    j = helper("job_get", id=jid) if jid else {"status": "?"}
+    if j.get("status") != "running":
+        break
+    time.sleep(1)
+check("kotaya sigan yedek alindi", j.get("status") == "done", (loc, j.get("status")))
+r = helper("quota_check", domain=C1)
+check("yedek kullanima sayildi", r["parts"]["backups"] > 0, r)
+_, _, text = c1.get(f"/sites/{C1}/backups")
+check("yedek sayfasinda kota karti", "Yedekler ve disk kotası" in text and "/var/backups" not in text)
+for b in helper("backup_list", domain=C1):
+    helper("backup_delete", domain=C1, name=b["name"])
 st = helper("quota_status")
 check("kota durumu", st["mount"] and "hard" in st, st)
 code, _, text = admin.get("/settings/quota")
@@ -256,8 +334,9 @@ check("bayi kendi musterisinin sitesini gorur", res.get(f"/sites/{C2}")[0] == 20
 check("bayi baska musterinin sitesini goremez", res.get(f"/sites/{C1}")[0] == 404)
 code, _, text = res.get(f"/customers/{c2id}")
 check("bayi musteri ayrintisi", code == 200 and C2 in text)
-code, loc, _ = res.post(f"/customers/{c2id}/edit", {"disk_mb": "500", "max_sites": "1", "max_mailboxes": "5"})
-check("dagitilandan kucuk paket reddedildi", "err=" in loc, loc)
+code, loc, _ = res.post(f"/customers/{c2id}/edit", {"disk_mb": "30", "max_sites": "1", "max_mailboxes": "5"})
+check("site basina 50 MB alti paket reddedildi", "err=" in loc, loc)
+check("bayi musterisinde site kotasi otomatik", helper("site_get", domain=C2)["quota_mb"] == 1000)
 code, loc, _ = res.post(f"/customers/{c2id}/edit", {"disk_mb": "1200", "max_sites": "1", "max_mailboxes": "5"})
 check("bayi paketi yukseltti", okmsg(loc), loc)
 code, loc, _ = res.post(f"/customers/{c2id}/login")

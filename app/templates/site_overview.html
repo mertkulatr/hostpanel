@@ -61,11 +61,23 @@
 <section class="card">
   <div class="card-h"><h3>{{ icon("archive") }} Disk kotası</h3>{% if s.over_quota %}<span class="badge danger">kota aşıldı</span>{% endif %}</div>
   {% set used = ((s.usage if s.usage is not none else 0) / 1048576)|round(0)|int %}
-  <div class="row-wrap"><div class="grow">{{ meter(used, s.quota_mb) }}
-    <p class="hint">Dosyalar ve veritabanları birlikte sayılır; ölçüm saatte bir yenilenir.{% if s.over_quota %} Kota aşıldığı için panelden dosya yükleme, düzenleme ve içe aktarma kapalı; dosya silebilirsin.{% endif %}</p></div>
-  <form method="post" action="/sites/{{ d }}/quota" class="row"><input type="hidden" name="csrf" value="{{ csrf }}">
-    <label class="field"><span>Kota (MB{% if role == "admin" %}, 0 = sınırsız{% endif %})</span><input type="number" name="quota_mb" min="0" value="{{ s.quota_mb or 0 }}"></label>
-    <button class="btn sm">Kaydet</button></form></div>
+  {% set pt = s.usage_parts or {} %}
+  <div class="quota-box">
+    <div class="quota-main">{{ meter(used, s.quota_mb) }}
+      {% if pt %}<ul class="quota-parts">
+        <li><i class="qp-files"></i>Dosyalar <b>{{ pt.files|size }}</b></li>
+        <li><i class="qp-dbs"></i>Veritabanları <b>{{ pt.dbs|size }}</b></li>
+        <li><i class="qp-bk"></i>Yedekler <b>{{ pt.backups|size }}</b></li></ul>{% endif %}
+      <p class="hint">Dosyalar, veritabanları ve yedekler birlikte sayılır; ölçüm saatte bir yenilenir. Kota %90'ı geçince ve dolunca e-posta ile haber verilir.{% if s.over_quota %} Kota dolduğu için yeni dosya yazılamaz, panelden yükleme ve yedek alma kapalı; dosya veya eski yedek silerek yer açabilirsin.{% endif %}</p></div>
+    {% if auto_quota %}
+    <div class="quota-side"><span class="badge info">paketten otomatik</span>
+      <p class="hint">Paketin diskinden e-postaya ayrılan düşülür, kalanı sitelere verilir. E-posta kotanı küçültürsen site kotan büyür.</p></div>
+    {% else %}
+    <form method="post" action="/sites/{{ d }}/quota" class="quota-side row"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="field"><span>Kota (MB{% if role == "admin" %}, 0 = sınırsız{% endif %})</span><input type="number" name="quota_mb" min="0" value="{{ s.quota_mb or 0 }}"></label>
+      <button class="btn sm">Kaydet</button></form>
+    {% endif %}
+  </div>
 </section>
 
 {% if role == "admin" %}

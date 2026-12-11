@@ -14,7 +14,7 @@
     <td>{{ x.tables }}</td><td class="r muted">{{ x.size|size }}</td>
     <td class="r nowrap">
       {% if not x.site %}
-      <details class="pop right"><summary class="btn ghost xs">⋯</summary><div class="pop-body col">
+      <details class="pop right" data-title="{{ x.name }}: siteye bağla"><summary class="btn ghost xs" title="Siteye bağla">⋯</summary><div class="pop-body col">
         <form method="post" action="/databases/assign"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="name" value="{{ x.name }}">
           <label class="field"><span>Siteye bağla</span><select name="domain">{% for s in sites %}<option>{{ s.domain }}</option>{% endfor %}</select></label>
           <button class="btn sm">Bağla</button></form>

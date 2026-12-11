@@ -49,8 +49,9 @@
     <label class="field"><span>Alan adı</span><input name="domain" placeholder="musteri.com" autocomplete="off"></label>
     <label class="field"><span>PHP</span><select name="php">{% for v in versions %}<option value="{{ v }}" {% if v == "8.3" %}selected{% endif %}>PHP {{ v }}</option>{% endfor %}</select></label>
     <div class="field checks"><span>&nbsp;</span><label class="check"><input type="checkbox" name="mail" value="1" checked> E-posta alan adını da aç</label></div>
-    <label class="field"><span>Web kotası (MB) <small class="muted">boşsa diskin %70'i</small></span><input name="site_quota_mb" type="number" min="0"></label>
-    <label class="field"><span>E-posta kotası (MB) <small class="muted">boşsa kalanı</small></span><input name="mail_quota_mb" type="number" min="0"></label>
+    <label class="field"><span>Web kotası (MB) <small class="muted">boşsa diskin %70'i</small></span><input name="site_quota_mb" type="number" min="0">
+      <small class="muted">Normal müşteride web kotası otomatiktir: diskten e-posta kotası düşülür, kalanı siteye verilir.</small></label>
+    <label class="field"><span>E-posta kotası (MB) <small class="muted">boşsa diskin %30'u</small></span><input name="mail_quota_mb" type="number" min="0"></label>
     <label class="field"><span>Not <small class="muted">(yalnızca yöneticiler görür)</small></span><input name="note" maxlength="500"></label>
     <div class="span3"><button class="btn primary">{{ icon("plus") }} Hesabı aç</button>
       <p class="hint">Müşteri yalnızca kendi sitelerini, veritabanlarını ve e-posta adreslerini görür. Yeni site / e-posta alan adı açarken kotayı kendi paketinden ayırır.</p></div>

@@ -41,8 +41,11 @@ async def on_http_error(request: Request, exc: StarletteHTTPException):
     u = current(request)
     msg = {404: "Sayfa bulunamadı.", 403: "Bu işlem için yetki yok.",
            405: "Bu adres bu yöntemi desteklemiyor."}.get(exc.status_code, "Bir hata oluştu.")
-    if isinstance(exc.detail, str) and exc.status_code == 403 and exc.detail:
+    if isinstance(exc.detail, str) and exc.status_code in (403, 413) and exc.detail:
         msg = exc.detail
+    if request.headers.get("x-requested-with") == "fetch":
+        from fastapi.responses import JSONResponse
+        return JSONResponse({"done": [], "errors": [msg]}, status_code=exc.status_code)
     return render(request, "error.html", u, _status=exc.status_code, code=exc.status_code,
                   message=msg)
 

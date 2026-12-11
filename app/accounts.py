@@ -202,6 +202,96 @@ def summary(acc):
     return {"acc": acc, "alloc": a, "used": used, "items": items, "children": kids}
 
 
+# ---------------- normal müşteri: otomatik site kotası ----------------
+# Bayi olmayan, disk limiti olan müşteride site kotası elle ayarlanmaz: paketten e-posta alan adlarına
+# ayrılan kota düşüldükten sonra kalan alan sitelere eşit bölünür. E-posta kotasını değiştirmek serbesttir;
+# site kotası buna göre kendiliğinden küçülür/büyür (sitenin mevcut kullanımının altına inemez).
+
+def flexible(acc):
+    return acc is not None and acc["role"] == "customer" and bool(acc["disk_mb"])
+
+
+def notify_for(acc):
+    """Kota uyarılarının gideceği adresler: hesabın kendisi + bayisi."""
+    out = []
+    while acc is not None and (acc["role"] or "admin") != "admin":
+        if acc["email"] and acc["email"] not in out:
+            out.append(acc["email"])
+        acc = get(acc["parent_id"]) if acc["parent_id"] else None
+    return out[:5]
+
+
+def _site_usage_mb():
+    try:
+        return {x["domain"]: -(-int(x.get("usage") if x.get("usage") is not None else x.get("disk") or 0)
+                                // 1048576) for x in call("site_list")}
+    except (RuntimeError, OSError):
+        return {}
+
+
+def plan(acc, disk=None, mail_change=None, new_site=None, drop=None):
+    """Normal müşterinin site kotalarını hesapla. Sığmazsa AccountError. {site: kota_mb}"""
+    disk = acc["disk_mb"] if disk is None else disk
+    res = resources(acc["id"])
+    mail = {r["name"]: r["quota_mb"] or 0 for r in res if r["kind"] == "maildomain"}
+    sites = [r["name"] for r in res if r["kind"] == "site"]
+    if drop:
+        if drop[0] == "site" and drop[1] in sites:
+            sites.remove(drop[1])
+        else:
+            mail.pop(drop[1], None)
+    if mail_change:
+        mail[mail_change[0]] = mail_change[1]
+    if new_site and new_site not in sites:
+        sites.append(new_site)
+    mtotal = sum(mail.values())
+    if not sites:
+        if mtotal > disk:
+            raise AccountError(f"paket diski yetmiyor: paket {disk} MB, e-postaya istenen {mtotal} MB")
+        return {}
+    share = (disk - mtotal) // len(sites)
+    if share < 50:
+        raise AccountError(f"paket diski yetmiyor: paket {disk} MB, e-postaya ayrılan {mtotal} MB; "
+                           f"her siteye en az 50 MB kalmalı (şu an site başına {max(share, 0)} MB kalıyor)")
+    usage = _site_usage_mb()
+    for name in sites:
+        used = usage.get(name, 0)
+        if used > share:
+            raise AccountError(f"{name} şu an {used} MB kullanıyor; bu değişiklikle site kotası {share} MB'a "
+                               "düşerdi. Önce sitede yer aç (eski yedekler, gereksiz dosyalar)")
+    return {name: share for name in sites}
+
+
+def apply_plan(acc, pl):
+    to = notify_for(acc)
+    for name, qmb in pl.items():
+        q("UPDATE owned SET quota_mb = ? WHERE kind = 'site' AND name = ?", (qmb, name))
+        try:
+            call("site_quota_set", domain=name, quota_mb=qmb, notify=to)
+        except (RuntimeError, OSError):
+            pass
+
+
+def rebalance(acc):
+    """Kaynak silindikten / atandıktan sonra (yer açılır) site kotalarını yeniden dağıt."""
+    if not flexible(acc):
+        return
+    try:
+        apply_plan(acc, plan(acc))
+    except AccountError:
+        pass
+
+
+def sync_notify(acc):
+    to = notify_for(acc)
+    for r in resources(acc["id"]):
+        if r["kind"] == "site":
+            try:
+                call("site_quota_set", domain=r["name"], quota_mb=r["quota_mb"] or 0, notify=to)
+            except (RuntimeError, OSError):
+                pass
+
+
 # ---------------- hesaplar ----------------
 
 def _limits(disk_mb, max_sites, max_boxes, by_admin):
@@ -270,8 +360,12 @@ def update(actor, target, disk_mb=None, max_sites=None, max_mailboxes=None, emai
     d, s, b = _limits(d, s, b, is_admin(actor))
     # alt sınır: hesabın zaten dağıttığı paylar
     a = allocated(target["id"])
+    flex = target["role"] == "customer" and bool(d)
+    pl = plan(target, disk=d) if flex else None
     for want, have, label in ((d, a["disk"], "disk kotası"), (s, a["sites"], "site sayısı"),
                               (b, a["boxes"], "posta kutusu sayısı")):
+        if flex and label == "disk kotası":
+            continue
         if want and have > want:
             raise AccountError(f"{label} {want} olamaz: hesap şu an {have} kullanıyor/dağıtmış")
     if target["parent_id"]:
@@ -283,7 +377,14 @@ def update(actor, target, disk_mb=None, max_sites=None, max_mailboxes=None, emai
     note_v = target["note"] if note is None else note
     q("UPDATE admins SET disk_mb=?, max_sites=?, max_mailboxes=?, email=?, name=?, note=? WHERE id=?",
       (d, s, b, email, (name_v or "")[:120], (note_v or "")[:500], target["id"]))
-    return get(target["id"])
+    acc = get(target["id"])
+    if pl is not None:
+        apply_plan(acc, pl)
+    if email != target["email"]:
+        sync_notify(acc)
+        for c in children(acc["id"]):
+            sync_notify(c)
+    return acc
 
 
 def set_password(actor, target, password=None):
@@ -423,17 +524,26 @@ def add_site(actor, acc, domain, php="8.3", quota_mb=0):
     d = norm_domain(domain)
     if acc is not None and acc["suspended"]:
         raise AccountError("hesap askıda")
-    quota_mb = _quota(quota_mb, acc is not None and bool(acc["disk_mb"]))
+    flex = flexible(acc)
+    quota_mb = 0 if flex else _quota(quota_mb, acc is not None and bool(acc["disk_mb"]))
     claimable(actor, acc, d, "site")
-    if acc is not None:
+    pl = None
+    if flex:
+        fits(acc, sites=1)
+        pl = plan(acc, new_site=d)
+        quota_mb = pl[d]
+    elif acc is not None:
         fits(acc, disk=quota_mb, sites=1)
-    call("site_create", domain=d, php=php)
+    # müşteri sitelerinde otomatik yedek kapalı başlar: müşteri isterse açar (yedekler kotasından düşer)
+    call("site_create", domain=d, php=php, backup_auto=acc is None)
     if acc is not None:
         q("INSERT OR REPLACE INTO owned(kind, name, account_id, quota_mb, count, created) VALUES('site',?,?,?,0,?)",
           (d, acc["id"], quota_mb, int(time.time())))
-    if quota_mb:
+    if pl:
+        apply_plan(acc, pl)
+    elif quota_mb or acc is not None:
         try:
-            call("site_quota_set", domain=d, quota_mb=quota_mb)
+            call("site_quota_set", domain=d, quota_mb=quota_mb, notify=notify_for(acc))
         except (RuntimeError, OSError):
             pass
     return d
@@ -451,7 +561,11 @@ def add_maildomain(actor, acc, domain, quota_mb=1024, mailboxes=5, def_quota_mb=
     if not 1 <= mailboxes <= 1000:
         raise AccountError("posta kutusu sayısı 1-1000 olmalı")
     claimable(actor, acc, d, "maildomain")
-    if acc is not None:
+    pl = None
+    if flexible(acc):
+        fits(acc, boxes=mailboxes)
+        pl = plan(acc, mail_change=(d, quota_mb))
+    elif acc is not None:
         fits(acc, disk=quota_mb, boxes=mailboxes)
     dq = min(def_quota_mb or max(100, quota_mb // max(1, mailboxes)), quota_mb)
     call("mail_domain_add", domain=d, mailboxes=mailboxes, quota_mb=quota_mb,
@@ -459,6 +573,8 @@ def add_maildomain(actor, acc, domain, quota_mb=1024, mailboxes=5, def_quota_mb=
     if acc is not None:
         q("INSERT OR REPLACE INTO owned(kind, name, account_id, quota_mb, count, created) "
           "VALUES('maildomain',?,?,?,?,?)", (d, acc["id"], quota_mb, mailboxes, int(time.time())))
+    if pl:
+        apply_plan(acc, pl)
     return d
 
 
@@ -473,14 +589,22 @@ def set_resource(actor, kind, name, quota_mb=None, count=None):
         acc = get(r["account_id"])
         if not owns(actor, kind, name):
             raise AccountError("yetki yok")
+    if kind == "site" and flexible(acc):
+        raise AccountError("bu hesapta site kotası paketten otomatik ayarlanır: paket diskinden e-postaya "
+                           "ayrılan düşülür, kalanı sitelere verilir. Daha fazla alan için paket diskini artır")
     qmb = _quota(quota_mb if quota_mb is not None else (r["quota_mb"] if r else 0),
                  kind == "maildomain" or (acc is not None and bool(acc["disk_mb"])))
     cnt = int(count if count is not None else (r["count"] if r else 0) or 0)
-    if acc is not None:
+    pl = None
+    if flexible(acc):
+        fits(acc, boxes=cnt, skip=(kind, name))
+        pl = plan(acc, mail_change=(name, qmb))
+    elif acc is not None:
         fits(acc, disk=qmb, sites=1 if kind == "site" else 0, boxes=cnt if kind != "site" else 0,
              skip=(kind, name))
     if kind == "site":
-        call("site_quota_set", domain=name, quota_mb=qmb)
+        params = {"notify": notify_for(acc)} if acc is not None else {}
+        call("site_quota_set", domain=name, quota_mb=qmb, **params)
     else:
         params = {"domain": name, "quota_mb": qmb}
         if cnt:
@@ -488,6 +612,8 @@ def set_resource(actor, kind, name, quota_mb=None, count=None):
         call("mail_domain_edit", **params)
     if r:
         q("UPDATE owned SET quota_mb = ?, count = ? WHERE kind = ? AND name = ?", (qmb, cnt, kind, name))
+    if pl:
+        apply_plan(acc, pl)
 
 
 def assign(actor, acc, kind, name, quota_mb=0, count=0):
@@ -497,11 +623,20 @@ def assign(actor, acc, kind, name, quota_mb=0, count=0):
     if owner(kind, name) is not None:
         raise AccountError("bu kaynak zaten bir hesaba ait")
     quota_mb = _quota(quota_mb, kind == "maildomain")
-    fits(acc, disk=quota_mb, sites=1 if kind == "site" else 0, boxes=count if kind != "site" else 0)
+    pl = None
+    if flexible(acc):
+        fits(acc, sites=1 if kind == "site" else 0, boxes=count if kind != "site" else 0)
+        pl = plan(acc, new_site=name) if kind == "site" else plan(acc, mail_change=(name, quota_mb))
+        if kind == "site":
+            quota_mb = pl[name]
+    else:
+        fits(acc, disk=quota_mb, sites=1 if kind == "site" else 0, boxes=count if kind != "site" else 0)
     q("INSERT INTO owned(kind, name, account_id, quota_mb, count, created) VALUES(?,?,?,?,?,?)",
       (kind, name, acc["id"], quota_mb, count, int(time.time())))
-    if kind == "site":
-        call("site_quota_set", domain=name, quota_mb=quota_mb)
+    if pl:
+        apply_plan(acc, pl)
+    if kind == "site" and not pl:
+        call("site_quota_set", domain=name, quota_mb=quota_mb, notify=notify_for(acc))
     else:
         params = {"domain": name}
         if quota_mb:
@@ -515,12 +650,25 @@ def assign(actor, acc, kind, name, quota_mb=0, count=0):
 def unassign(actor, kind, name):
     if not is_admin(actor):
         raise AccountError("yalnızca yönetici")
+    aid = owner(kind, name)
+    acc = get(aid) if aid else None
     q("DELETE FROM owned WHERE kind = ? AND name = ?", (kind, name))
+    if kind == "site":
+        try:
+            call("site_quota_set", domain=name, quota_mb=0, notify=[])
+        except (RuntimeError, OSError):
+            pass
+    if acc is not None:
+        rebalance(acc)
 
 
 def forget(kind, name):
-    """Kaynak silindiğinde sahiplik kaydını kaldır."""
+    """Kaynak silindiğinde sahiplik kaydını kaldır (normal müşteride boşalan alan sitelere döner)."""
+    aid = owner(kind, name)
+    acc = get(aid) if aid else None
     q("DELETE FROM owned WHERE kind = ? AND name = ?", (kind, name))
+    if acc is not None:
+        rebalance(acc)
 
 
 def provision(actor, username, email="", name="", password=None, role_="customer", disk_mb=0,

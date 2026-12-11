@@ -17,7 +17,7 @@ from fastapi.templating import Jinja2Templates
 
 import helper_client as helper
 
-VERSION = "2.7.0"
+VERSION = "2.8.0"
 BASE = Path(__file__).resolve().parent
 DB = os.environ.get("HP_DB", "/opt/hostpanel/data/panel.db")
 SPOOL = Path(os.environ.get("HP_SPOOL", "/opt/hostpanel/data/spool"))
@@ -166,7 +166,7 @@ _ALLOW = [re.compile(x) for x in (
     r"/", r"/sites", r"/sites/[^/]+(/.*)?", r"/mail", r"/mail/domains", r"/mail/[^/]+(/.*)?",
     r"/databases", r"/jobs", r"/jobs/[^/]+", r"/account(/.*)?", r"/logout", r"/impersonate/return")]
 _RESELLER = [re.compile(x) for x in (r"/customers(/.*)?",)]
-_SITE_ADMIN_ONLY = re.compile(r"/sites/[^/]+/(nginx|hardening|pool|clone|suspend)(/.*)?")
+_SITE_ADMIN_ONLY = re.compile(r"/sites/[^/]+/(nginx|hardening|pool|clone|suspend|cron)(/.*)?")
 _QUOTA_WRITE = re.compile(r"/sites/[^/]+/(files/(upload|save)|databases/[^/]+/import|apps/.*|backups/[^/]+/restore)")
 
 
@@ -190,12 +190,29 @@ def authorize(request, u):
             raise HTTPException(status_code=404)
     if request.method == "POST" and _QUOTA_WRITE.fullmatch(path):
         try:
-            over = helper.call("site_get", domain=d).get("over_quota")
+            s = helper.call("site_get", domain=d)
         except (RuntimeError, OSError):
-            over = False
-        if over:
-            raise HTTPException(status_code=403, detail="Site disk kotasını aştı. Önce dosya silerek yer aç "
-                                "veya kotayı artır.")
+            s = {}
+        if s.get("over_quota"):
+            raise HTTPException(status_code=403, detail="Site disk kotası dolu. Dosya veya eski yedek silerek yer "
+                                "aç; daha fazla alan için hizmet sağlayıcınla görüş.")
+        # yükleme kotaya sığmayacaksa baştan reddet (müşteriye ve yöneticiye e-posta gider)
+        q_mb = int(s.get("quota_mb") or 0)
+        try:
+            size = int(request.headers.get("content-length") or 0)
+        except ValueError:
+            size = 0
+        if q_mb and size and path.endswith(("/files/upload", "/import")):
+            used = int(s.get("usage") or 0)
+            room = q_mb * 1048576 - used
+            if size > room:
+                try:
+                    helper.call("quota_blocked", domain=d, what=f"{size // 1048576} MB yükleme", would=used + size)
+                except (RuntimeError, OSError):
+                    pass
+                raise HTTPException(status_code=413, detail=(
+                    f"Yükleme disk kotasına sığmıyor: {size // 1048576} MB yüklemek istiyorsun, kotanda "
+                    f"{max(room, 0) // 1048576} MB boş yer var ({q_mb} MB kota). Yer aç veya daha küçük dosya yükle."))
 
 
 def open_session(request, row, impersonator=None):

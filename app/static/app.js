@@ -16,7 +16,31 @@
   $$("[data-open-side]").forEach((b) => b.addEventListener("click", () => document.body.classList.add("side-open")));
   $$("[data-close-side]").forEach((b) => b.addEventListener("click", () => document.body.classList.remove("side-open")));
 
-  // Açılır menüler: dışarı tıklanınca kapan
+  // Açılır pencereler (details.pop): ortada sabit pencere; başlık + kapat düğmesi, Esc ile kapanır,
+  // aynı anda tek pencere açık kalır.
+  $$("details.pop").forEach((d) => {
+    const body = $(".pop-body", d), sum = $("summary", d);
+    if (!body || !sum) return;
+    if (!$(".pop-h", body)) {
+      const h = document.createElement("div"); h.className = "pop-h";
+      const b = document.createElement("b");
+      b.textContent = d.dataset.title || sum.getAttribute("title") || sum.textContent.trim() || "İşlem";
+      const x = document.createElement("button"); x.type = "button"; x.className = "pop-x";
+      x.setAttribute("aria-label", "Kapat"); x.textContent = "×";
+      x.addEventListener("click", () => d.removeAttribute("open"));
+      h.append(b, x); body.prepend(h);
+    }
+    body.setAttribute("role", "dialog");
+    d.addEventListener("toggle", () => {
+      if (!d.open) return;
+      $$("details.pop[open]").forEach((o) => { if (o !== d) o.removeAttribute("open"); });
+      const f = $("input:not([type=hidden]):not([type=checkbox]),select,textarea", body);
+      if (f) setTimeout(() => f.focus(), 30);
+    });
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") $$("details.pop[open]").forEach((d) => d.removeAttribute("open"));
+  });
   document.addEventListener("click", (e) => {
     $$("details.pop[open]").forEach((d) => { if (!d.contains(e.target)) d.removeAttribute("open"); });
   });
@@ -104,10 +128,15 @@
   const bar = $("[data-bulkbar]");
   const updSel = () => {
     const n = $$("[data-sel]:checked").length;
-    if (bar) { bar.hidden = n === 0; $("[data-selcount]", bar).textContent = n + " seçili"; }
+    if (bar) {
+      bar.classList.toggle("idle", n === 0);
+      $("[data-selcount]", bar).textContent = n ? n + " seçili" : "Seçim yok";
+      $$("button,input", bar).forEach((el) => { el.disabled = n === 0; });
+    }
   };
   if (selall) selall.addEventListener("change", () => { $$("[data-sel]").forEach((c) => { c.checked = selall.checked; }); updSel(); });
   $$("[data-sel]").forEach((c) => c.addEventListener("change", updSel));
+  if (bar) updSel();
 
   // Yükleme: ilerleme çubuğu + sürükle bırak
   const up = $("[data-upload]");

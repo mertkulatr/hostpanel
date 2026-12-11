@@ -11,9 +11,16 @@
 <section class="card">
   <div class="card-h"><h3>{{ icon("settings") }} PHP ayarları (yalnızca bu site)</h3></div>
   <form method="post" action="/sites/{{ d }}/ini" class="form-grid"><input type="hidden" name="csrf" value="{{ csrf }}">
-    {% for key, label, ph in fields %}<label class="field"><span>{{ label }}</span><input name="{{ key|replace('.', '_') }}" value="{{ s.ini.get(key, '') }}" placeholder="{{ ph }}"></label>{% endfor %}
+    {% for key, label, opts, help in fields %}{% set cur = s.ini.get(key, '') %}
+    <label class="field"><span>{{ label }}</span>
+      <select name="{{ key|replace('.', '_') }}">
+        <option value="">Sunucu varsayılanı</option>
+        {% if cur and cur not in opts %}<option value="{{ cur }}" selected>{{ cur }} (şu anki)</option>{% endif %}
+        {% for o in opts %}<option value="{{ o }}" {% if o == cur %}selected{% endif %}>{{ o }}{% if key in ("max_execution_time", "max_input_time") %} sn{% endif %}</option>{% endfor %}
+      </select>
+      <small class="muted"><code>{{ key }}</code>{% if help %} · {{ help }}{% endif %}</small></label>{% endfor %}
     <div class="span3"><button class="btn primary">Kaydet</button>
-    <p class="hint">Boş bırakılan ayar sunucu geneli varsayılana döner (<a href="/php">PHP</a> sayfası). Değerler doğrulanır ve <code>php-fpm -t</code> ile test edilir.</p></div>
+    <p class="hint">"Sunucu varsayılanı" seçilen ayar sunucu geneli değeri kullanır{% if role == "admin" %} (<a href="/php">PHP</a> sayfası){% endif %}. Sunucuyu korumak için her ayarın bir üst sınırı var. Değerler <code>php-fpm -t</code> ile test edilip uygulanır.</p></div>
   </form>
 </section>
 {% if role == "admin" %}

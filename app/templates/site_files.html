@@ -19,11 +19,11 @@
       <label class="check sm"><input type="checkbox" name="overwrite" value="1"> Üzerine yaz</label>
       <progress class="up-prog" value="0" max="100" hidden></progress><span class="up-msg muted"></span>
     </form>
-    <details class="pop"><summary class="btn sm">{{ icon("folder") }} Yeni klasör</summary>
+    <details class="pop" data-title="Yeni klasör"><summary class="btn sm">{{ icon("folder") }} Yeni klasör</summary>
       <form method="post" action="/sites/{{ d }}/files/op" class="pop-body"><input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="hidden" name="op" value="mkdir"><input type="hidden" name="path" value="{{ cur }}">
-        <input name="name" placeholder="klasor-adi" required autofocus><button class="btn primary sm">Oluştur</button></form></details>
-    <details class="pop"><summary class="btn sm">{{ icon("file") }} Yeni dosya</summary>
+        <input name="name" placeholder="klasor-adi" required><button class="btn primary sm">Oluştur</button></form></details>
+    <details class="pop" data-title="Yeni dosya"><summary class="btn sm">{{ icon("file") }} Yeni dosya</summary>
       <form method="post" action="/sites/{{ d }}/files/op" class="pop-body"><input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="hidden" name="op" value="touch"><input type="hidden" name="path" value="{{ cur }}">
         <input name="name" placeholder="index.php" required><button class="btn primary sm">Oluştur</button></form></details>
@@ -41,8 +41,8 @@
   <form id="bulk" method="post" action="/sites/{{ d }}/files/op">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="path" value="{{ cur }}">
   </form>
-  <div class="bulk-bar" data-bulkbar hidden>
-    <span data-selcount>0 seçili</span>
+  <div class="bulk-bar idle" data-bulkbar>
+    <span data-selcount>Seçim yok</span>
     <button class="btn danger-ghost sm" form="bulk" name="op" value="delete" data-confirm="Seçili öğeler kalıcı olarak silinsin mi?">{{ icon("trash") }} Sil</button>
     <span class="inline"><input form="bulk" name="name" placeholder="arsiv.zip" class="sm-input"><button class="btn sm" form="bulk" name="op" value="compress">{{ icon("zip") }} Sıkıştır</button></span>
     <span class="inline"><input form="bulk" name="dest" placeholder="hedef/klasor" class="sm-input" value="{{ cur }}"><button class="btn sm" form="bulk" name="op" value="move">Taşı</button><button class="btn sm" form="bulk" name="op" value="copy">Kopyala</button></span>
@@ -72,14 +72,14 @@
             <input type="hidden" name="op" value="extract"><input type="hidden" name="path" value="{{ cur }}"><input type="hidden" name="paths" value="{{ p }}">
             <button class="btn ghost xs" title="Buraya aç">{{ icon("zip") }} Aç</button></form>{% endif %}
         {% endif %}
-        <details class="pop right"><summary class="btn ghost xs" title="Diğer">⋯</summary>
+        <details class="pop right" data-title="{{ it.name }}"><summary class="btn ghost xs" title="Diğer işlemler">⋯</summary>
           <div class="pop-body col">
             <form method="post" action="/sites/{{ d }}/files/op"><input type="hidden" name="csrf" value="{{ csrf }}">
               <input type="hidden" name="op" value="rename"><input type="hidden" name="path" value="{{ cur }}"><input type="hidden" name="paths" value="{{ p }}">
               <label class="field"><span>Yeni ad</span><input name="name" value="{{ it.name }}" required></label><button class="btn sm">Yeniden adlandır</button></form>
             <form method="post" action="/sites/{{ d }}/files/op"><input type="hidden" name="csrf" value="{{ csrf }}">
               <input type="hidden" name="op" value="chmod"><input type="hidden" name="path" value="{{ cur }}"><input type="hidden" name="paths" value="{{ p }}">
-              <label class="field"><span>İzin (örn. 644, 755)</span><input name="mode" value="{{ it.mode }}" pattern="[0-7]{3,4}" required></label><button class="btn sm">İzni değiştir</button></form>
+              <label class="field"><span>İzin (dosya 644, klasör 755)</span><input name="mode" value="{{ it.mode }}" pattern="[0-7]{3,4}" inputmode="numeric" required></label><button class="btn sm">İzni değiştir</button></form>
             <form method="post" action="/sites/{{ d }}/files/op" data-confirm="{{ it.name }} silinsin mi?"><input type="hidden" name="csrf" value="{{ csrf }}">
               <input type="hidden" name="op" value="delete"><input type="hidden" name="path" value="{{ cur }}"><input type="hidden" name="paths" value="{{ p }}">
               <button class="btn danger-ghost sm">{{ icon("trash") }} Sil</button></form>

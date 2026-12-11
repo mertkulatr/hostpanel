@@ -11,7 +11,7 @@
 </div>
 {% set tabs = [("", "Genel", "home"), ("/files", "Dosyalar", "folder"), ("/databases", "Veritabanları", "db"),
   ("/domains", "Alan adları", "globe"), ("/php", "PHP", "code")] + ([("/nginx", "Nginx", "settings")] if role == "admin" else []) + [
-  ("/access", "Erişim", "lock"), ("/backups", "Yedekler", "archive"), ("/cron", "Görevler", "clock"),
+  ("/access", "Erişim", "lock"), ("/backups", "Yedekler", "archive")] + ([("/cron", "Görevler", "clock")] if role == "admin" else []) + [
   ("/stats", "İstatistik", "activity"), ("/logs", "Loglar", "terminal"), ("/apps", "Uygulamalar", "wp")] %}
 {% if s.suspended %}<div class="alert warn">{{ icon("alert") }}<span>Bu site <b>askıya alınmış</b>{% if s.suspended_at %} ({{ s.suspended_at|dt }}){% endif %}. Ziyaretçiler bakım sayfası görüyor.{% if s.suspend_note %} Not: {{ s.suspend_note }}{% endif %}</span></div>{% endif %}
 <nav class="tabs">{% for suf, label, ic in tabs %}<a href="/sites/{{ d }}{{ suf }}" class="{% if (suf == '' and tab == 'overview') or (suf == '/' ~ tab) %}active{% endif %}">{{ icon(ic) }}{{ label }}</a>{% endfor %}</nav>

@@ -32,6 +32,35 @@ FORBIDDEN_TEXT = re.compile(r"PHP_(ADMIN_)?VALUE", re.I)
 EXEC_FUNCS = "exec,passthru,shell_exec,system,proc_open,popen,pcntl_exec,dl"
 
 
+# Site başına PHP ayarlarında izin verilen en yüksek değerler (sunucu geneli ayar /php sayfasından)
+SITE_CAPS = {"memory_limit": 512, "upload_max_filesize": 256, "post_max_size": 256,
+             "max_execution_time": 300, "max_input_time": 300, "max_input_vars": 10000}
+SIZE_KEYS = ("memory_limit", "upload_max_filesize", "post_max_size")
+
+
+def ini_mb(v):
+    """'256M' / '1G' / '524288K' / bayt -> MB (float)."""
+    v = str(v).strip().upper()
+    mult = {"K": 1 / 1024, "M": 1, "G": 1024}.get(v[-1:], None)
+    num = v[:-1] if mult else v
+    return float(num) * (mult if mult else 1 / 1048576)
+
+
+def check_caps(new, old):
+    """Değişen değerler üst sınırları aşamaz (-1 = sınırsız da kabul edilmez)."""
+    for k, val in new.items():
+        if val is None or k not in SITE_CAPS or old.get(k) == val:
+            continue
+        cap = SITE_CAPS[k]
+        if val.startswith("-"):
+            raise HelperError(f"{k} sınırsız (-1) olamaz; en fazla {cap}{'M' if k in SIZE_KEYS else ''}")
+        n = ini_mb(val) if k in SIZE_KEYS else int(val)
+        if k in SIZE_KEYS and n < 1:
+            raise HelperError(f"{k} en az 1M olmalı")
+        if n > cap:
+            raise HelperError(f"{k} en fazla {cap}{'M' if k in SIZE_KEYS else ''} olabilir")
+
+
 def check_ini(ini, rules=None):
     if not isinstance(ini, dict):
         raise HelperError("gecersiz ini verisi")
@@ -411,6 +440,7 @@ def a_php_versions(p):
 def a_site_create(p):
     d = check_domain(p.get("domain"))
     v = check_php(p.get("php", "8.3"))
+    auto_bk = check_bool(p.get("backup_auto", True), "backup_auto")
     u, base = uname(d), WEB_ROOT / d
     if sp(d).exists() or (NGX_AVAIL / d).exists():
         raise HelperError("site zaten var")
@@ -452,7 +482,7 @@ def a_site_create(p):
         must(["nginx", "-t"], "nginx yapilandirmasi hatali")
 
         save({"domain": d, "user": u, "php": v, "ini": {}, "block_exec": True, "web": dict(WEB_NEW_SITE),
-              "dbs": [], "cron": [], "backup": {"auto": True, "keep": 7},
+              "dbs": [], "cron": [], "backup": {"auto": auto_bk, "keep": 7},
               "created": int(time.time())})
         fpm_reload(v)
         must(["systemctl", "reload", "nginx"], "nginx yuklenemedi")
@@ -548,6 +578,7 @@ def a_site_set_ini(p):
     d = check_domain(p.get("domain"))
     st = load(d)
     new = check_ini(p.get("ini"))
+    check_caps(new, st["ini"])
     ini = dict(st["ini"])
     for k, val in new.items():
         if val is None:
@@ -616,6 +647,7 @@ def a_site_get(p):
             "aliases": st.get("aliases", []), "suspended": bool(st.get("suspended")),
             "quota_mb": st.get("quota_mb", 0), "usage": st.get("usage_bytes"),
             "over_quota": bool(st.get("over_quota")),
+            "usage_parts": st.get("usage_parts"), "quota_level": int(st.get("quota_level") or 0),
             "suspended_at": st.get("suspended_at"), "suspend_note": st.get("suspend_note", ""),
             "protected": [{"id": x["id"], "path": x["path"], "users": sorted(x["users"])}
                           for x in st.get("protected", [])],

@@ -33,16 +33,52 @@
 {%- else -%}<div class="meter"><span>{{ used }} {{ unit }} · sınırsız</span></div>{%- endif -%}
 {%- endmacro %}
 
+{# Dairesel gösterge. segs = [(değer, "renk-sınıfı", "etiket")], limit 0 = sınırsız #}
+{% macro donut(segs, limit, label, unit="MB", alloc=False) -%}
+{%- set total = segs|sum(attribute=0) -%}
+{%- set pc = (100 * total / limit) if limit else 0 -%}
+{%- set state = "" if alloc or not limit else ("full" if pc >= 100 else ("high" if pc >= 85 else "")) -%}
+<div class="donut {{ state }}{% if not limit %} unl{% endif %}">
+  <svg viewBox="0 0 120 120" class="donut-svg" role="img" aria-label="{{ label }}: {{ total }}{{ unit and ' ' ~ unit }}{% if limit %} / {{ limit }}{% endif %}">
+    <circle class="donut-track" cx="60" cy="60" r="48" pathLength="100"></circle>
+    {%- if limit %}{% set ns = namespace(off=0) %}
+    {%- for v, cls, _ in segs if v > 0 %}{% set p = [100 * v / limit, 100 - ns.off]|min %}{% if p > 0 %}
+    <circle class="donut-seg {{ 'state' if state else cls }}" cx="60" cy="60" r="48" pathLength="100"
+      stroke-dasharray="{{ '%.2f'|format(p) }} {{ '%.2f'|format(100 - p) }}" stroke-dashoffset="{{ '%.2f'|format(25 - ns.off) }}"></circle>
+    {%- set ns.off = ns.off + p %}{% endif %}{% endfor %}{% endif %}
+  </svg>
+  <div class="donut-c">{% if limit %}<b>%{{ [pc, 999]|min|round(0, 'floor')|int }}</b><span>{{ "dolu" if not alloc else "dağıtıldı" }}</span>
+    {% else %}<b>∞</b><span>sınırsız</span>{% endif %}</div>
+</div>
+<div class="donut-l">
+  <div class="donut-t">{{ label }}</div>
+  <div class="donut-v">{{ total|round(0)|int }}{% if limit %} / {{ limit }}{% endif %}{{ unit and ' ' ~ unit }}</div>
+  {% set shown = segs|selectattr(2)|list %}{% if shown|length > 1 %}<ul class="donut-k">{% for v, cls, name in shown %}<li><i class="{{ cls }}"></i>{{ name }} <b>{{ v|round(0)|int }}{{ unit and ' ' ~ unit }}</b></li>{% endfor %}</ul>{% endif %}
+</div>
+{%- endmacro %}
+
 {% macro pkg_card(sm, title="Paketim") -%}
 {% set a = sm.acc %}
+{% set sites = sm["items"]|selectattr("kind", "equalto", "site")|list %}
+{% set mds = sm["items"]|selectattr("kind", "equalto", "maildomain")|list %}
+{% set mb = 1048576 %}
+{% set web_used = (sites|sum(attribute="used")) / mb %}
+{% set mail_used = (mds|sum(attribute="used")) / mb %}
+{% set kids_used = [sm.used / mb - web_used - mail_used, 0]|max %}
+{% set web_q = sites|sum(attribute="quota_mb") %}
+{% set mail_q = mds|sum(attribute="quota_mb") %}
+{% set kids_q = sm.children|map(attribute="acc")|sum(attribute="disk_mb") %}
 <section class="card pkg">
-  <div class="card-h"><h3>{{ icon("archive") }} {{ title }}</h3>{% if a.suspended %}<span class="badge danger">askıda</span>{% endif %}</div>
-  <div class="pkg-grid">
-    <div><div class="muted sm">Disk (dağıtılan)</div>{{ meter(sm.alloc.disk, a.disk_mb, alloc=True) }}</div>
-    <div><div class="muted sm">Disk (gerçek kullanım)</div>{{ meter((sm.used / 1048576)|round(0)|int, a.disk_mb) }}</div>
-    <div><div class="muted sm">Siteler</div>{{ meter(sm.alloc.sites, a.max_sites, "", alloc=True) }}</div>
-    <div><div class="muted sm">Posta kutuları</div>{{ meter(sm.alloc.boxes, a.max_mailboxes, "", alloc=True) }}</div>
+  <div class="card-h"><h3>{{ icon("archive") }} {{ title }}</h3>
+    <div class="row">{% if a.role == "reseller" %}<span class="badge info">bayi</span>{% endif %}{% if a.suspended %}<span class="badge danger">askıda</span>{% endif %}</div></div>
+  <div class="donuts">
+    <div class="donut-tile">{{ donut([(web_used, "c1", "Web"), (mail_used, "c2", "E-posta"), (kids_used, "c3", "Müşteriler" if sm.children else "")], a.disk_mb, "Disk kullanımı") }}</div>
+    <div class="donut-tile">{{ donut([(web_q, "c1", "Web"), (mail_q, "c2", "E-posta"), (kids_q, "c3", "Müşteriler" if sm.children else "")], a.disk_mb, "Disk paylaşımı", alloc=True) }}</div>
+    <div class="donut-tile">{{ donut([(sm.alloc.sites, "c1", "")], a.max_sites, "Web siteleri", "", alloc=True) }}</div>
+    <div class="donut-tile">{{ donut([(sm.alloc.boxes, "c2", "")], a.max_mailboxes, "Posta kutusu hakkı", "", alloc=True) }}</div>
   </div>
-  {% if a.disk_mb %}<p class="muted sm">Boş pay: <b>{{ [a.disk_mb - sm.alloc.disk, 0]|max }} MB</b>. Yeni site veya e-posta alan adı oluştururken bu paydan kota ayırırsın.</p>{% endif %}
+  {% if a.disk_mb %}<p class="pkg-foot muted sm">
+    {% if a.role == "customer" %}Site kotası paketten otomatik ayarlanır: {{ a.disk_mb }} MB'tan e-postaya ayrılan düşülür, kalanı sitelere verilir. Yedekler de site kotasından düşer.
+    {% else %}Boş pay: <b>{{ [a.disk_mb - sm.alloc.disk, 0]|max }} MB</b>. Yeni site, e-posta alan adı veya müşteri oluştururken bu paydan kota ayırırsın.{% endif %}</p>{% endif %}
 </section>
 {%- endmacro %}

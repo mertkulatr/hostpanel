@@ -36,9 +36,13 @@
   <div class="card-h"><h3>{{ icon("plus") }} E-posta alan adı ekle</h3></div>
   <form method="post" action="/mail/domains" class="form-grid"><input type="hidden" name="csrf" value="{{ csrf }}">
     <label class="field"><span>Alan adı</span><input name="domain" list="suggest" required placeholder="ornek.com"><datalist id="suggest">{% for s in suggest %}<option value="{{ s }}">{% endfor %}</datalist></label>
-    <label class="field"><span>En fazla posta kutusu</span><input type="number" name="mailboxes" value="10" min="1" max="1000"></label>
-    <label class="field"><span>Toplam kota (MB)</span><input type="number" name="quota_mb" value="10240" min="100"></label>
-    <label class="field"><span>Varsayılan kutu kotası (MB)</span><input type="number" name="def_quota_mb" value="2048" min="10"></label>
+    {% set a = pkg.acc if pkg else none %}
+    {% set boxes_free = ((a.max_mailboxes - pkg.alloc.boxes) if a and a.max_mailboxes else 10) %}
+    {% set mq = ([[a.disk_mb * 3 // 10, 1024]|min, 100]|max if a and a.disk_mb else 10240) %}
+    <label class="field"><span>En fazla posta kutusu{% if a and a.max_mailboxes %} · boş {{ [boxes_free, 0]|max }}{% endif %}</span><input type="number" name="mailboxes" value="{{ [[boxes_free, 10]|min, 1]|max }}" min="1" max="1000"></label>
+    <label class="field"><span>Toplam e-posta kotası (MB)</span><input type="number" name="quota_mb" value="{{ mq }}" min="100">
+      {% if a and a.role == "customer" and a.disk_mb %}<small class="muted">Paketinden ({{ a.disk_mb }} MB) ayrılır; ayırdığın kadar site kotan küçülür.</small>{% endif %}</label>
+    <label class="field"><span>Varsayılan kutu kotası (MB)</span><input type="number" name="def_quota_mb" value="{{ [mq, 2048]|min }}" min="10"></label>
     <label class="field span2"><span>Açıklama</span><input name="description" maxlength="100"></label>
     <div class="span3"><button class="btn primary">{{ icon("plus") }} Ekle</button>
       <p class="hint">Eklendikten sonra 2048 bit DKIM anahtarı otomatik oluşturulur. Gerekli DNS kayıtları (MX, SPF, DKIM, DMARC) alan adı sayfasında gösterilir.</p></div>

@@ -1,20 +1,31 @@
 {% extends "site_base.html" %}
-{% from "_macros.html" import icon %}
+{% from "_macros.html" import icon, meter %}
 {% block site %}
+{% if s.quota_mb %}{% set pt = s.usage_parts or {} %}
+<section class="card bk-quota">
+  <div class="card-h"><h3>{{ icon("archive") }} Yedekler ve disk kotası</h3>{% if s.over_quota %}<span class="badge danger">kota dolu</span>{% endif %}</div>
+  <div class="bk-quota-row">
+    <div class="grow">{{ meter(((s.usage or 0) / 1048576)|round(0)|int, s.quota_mb) }}</div>
+    <div class="bk-quota-stat"><span class="muted sm">Yedeklerin kapladığı</span><b>{{ (pt.backups or items|sum(attribute="size"))|size }}</b></div>
+  </div>
+  <p class="hint">Yedekler sitenin disk kotasından düşer. Yedek kotaya sığmazsa alınmaz ve sana e-posta ile haber verilir. Yer açmak için eski yedekleri sil veya saklanan yedek sayısını azalt.</p>
+</section>
+{% endif %}
 <div class="grid two">
   <section class="card">
     <div class="card-h"><h3>{{ icon("archive") }} Şimdi yedekle</h3></div>
     <form method="post" action="/sites/{{ d }}/backups" class="row"><input type="hidden" name="csrf" value="{{ csrf }}">
       <input name="note" placeholder="Not (isteğe bağlı)" maxlength="200" class="grow">
       <button class="btn primary">{{ icon("archive") }} Yedek al</button></form>
-    <p class="hint">Tüm site dosyaları ve sitenin veritabanları ({{ s.dbs|length }}) tek bir arşive alınır. Yedekler <code>/var/backups/hostpanel/{{ d }}</code> altında yalnızca root tarafından okunabilir.</p>
+    <p class="hint">Tüm site dosyaları ve sitenin veritabanları ({{ s.dbs|length }}) tek bir arşive alınır.{% if role == "admin" %} Yedekler <code>/var/backups/hostpanel/{{ d }}</code> altında yalnızca root tarafından okunabilir.{% endif %}</p>
   </section>
   <section class="card">
-    <div class="card-h"><h3>{{ icon("clock") }} Otomatik yedekleme</h3></div>
+    <div class="card-h"><h3>{{ icon("clock") }} Otomatik yedekleme</h3>{% if s.backup.auto %}<span class="badge ok">açık</span>{% else %}<span class="badge muted">kapalı</span>{% endif %}</div>
     <form method="post" action="/sites/{{ d }}/backups/settings" class="row wrap"><input type="hidden" name="csrf" value="{{ csrf }}">
       <label class="check"><input type="checkbox" name="auto" value="1" {% if s.backup.auto %}checked{% endif %}> Her gece 03:30'da yedekle</label>
       <label class="row">Son <input type="number" name="keep" min="1" max="60" value="{{ s.backup.keep }}" class="num"> yedeği sakla</label>
       <button class="btn sm">Kaydet</button></form>
+    {% if s.quota_mb %}<p class="hint">Her gece yeni bir yedek alınır, sınırı aşan en eski yedek silinir. Saklanan her yedek kotandan düşer; yerin azsa saklanacak yedek sayısını düşür.</p>{% endif %}
   </section>
 </div>
 <section class="card">
@@ -29,7 +40,7 @@
     <td class="r muted">{{ b.size|size }}</td>
     <td class="r nowrap row-actions">
       <a class="btn ghost xs" href="/sites/{{ d }}/backups/{{ b.name }}/download" title="İndir">{{ icon("download") }}</a>
-      <details class="pop right"><summary class="btn sm">{{ icon("refresh") }} Geri yükle</summary>
+      <details class="pop right" data-title="Geri yükle: {{ b.time|dt }}"><summary class="btn sm">{{ icon("refresh") }} Geri yükle</summary>
         <form method="post" action="/sites/{{ d }}/backups/{{ b.name }}/restore" class="pop-body col"><input type="hidden" name="csrf" value="{{ csrf }}">
           <label class="check"><input type="checkbox" name="files" value="1" checked> Dosyaları geri yükle</label>
           <label class="check"><input type="checkbox" name="dbs" value="1" {% if b.dbs %}checked{% else %}disabled{% endif %}> Veritabanlarını geri yükle</label>

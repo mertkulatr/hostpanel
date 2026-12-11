@@ -3,7 +3,8 @@
 Her site kendi Linux kullanıcısıyla çalışır. Dosya sisteminde kullanıcı kotası (journaled quota) açıksa
 kota çekirdek tarafından sert biçimde uygulanır (setquota). Açık değilse kullanım saatlik ölçülür,
 kotayı aşan sitede panelden dosya yükleme / düzenleme / içe aktarma engellenir (yumuşak kota).
-Kullanım = site dizini + sitenin veritabanları.
+Kullanım = site dizini + sitenin veritabanları + sitenin yedekleri (/var/backups/hostpanel/<site>).
+Kullanım %90'ı geçince ve kota dolunca yöneticiye ve site sahibine (quota_notify) e-posta gider.
 """
 import os
 import shutil
@@ -12,7 +13,7 @@ import time
 import traceback
 from pathlib import Path
 
-from hp_core import HelperError, STATE_DIR, check_domain, check_int, load, must, run, save, start_job
+from hp_core import BACKUP_DIR, HelperError, STATE_DIR, check_domain, check_int, load, must, run, save, start_job
 
 WEB_ROOT = Path(os.environ.get("HP_WEB_ROOT", "/var/www"))
 MNT = os.environ.get("HP_QUOTA_MNT", "")
@@ -54,21 +55,54 @@ def _db_sizes():
     return sizes
 
 
-def usage(st, dbsizes=None):
+WARN_PCT = 90
+
+
+def backups_size(d):
+    p = BACKUP_DIR / d
+    total = 0
+    try:
+        for f in p.iterdir():
+            if f.is_file():
+                total += f.stat().st_size
+    except OSError:
+        pass
+    return total
+
+
+def parts(st, dbsizes=None):
     import hp_sites
     hp_sites.du_forget(WEB_ROOT / st["domain"])
     files = hp_sites.disk_usage(WEB_ROOT / st["domain"])
     dbsizes = _db_sizes() if dbsizes is None else dbsizes
     dbs = sum(dbsizes.get(x["name"], 0) for x in st.get("dbs", []) if isinstance(x, dict))
-    return files + dbs
+    return {"files": files, "dbs": dbs, "backups": backups_size(st["domain"])}
 
 
-def apply(st, mnt=None):
-    """Kotayı çekirdeğe uygular (sert mod açıksa)."""
+def usage(st, dbsizes=None):
+    return sum(parts(st, dbsizes).values())
+
+
+def room(st):
+    """Kotada kalan bayt (sınırsızsa None)."""
+    q = int(st.get("quota_mb") or 0)
+    if not q:
+        return None
+    return q * 1024 * 1024 - usage(st)
+
+
+def apply(st, mnt=None, pt=None):
+    """Kotayı çekirdeğe uygular (sert mod açıksa). Çekirdek yalnızca site kullanıcısının dosyalarını sayar;
+    veritabanları ve yedekler de kotadan düştüğü için dosya sınırı = kota - (veritabanı + yedek)."""
     mnt = mnt or mountpoint()
     if not hard_on(mnt):
         return False
-    kb = int(st.get("quota_mb") or 0) * 1024
+    q = int(st.get("quota_mb") or 0)
+    kb = q * 1024
+    if q:
+        pt = pt or parts(st)
+        other = pt["dbs"] + pt["backups"]
+        kb = max(q * 1024 - other // 1024, 10 * 1024)
     must(["setquota", "-u", st["user"], str(kb), str(kb), "0", "0", mnt], "kota uygulanamadi")
     return True
 
@@ -79,34 +113,100 @@ def clear(user):
         run(["setquota", "-u", user, "0", "0", "0", "0", mountpoint()], timeout=15)
 
 
-def check_one(st, dbsizes=None):
-    used = usage(st, dbsizes)
+def _mb(b):
+    return int(b // (1024 * 1024))
+
+
+def notify_level(st, level, used, q, pt):
+    """Seviye yükseldiğinde (1 = %90, 2 = dolu) yöneticiye ve site sahibine e-posta."""
+    import hp_notify
+    d = st["domain"]
+    pct = int(100 * used / (q * 1024 * 1024)) if q else 0
+    detail = (f"Kullanım: {_mb(used)} MB / {q} MB (%{pct})\n"
+              f"  Dosyalar: {_mb(pt['files'])} MB\n  Veritabanları: {_mb(pt['dbs'])} MB\n"
+              f"  Yedekler: {_mb(pt['backups'])} MB\n")
+    if level >= 2:
+        subj = f"{d} disk kotası doldu"
+        body = (f"{d} sitesinin disk kotası doldu.\n\n{detail}\n"
+                "Kota dolduğu için siteye yeni dosya yazılamaz, panelden yükleme ve yedek alma kapalıdır. "
+                "Gereksiz dosyaları veya eski yedekleri silerek yer açabilir, daha fazla alan için "
+                "hizmet sağlayıcınızla iletişime geçebilirsiniz.")
+    else:
+        subj = f"{d} disk kotası %{pct} dolu"
+        body = (f"{d} sitesinin disk kotası dolmak üzere.\n\n{detail}\n"
+                "Kota dolduğunda siteye yeni dosya yazılamaz (yükleme, önbellek, oturum dosyaları, yedek). "
+                "Gereksiz dosyaları veya eski yedekleri silerek yer açabilir, daha fazla alan için "
+                "hizmet sağlayıcınızla iletişime geçebilirsiniz.")
+    try:
+        hp_notify.alert("quota", f"quota:{d}:{level}", subj, body)
+        hp_notify.send_to("quota", st.get("quota_notify") or [], subj, body,
+                          footer="Bu e-posta barındırma panelinizin disk kotası uyarısıdır.\n")
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
+
+
+_BLOCKED = {}
+
+
+def notify_blocked(st, what, would):
+    """Bir işlem kotayı aşacağı için engellendiğinde (ör. yedek) yöneticiye ve site sahibine bildir.
+    Aynı site için en fazla saatte bir e-posta."""
+    import hp_notify
+    d = st["domain"]
+    if time.time() - _BLOCKED.get(d, 0) < 3600:
+        return
+    _BLOCKED[d] = time.time()
+    q = int(st.get("quota_mb") or 0)
+    subj = f"{d}: disk kotası yetmedi"
+    body = (f"{d} sitesinde {what} disk kotasına sığmadığı için oluşturulmadı.\n\n"
+            f"Kota: {q} MB, işlemle birlikte {_mb(would)} MB olacaktı.\n\n"
+            "Eski yedekleri veya gereksiz dosyaları silerek yer açabilir, daha fazla alan için "
+            "hizmet sağlayıcınızla iletişime geçebilirsiniz.")
+    try:
+        hp_notify.alert("quota", f"quota-block:{d}", subj, body, every=6 * 3600)
+        hp_notify.send_to("quota", st.get("quota_notify") or [], subj, body,
+                          footer="Bu e-posta barındırma panelinizin disk kotası uyarısıdır.\n")
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
+
+
+def check_one(st, dbsizes=None, hard_mnt=None):
+    pt = parts(st, dbsizes)
+    used = sum(pt.values())
     q = int(st.get("quota_mb") or 0)
     st["usage_bytes"] = used
+    st["usage_parts"] = pt
     st["usage_ts"] = int(time.time())
-    over = bool(q) and used > q * 1024 * 1024
-    was = bool(st.get("over_quota"))
+    over = bool(q) and used >= q * 1024 * 1024
+    level = 0
+    if q:
+        pct = 100 * used / (q * 1024 * 1024)
+        level = 2 if over else (1 if pct >= WARN_PCT else 0)
+    was = int(st.get("quota_level") or 0)
     st["over_quota"] = over
+    st["quota_level"] = level
     save(st)
-    if over and not was:
+    if q and hard_mnt is not False:
         try:
-            import hp_notify
-            hp_notify.alert("disk", f"quota:{st['domain']}", f"{st['domain']} disk kotasını aştı",
-                            f"{st['domain']} sitesi {used // (1024 * 1024)} MB kullanıyor, kotası {q} MB.\n"
-                            "Panelden dosya yükleme ve düzenleme kota altına inene kadar kapalı.")
-        except Exception:  # noqa: BLE001
-            pass
-    return {"domain": st["domain"], "quota_mb": q, "usage": used, "over_quota": over}
+            apply(st, hard_mnt, pt)
+        except HelperError:
+            traceback.print_exc()
+    if level > was:
+        notify_level(st, level, used, q, pt)
+    return {"domain": st["domain"], "quota_mb": q, "usage": used, "over_quota": over, "level": level,
+            "parts": pt}
 
 
 def check_all():
     out = []
     dbsizes = _db_sizes()
+    mnt = mountpoint()
+    hard = mnt if hard_on(mnt) else False
     with _LOCK:
         for f in sorted(STATE_DIR.glob("*.json")):
             try:
                 st = load(f.stem)
-                out.append(check_one(st, dbsizes))
+                out.append(check_one(st, dbsizes, hard))
             except Exception:  # noqa: BLE001
                 traceback.print_exc()
     return out
@@ -124,11 +224,26 @@ def loop():
 
 # ---------------- eylemler ----------------
 
+def check_emails(v):
+    import hp_notify
+    if not isinstance(v, list) or len(v) > 5:
+        raise HelperError("gecersiz bildirim adresleri")
+    out = []
+    for x in v:
+        if not isinstance(x, str) or not hp_notify.EMAIL_RE.fullmatch(x.strip()):
+            raise HelperError("gecersiz e-posta adresi")
+        if x.strip().lower() not in out:
+            out.append(x.strip().lower())
+    return out
+
+
 def a_site_quota_set(p):
     d = check_domain(p.get("domain"))
     mb = check_int(p.get("quota_mb", 0), 0, 50 * 1024 * 1024, "kota (MB)")
     st = load(d)
     st["quota_mb"] = mb
+    if "notify" in p:
+        st["quota_notify"] = check_emails(p.get("notify"))
     save(st)
     hard = apply(st)
     import hp_sites
@@ -213,7 +328,18 @@ def a_quota_enable(p):
     return {"job": start_job("quota", "Disk kotası etkinleştiriliyor", _enable)}
 
 
+def a_quota_blocked(p):
+    """Panel bir işlemi (ör. dosya yükleme) kotaya sığmadığı için reddettiğinde bildirim."""
+    d = check_domain(p.get("domain"))
+    st = load(d)
+    what = str(p.get("what", "işlem"))[:120]
+    would = check_int(p.get("would", 0), 0, 1 << 50, "would")
+    notify_blocked(st, what, would)
+    return {"ok": True}
+
+
 ACTIONS = {
+    "quota_blocked": (a_quota_blocked, "free"),
     "site_quota_set": (a_site_quota_set, "lock"),
     "quota_check": (a_quota_check, "free"),
     "quota_status": (a_quota_status, "free"),

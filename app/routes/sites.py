@@ -5,15 +5,25 @@ from core import act, audit, call, chk, need, put_secret, redirect, render
 
 router = APIRouter()
 
+# (anahtar, etiket, seçenekler, açıklama) — en yüksek seçenek helper'daki SITE_CAPS ile aynı
 INI_FIELDS = [
-    ("memory_limit", "memory_limit", "örn. 256M"),
-    ("upload_max_filesize", "upload_max_filesize", "örn. 64M"),
-    ("post_max_size", "post_max_size", "örn. 64M"),
-    ("max_execution_time", "max_execution_time (sn)", "örn. 60"),
-    ("max_input_time", "max_input_time (sn)", "örn. 60"),
-    ("max_input_vars", "max_input_vars", "örn. 3000"),
-    ("display_errors", "display_errors", "On / Off"),
-    ("date.timezone", "date.timezone", "örn. Europe/Istanbul"),
+    ("memory_limit", "Bellek sınırı", ["64M", "128M", "192M", "256M", "384M", "512M"],
+     "Tek bir PHP isteğinin kullanabileceği en fazla bellek. En fazla 512M."),
+    ("upload_max_filesize", "Dosya yükleme sınırı",
+     ["2M", "8M", "16M", "32M", "64M", "128M", "256M"], "En fazla 256M."),
+    ("post_max_size", "Form gönderim sınırı",
+     ["8M", "16M", "32M", "64M", "128M", "256M"], "Dosya yükleme sınırından küçük olmamalı. En fazla 256M."),
+    ("max_execution_time", "Çalışma süresi", ["30", "60", "90", "120", "180", "300"],
+     "Saniye. En fazla 300."),
+    ("max_input_time", "Girdi okuma süresi", ["30", "60", "120", "180", "300"],
+     "Saniye. En fazla 300."),
+    ("max_input_vars", "Form alanı sayısı", ["1000", "2000", "3000", "5000", "10000"],
+     "En fazla 10000."),
+    ("display_errors", "Hataları ekranda göster", ["Off", "On"],
+     "Canlı sitede kapalı (Off) tut."),
+    ("date.timezone", "Saat dilimi",
+     ["Europe/Istanbul", "UTC", "Europe/London", "Europe/Berlin", "Europe/Moscow", "Asia/Dubai",
+      "America/New_York"], ""),
 ]
 
 
@@ -22,6 +32,8 @@ def site_or_back(request, u, d, tab, **ctx):
         s = call("site_get", domain=d)
     except (RuntimeError, OSError) as e:
         return redirect("/sites", err=f"{d}: {e}")
+    aid = A.owner("site", d)
+    ctx.setdefault("auto_quota", A.flexible(A.get(aid)) if aid else False)
     return render(request, f"site_{tab}.html", u, s=s, d=d, tab=tab, **ctx)
 
 
@@ -153,7 +165,7 @@ async def site_ini(request: Request, domain: str):
     form = await request.form()
     u = need(request, str(form.get("csrf", "")))
     d = chk(domain)
-    ini = {k: (str(form.get(k.replace(".", "_"), "")).strip() or None) for k, _, _ in INI_FIELDS}
+    ini = {k: (str(form.get(k.replace(".", "_"), "")).strip() or None) for k, *_ in INI_FIELDS}
     from starlette.concurrency import run_in_threadpool
     return await run_in_threadpool(act, request, u, "site_set_ini", d, "PHP ayarları kaydedildi",
                                    f"/sites/{d}/php", domain=d, ini=ini)

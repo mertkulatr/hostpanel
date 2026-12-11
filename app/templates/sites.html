@@ -32,8 +32,13 @@
     <label class="field span2"><span>Alan adı</span><input name="domain" placeholder="ornek.com veya alt.ornek.com" required pattern="[A-Za-z0-9.\-:/]{4,260}" autocomplete="off"></label>
     <label class="field"><span>PHP sürümü</span><select name="php">{% for v in versions %}<option value="{{ v }}" {% if v == "8.3" %}selected{% endif %}>PHP {{ v }}</option>{% endfor %}</select></label>
     {% set free = (pkg.acc.disk_mb - pkg.alloc.disk) if pkg and pkg.acc.disk_mb else 0 %}
+    {% if pkg and pkg.acc.role == "customer" and pkg.acc.disk_mb %}
+    <div class="field"><span>Disk kotası</span><div class="static">Paketten otomatik</div>
+      <small class="muted">Paketindeki {{ pkg.acc.disk_mb }} MB'tan e-postaya ayrılan düşülür, kalanı sitelerine eşit verilir.</small></div>
+    {% else %}
     <label class="field"><span>Disk kotası (MB){% if pkg and pkg.acc.disk_mb %} · boş {{ [free, 0]|max }}{% elif not pkg %} · 0 = sınırsız{% endif %}</span>
       <input name="quota_mb" type="number" min="{{ 50 if pkg and pkg.acc.disk_mb else 0 }}" {% if pkg and pkg.acc.disk_mb %}max="{{ [free, 0]|max }}" value="{{ [[free, 0]|max, 1024]|min }}" required{% else %}value="0"{% endif %}></label>
+    {% endif %}
     <div class="field span3 checks">
       <label class="check"><input type="checkbox" name="create_db" value="1"> Bir MySQL veritabanı da oluştur</label>
       <label class="check"><input type="checkbox" name="wordpress" value="1"> Ardından WordPress kur</label>

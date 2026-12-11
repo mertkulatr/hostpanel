@@ -13,19 +13,20 @@
 
 {{ pkg_card(sm, "Paket ve kullanım") }}
 
+{% set flex = t.role == "customer" and t.disk_mb %}
 <section class="card">
-  <div class="card-h"><h3>{{ icon("globe") }} Web alanları ve e-posta</h3></div>
+  <div class="card-h"><h3>{{ icon("globe") }} Web alanları ve e-posta</h3>{% if flex %}<span class="badge info">site kotası otomatik</span>{% endif %}</div>
   {% if sm["items"] %}
   <div class="table-wrap"><table class="table"><thead><tr><th>Kaynak</th><th>Kullanım</th><th>Kota</th><th></th></tr></thead><tbody>
   {% for x in sm["items"] %}<tr>
     <td>{{ icon("globe" if x.kind == "site" else "mail", "sm") }} <b>{{ x.name }}</b> <span class="muted sm">{{ "web" if x.kind == "site" else "e-posta" }}</span>
       {% if not x.exists %} <span class="badge warn">bulunamadı</span>{% endif %}{% if x.over %} <span class="badge danger">kota aşıldı</span>{% endif %}</td>
     <td class="w25">{{ meter((x.used / 1048576)|round(0)|int, x.quota_mb) }}</td>
-    <td><form method="post" action="/customers/{{ t.id }}/quota" class="row"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <td>{% if flex and x.kind == "site" %}<span class="muted sm">{{ x.quota_mb }} MB · paketten otomatik</span>{% else %}<form method="post" action="/customers/{{ t.id }}/quota" class="row"><input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="kind" value="{{ x.kind }}"><input type="hidden" name="name" value="{{ x.name }}">
       <input type="number" name="quota_mb" min="0" value="{{ x.quota_mb }}" class="num" title="Kota (MB)"> MB
       {% if x.kind != "site" %}<input type="number" name="count" min="1" value="{{ x.count }}" class="num" title="Posta kutusu sayısı"> kutu{% endif %}
-      <button class="btn ghost xs">Kaydet</button></form></td>
+      <button class="btn ghost xs">Kaydet</button></form>{% endif %}</td>
     <td class="r nowrap">{% if role == "admin" %}<form method="post" action="/customers/{{ t.id }}/unassign" class="inline" data-confirm="{{ x.name }} bu hesaptan ayrılsın mı? Silinmez, yöneticiye geçer.">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="{{ x.kind }}"><input type="hidden" name="name" value="{{ x.name }}">
       <button class="btn ghost xs" title="Hesaptan ayır">{{ icon("x") }}</button></form>{% endif %}</td>
@@ -36,12 +37,13 @@
     <form method="post" action="/customers/{{ t.id }}/sites" class="form-grid tight"><input type="hidden" name="csrf" value="{{ csrf }}">
       <div class="field span3 sub-h">Web alanı ekle</div>
       <label class="field span2"><span>Alan adı</span><input name="domain" required autocomplete="off" placeholder="musteri.com"></label>
-      <label class="field"><span>Kota (MB)</span><input name="quota_mb" type="number" min="0" value="{{ [[t.disk_mb - sm.alloc.disk, 0]|max, 1024]|min if t.disk_mb else 0 }}"></label>
+      {% if flex %}<div class="field"><span>Kota</span><div class="static">Otomatik</div></div><input type="hidden" name="quota_mb" value="0">
+      {% else %}<label class="field"><span>Kota (MB)</span><input name="quota_mb" type="number" min="0" value="{{ [[t.disk_mb - sm.alloc.disk, 0]|max, 1024]|min if t.disk_mb else 0 }}"></label>{% endif %}
       <input type="hidden" name="php" value="8.3"><div class="span3"><button class="btn sm">{{ icon("plus") }} Oluştur</button></div></form>
     <form method="post" action="/customers/{{ t.id }}/mail" class="form-grid tight"><input type="hidden" name="csrf" value="{{ csrf }}">
       <div class="field span3 sub-h">E-posta alan adı ekle</div>
       <label class="field"><span>Alan adı</span><select name="domain">{% for x in sm["items"] if x.kind == "site" %}<option>{{ x.name }}</option>{% endfor %}</select></label>
-      <label class="field"><span>Kota (MB)</span><input name="quota_mb" type="number" min="100" value="1024"></label>
+      <label class="field"><span>Kota (MB)</span><input name="quota_mb" type="number" min="100" value="{{ [[t.disk_mb * 3 // 10, 1024]|min, 100]|max if t.disk_mb else 1024 }}"></label>
       <label class="field"><span>Kutu sayısı</span><input name="mailboxes" type="number" min="1" value="5"></label>
       <div class="span3"><button class="btn sm">{{ icon("plus") }} Ekle</button></div></form>
   </div>

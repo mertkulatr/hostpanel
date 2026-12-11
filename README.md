@@ -1,4 +1,4 @@
-# Hostpanel 2.7
+# Hostpanel 2.8
 
 Tek sunucu için hafif ve güvenli bir hosting kontrol paneli (cPanel/Plesk benzeri):
 siteler, PHP 8.1–8.4, SSL, dosya yöneticisi, MariaDB, yedekler, e-posta (mailcow), WordPress, istatistik.
@@ -98,9 +98,16 @@ nginx :443 ─► uvicorn 127.0.0.1:8000  (app/, kullanıcı: hostpanel, yetkisi
   ile onların paneline geçer.
 - **Kota paylaştırma**: her hesabın disk, site ve posta kutusu hakkı vardır. Bayi payını müşterilerine,
   müşteri payını sitelerine (web kotası) ve e-posta alan adlarına (mailcow alan adı kotası) dağıtır; toplam
-  asla paketi aşamaz. Site kotası dosyalar + veritabanlarıdır. **Ayarlar > Disk kotası** ile ext4 kullanıcı
-  kotası açılırsa sınır çekirdekte uygulanır (sert); açılmazsa saatlik ölçülür ve aşan sitede panelden yazma
-  kapanır (yumuşak).
+  asla paketi aşamaz. Normal müşteride site kotası otomatiktir: paket diskinden e-posta alan adlarına ayrılan
+  düşülür, kalanı sitelere eşit verilir (e-posta kotası serbestçe ayarlanır, site kotası buna göre değişir);
+  site kotasını elle yalnızca bayiler ve yönetici ayarlar. Site kotası dosyalar + veritabanları + yedeklerdir.
+  **Ayarlar > Disk kotası** ile ext4 kullanıcı kotası açılırsa sınır çekirdekte uygulanır (sert); açılmazsa
+  saatlik ölçülür ve aşan sitede panelden yazma kapanır (yumuşak). Kota %90'ı geçince, dolunca ya da bir işlem
+  (yükleme, yedek) kotaya sığmadığında yöneticiye ve site sahibine e-posta gider.
+- **Müşteri yedekleri**: müşteri sitelerinde otomatik yedek kapalı başlar, müşteri kendisi açar. Yedekler site
+  kotasından düşer; kotaya sığmayan yedek alınmaz.
+- **Müşteri sınırları**: PHP ayarları hazır seçeneklerle ve üst sınırlarla (bellek 512M, yükleme 256M, süre
+  300 sn); zamanlanmış görevler (cron) yalnızca yöneticiye açık.
 - **Hizmet sağlama API'si ve tek tıkla giriş**: `/api/v1` (Bearer anahtar, IP kısıtı). Müşteri sitesi hizmet
   satıldığında hesabı + web alanını + e-postayı açar, paketi yükseltir, ödeme gecikince askıya alır, hizmet
   bitince siler. Müşteri "Panele giriş"e bastığında API 120 saniyelik tek kullanımlık `/sso/...` bağlantısı

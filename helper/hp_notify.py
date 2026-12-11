@@ -33,6 +33,7 @@ EVENTS = {
     "disk": "Disk alanı azaldığında",
     "service": "Bir servis durduğunda",
     "backup": "Otomatik veya uzak yedek başarısız olduğunda",
+    "quota": "Bir site disk kotasına yaklaştığında veya dolduğunda (site sahibine de gider)",
     "update": "Yeni Hostpanel sürümü çıktığında",
     "login": "Panele her giriş yapıldığında",
 }
@@ -67,9 +68,10 @@ def _host():
 
 # ---------------- gönderim ----------------
 
-def _send(cfg, subject, body):
+def _send(cfg, subject, body, to=None, footer=None):
     s = cfg["smtp"]
-    if not s.get("host") or not cfg.get("to"):
+    to = to or cfg.get("to")
+    if not s.get("host") or not to:
         raise HelperError("SMTP sunucusu veya alıcı tanımlı değil")
     ctx = ssl.create_default_context()
     if not s.get("verify", True):
@@ -78,12 +80,13 @@ def _send(cfg, subject, body):
     msg = EmailMessage()
     msg["Subject"] = f"[Hostpanel {_host()}] {subject}"
     msg["From"] = s.get("from") or s.get("user")
-    msg["To"] = ", ".join(cfg["to"])
+    msg["To"] = ", ".join(to)
     msg["Date"] = formatdate(localtime=True)
     msg["Message-ID"] = make_msgid(domain=(s.get("from") or "hostpanel@localhost").split("@")[-1])
     url = f"https://{PANEL_DOMAIN}/" if PANEL_DOMAIN else ""
-    msg.set_content(f"{body}\n\n--\nHostpanel · {_host()}\n{url}\n"
-                    "Bu bildirimleri panelde Ayarlar > Bildirimler bölümünden değiştirebilirsin.\n")
+    if footer is None:
+        footer = "Bu bildirimleri panelde Ayarlar > Bildirimler bölümünden değiştirebilirsin.\n"
+    msg.set_content(f"{body}\n\n--\nHostpanel · {_host()}\n{url}\n{footer}")
     try:
         if s.get("security") == "ssl":
             cli = smtplib.SMTP_SSL(s["host"], int(s["port"]), timeout=20, context=ctx)
@@ -144,6 +147,21 @@ def alert(kind, key, subject, body, every=86400):
             st = {k: v for k, v in st.items() if time.time() - v < 30 * 86400}
             atomic(STATE_FILE, json.dumps(st), 0o600)
     return sent
+
+
+def send_to(kind, to, subject, body, footer=""):
+    """Belirli alıcılara (ör. site sahibi müşteri) gönderir; SMTP ve olay açık olmalı. Hata yükseltmez."""
+    cfg = load_conf()
+    to = [x for x in (to or []) if isinstance(x, str) and EMAIL_RE.fullmatch(x)]
+    if not to or not cfg.get("enabled") or not cfg["events"].get(kind, False):
+        return False
+    try:
+        _send(cfg, subject, body, to=to, footer=footer)
+        _record(kind, f"{subject} -> {', '.join(to)}", True)
+        return True
+    except HelperError as e:
+        _record(kind, f"{subject} -> {', '.join(to)}", False, str(e))
+        return False
 
 
 def send_async(kind, subject, body):

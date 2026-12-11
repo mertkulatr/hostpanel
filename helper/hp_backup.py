@@ -62,6 +62,14 @@ def create_backup(job, d, kind="manual", note=""):
         st = load(d)
         if free_space() < MIN_FREE:
             raise HelperError("yedek icin yeterli disk alani yok (en az 1 GB bos olmali)")
+        import hp_quota
+        q = int(st.get("quota_mb") or 0)
+        if q and kind != "pre-restore":
+            left = hp_quota.room(st)
+            if left <= 0:
+                hp_quota.check_one(load(d))
+                raise HelperError(f"disk kotası dolu ({q} MB): yedekler de kotadan düşer. "
+                                  "Eski yedekleri veya gereksiz dosyaları silerek yer aç")
         out_dir = site_dir(d)
         ts = time.strftime("%Y%m%d-%H%M%S")
         name = f"{kind}-{ts}.tar.gz"
@@ -94,6 +102,20 @@ def create_backup(job, d, kind="manual", note=""):
         job.log(f"Yedek hazir: {name} ({size // 1024 // 1024} MB)")
         if kind == "auto":
             prune(d, st["backup"].get("keep", 7), job)
+        if q and kind != "pre-restore":
+            left = hp_quota.room(st)
+            if left < 0:
+                delete_backup(d, name)
+                job.log("Yedek kotaya sığmadı, silindi")
+                cur = load(d)
+                hp_quota.check_one(cur)
+                hp_quota.notify_blocked(cur, f"{kind_tr(kind)} yedek ({size // 1048576} MB)",
+                                        q * 1024 * 1024 - left)
+                raise HelperError(f"yedek ({size // 1048576} MB) disk kotasına sığmadı: kota {q} MB, "
+                                  f"yedekle birlikte {(q * 1048576 - left) // 1048576} MB olurdu. "
+                                  "Eski yedekleri sil, saklanan yedek sayısını azalt veya kotanı artır")
+        if q:
+            hp_quota.check_one(load(d))
         return {"name": name, "size": size}
 
 
@@ -131,9 +153,17 @@ def a_backup_create(p):
     return start_job("backup", f"Yedek: {d}", create_backup, d, "manual", note, domain=d)
 
 
+def kind_tr(kind):
+    return {"auto": "Otomatik", "manual": "Elle alınan"}.get(kind, "")
+
+
 def a_backup_delete(p):
     d = check_domain(p.get("domain"))
     delete_backup(d, p.get("name"))
+    st = load(d)
+    if st.get("quota_mb"):
+        import hp_quota
+        hp_quota.check_one(st)
     return {"deleted": p.get("name")}
 
 
