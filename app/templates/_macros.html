@@ -25,3 +25,24 @@
 {%- endmacro %}
 
 {% macro copy(value) %}<button type="button" class="btn ghost xs" data-copy="{{ value }}" title="Kopyala">{{ icon("copy") }}</button>{% endmacro %}
+
+{% macro meter(used, limit, unit="MB", alloc=False) -%}
+{%- if limit -%}{% set pc = (100 * used / limit)|round(0, 'floor')|int if limit else 0 %}
+<div class="meter {% if alloc %}alloc{% elif pc >= 100 %}full{% elif pc >= 85 %}high{% endif %}"><progress value="{{ [pc, 100]|min }}" max="100"></progress>
+  <span>{{ used }} / {{ limit }} {{ unit }}</span></div>
+{%- else -%}<div class="meter"><span>{{ used }} {{ unit }} · sınırsız</span></div>{%- endif -%}
+{%- endmacro %}
+
+{% macro pkg_card(sm, title="Paketim") -%}
+{% set a = sm.acc %}
+<section class="card pkg">
+  <div class="card-h"><h3>{{ icon("archive") }} {{ title }}</h3>{% if a.suspended %}<span class="badge danger">askıda</span>{% endif %}</div>
+  <div class="pkg-grid">
+    <div><div class="muted sm">Disk (dağıtılan)</div>{{ meter(sm.alloc.disk, a.disk_mb, alloc=True) }}</div>
+    <div><div class="muted sm">Disk (gerçek kullanım)</div>{{ meter((sm.used / 1048576)|round(0)|int, a.disk_mb) }}</div>
+    <div><div class="muted sm">Siteler</div>{{ meter(sm.alloc.sites, a.max_sites, "", alloc=True) }}</div>
+    <div><div class="muted sm">Posta kutuları</div>{{ meter(sm.alloc.boxes, a.max_mailboxes, "", alloc=True) }}</div>
+  </div>
+  {% if a.disk_mb %}<p class="muted sm">Boş pay: <b>{{ [a.disk_mb - sm.alloc.disk, 0]|max }} MB</b>. Yeni site veya e-posta alan adı oluştururken bu paydan kota ayırırsın.</p>{% endif %}
+</section>
+{%- endmacro %}

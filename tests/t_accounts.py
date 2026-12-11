@@ -1,0 +1,301 @@
+"""Müşteri / bayi hesapları: API ile hizmet açma, SSO, yetki yalıtımı, kota paylaştırma ve kota aşımı."""
+import json
+import os
+import pwd
+import re
+import socket
+import subprocess
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+import pyotp
+
+BASE = os.environ.get("HP_BASE", "http://127.0.0.1:8001")
+SOCK = "/run/hostpanel/test.sock"
+ADMIN, ADMIN_PW, ADMIN_SECRET = "acctadmin", "TestSifre12345", "KRSXG5CTMVRXEZLUKRSXG5CT"
+C1, C2, R1 = "hpcust1.invalid", "hpcust2.invalid", "hpres1.invalid"
+fails = 0
+
+
+def check(name, cond, extra=""):
+    global fails
+    print(("ok   " if cond else "FAIL ") + name + ("" if cond else f" {extra}"))
+    if not cond:
+        fails += 1
+
+
+def helper(action, **params):
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(600)
+        s.connect(SOCK)
+        s.sendall((json.dumps({"action": action, "params": params}) + "\n").encode())
+        r = json.loads(s.makefile("rb").readline())
+    if not r["ok"]:
+        raise RuntimeError(r["error"])
+    return r["data"]
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+class Client:
+    def __init__(self):
+        self.cookie = {}
+        self.csrf = ""
+        self.op = urllib.request.build_opener(NoRedirect)
+
+    def req(self, method, path, data=None, files=None):
+        h = {}
+        if self.cookie:
+            h["Cookie"] = "; ".join(f"{k}={v}" for k, v in self.cookie.items())
+        body = None
+        if files:
+            b = "hpbound"
+            parts = [f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
+                     for k, v in (data or {}).items()]
+            for k, (fn, content) in files:
+                parts.append(f'--{b}\r\nContent-Disposition: form-data; name="{k}"; filename="{fn}"\r\n'
+                             f'Content-Type: application/octet-stream\r\n\r\n'.encode() + content + b"\r\n")
+            parts.append(f"--{b}--\r\n".encode())
+            body = b"".join(parts)
+            h["Content-Type"] = f"multipart/form-data; boundary={b}"
+        elif data is not None:
+            body = urllib.parse.urlencode(data).encode()
+            h["Content-Type"] = "application/x-www-form-urlencoded"
+        r = urllib.request.Request(BASE + path, data=body, method=method, headers=h)
+        try:
+            resp = self.op.open(r, timeout=600)
+            code, hdrs, content = resp.status, resp.headers, resp.read()
+        except urllib.error.HTTPError as e:
+            code, hdrs, content = e.code, e.headers, e.read()
+        for sc in hdrs.get_all("set-cookie") or []:
+            k, v = sc.split(";")[0].split("=", 1)
+            if "Max-Age=0" in sc or v in ('""', ""):
+                self.cookie.pop(k, None)
+            else:
+                self.cookie[k] = v
+        text = content.decode("utf-8", "replace")
+        m = re.search(r'name="csrf" value="([^"]+)"', text)
+        if m:
+            self.csrf = m.group(1)
+        return code, hdrs, text
+
+    def get(self, path):
+        return self.req("GET", path)
+
+    def post(self, path, data=None, files=None):
+        d = dict(data or {})
+        d.setdefault("csrf", self.csrf)
+        code, h, text = self.req("POST", path, d, files)
+        self.last_loc = h.get("location") or ""
+        return code, urllib.parse.unquote_plus(self.last_loc), text
+
+    def login(self, user, pw, otp=""):
+        self.get("/login")
+        code, h, text = self.req("POST", "/login", {"username": user, "password": pw, "otp": otp, "next": "/"})
+        if code == 303:
+            self.get("/")
+        return code
+
+
+def api(method, path, body=None, key=None):
+    h = {"Authorization": f"Bearer {key}"} if key else {}
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode()
+        h["Content-Type"] = "application/json"
+    r = urllib.request.Request(BASE + "/api/v1" + path, data=data, method=method, headers=h)
+    try:
+        resp = urllib.request.urlopen(r, timeout=600)
+        return resp.status, json.loads(resp.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"{}")
+
+
+def okmsg(loc):
+    return "ok=" in loc and "err=" not in loc
+
+
+def acc_id(page, name):
+    m = re.search(r'href="/customers/(\d+)">' + re.escape(name) + "<", page)
+    return m.group(1) if m else None
+
+
+# ---------------- yönetici ve API anahtarı ----------------
+admin = Client()
+check("yonetici girisi (2FA ile)", admin.login(ADMIN, ADMIN_PW, pyotp.TOTP(ADMIN_SECRET).now()) == 303)
+nootp = Client()
+check("yonetici 2FA'siz giremez", nootp.login(ADMIN, ADMIN_PW, "") == 401)
+code, loc, _ = admin.post("/customers/api", {"name": "test sitesi", "ips": ""})
+_, _, page = admin.get(admin.last_loc)
+m = re.search(r"(hp_[0-9a-f]{12}_[A-Za-z0-9_-]{20,80})", page)
+check("API anahtari olusturuldu ve bir kez gosterildi", bool(m), loc)
+KEY = m.group(1) if m else ""
+_, _, page = admin.get("/customers/api")
+check("anahtar listede gizli", "test sitesi" in page and KEY not in page)
+code, r = api("GET", "/ping", key=KEY)
+check("api ping", code == 200 and r["role"] == "admin", r)
+check("gecersiz anahtar 401", api("GET", "/ping", key="hp_000000000000_" + "x" * 40)[0] == 401)
+check("anahtarsiz 401", api("GET", "/ping")[0] == 401)
+check("gecersiz json 400", api("POST", "/accounts", None, KEY)[0] in (400, 422))
+
+# ---------------- hizmet açma ----------------
+code, r = api("POST", "/accounts", {"username": "hpres1", "role": "reseller", "disk_mb": 3000, "max_sites": 3,
+                                     "max_mailboxes": 20, "password": "BayiSifre12345", "email": "bayi@ornek.invalid"}, KEY)
+check("bayi hesabi acildi (api)", code == 200 and r["account"]["role"] == "reseller", r)
+code, r = api("POST", "/accounts", {"username": "hpcust1", "disk_mb": 500, "max_sites": 1, "max_mailboxes": 5,
+                                     "domain": C1, "email": "m1@ornek.invalid"}, KEY)
+check("musteri + web alani acildi (api)", code == 200 and r["account"]["resources"][0]["domain"] == C1
+      and r["account"]["resources"][0]["quota_mb"] == 500 and r.get("password"), r)
+SSO1 = r.get("login_url", "")
+C1PW = r.get("password", "")
+check("site helper'da olustu", any(s["domain"] == C1 for s in helper("site_list")))
+check("site kotasi helper'a yazildi", helper("site_get", domain=C1)["quota_mb"] == 500)
+code, r = api("POST", "/accounts", {"username": "hpcust1", "disk_mb": 100}, KEY)
+check("ayni kullanici adi reddedildi", code == 422, r)
+code, r = api("POST", "/accounts", {"username": "hpcustx", "disk_mb": 100, "domain": "x." + C1}, KEY)
+check("site acilamayinca hesap geri alinir", code == 422 or code == 200)
+if code == 200:  # yönetici başkasının alt alan adını alabilir; temizle
+    api("DELETE", "/accounts/hpcustx", key=KEY)
+else:
+    check("geri alinan hesap yok", api("GET", "/accounts/hpcustx", key=KEY)[0] == 404)
+
+# ---------------- SSO ----------------
+c1 = Client()
+path = urllib.parse.urlparse(SSO1).path
+code, h, text = c1.get(path)
+check("SSO baglantisi oturum acar", code == 200 and "hp_session" in c1.cookie and 'http-equiv="refresh"' in text, code)
+code, h, text = c1.get("/")
+check("musteri genel bakisi", code == 200 and "Merhaba" in text and C1 in text and "Paketim" in text, code)
+check("SSO baglantisi ikinci kez calismaz", Client().get(path)[0] == 403)
+check("musteri sifresiz 2FA ile girer", Client().login("hpcust1", C1PW) == 303)
+
+# ---------------- yalıtım ----------------
+foreign = next((s["domain"] for s in helper("site_list") if not s["domain"].startswith(("hpcust", "hpres"))), None)
+_, _, text = c1.get("/sites")
+check("musteri yalnizca kendi sitesini gorur", C1 in text and (foreign is None or foreign not in text))
+if foreign:
+    check("baskasinin sitesi 404", c1.get(f"/sites/{foreign}")[0] == 404)
+    check("baskasinin dosyalari 404", c1.get(f"/sites/{foreign}/files")[0] == 404)
+    check("baskasinin sitesine yukleme 404", c1.post(f"/sites/{foreign}/files/upload", {"path": "public_html"},
+                                                     files=[("files", ("x.txt", b"x"))])[0] == 404)
+for p in ("/system", "/php", "/settings/update", "/admins", "/security", "/backups", "/customers",
+          "/customers/api", "/system/status.json"):
+    check(f"musteri {p} -> 403", c1.get(p)[0] == 403)
+check("musteri /databases kendi listesi", c1.get("/databases")[0] == 200)
+check("musteri /jobs", c1.get("/jobs")[0] == 200)
+code, _, text = c1.get(f"/sites/{C1}")
+check("musteri kendi sitesi; nginx sekmesi yok", code == 200 and f"/sites/{C1}/nginx" not in text and "Disk kotası" in text)
+for sub in ("nginx", "hardening", "pool", "clone", "suspend"):
+    check(f"musteri {sub} -> 403", c1.post(f"/sites/{C1}/{sub}", {"content": "x"})[0] == 403)
+check("musteri /mail/setup -> 404/403", c1.post("/mail/setup")[0] in (403, 404))
+code, loc, _ = c1.post("/sites", {"domain": "hpcust1b.invalid", "php": "8.3", "quota_mb": "50"})
+check("site hakki dolu -> reddedildi", "err=" in loc and "site hakkı" in loc, loc)
+code, loc, _ = c1.post("/mail/domains", {"domain": "baska.invalid", "quota_mb": "100", "mailboxes": "1"})
+check("e-posta alan adi kendi sitesi olmali", "err=" in loc and "sitelerden" in loc, loc)
+code, loc, _ = c1.post(f"/sites/{C1}/quota", {"quota_mb": "600"})
+check("pay disinda kota reddedildi", "err=" in loc and "disk kotası" in loc, loc)
+code, loc, _ = c1.post(f"/sites/{C1}/quota", {"quota_mb": "50"})
+check("musteri kendi kotasini dusurdu", okmsg(loc), loc)
+check("csrf'siz musteri islemi 403", c1.req("POST", f"/sites/{C1}/quota", {"csrf": "x", "quota_mb": "60"})[0] == 403)
+
+# ---------------- kota aşımı ----------------
+st = helper("site_get", domain=C1)
+big = f"/var/www/{C1}/public_html/buyuk.bin"
+subprocess.run(["dd", "if=/dev/zero", f"of={big}", "bs=1M", "count=60", "status=none"], check=True)
+pw = pwd.getpwnam(st["user"])
+os.chown(big, pw.pw_uid, pw.pw_gid)
+r = helper("quota_check", domain=C1)
+check("kota asimi algilandi", r["over_quota"] and r["usage"] > 50 * 1024 * 1024, r)
+code, loc, text = c1.post(f"/sites/{C1}/files/upload", {"path": "public_html"}, files=[("files", ("y.txt", b"y"))])
+check("kota asiminda yukleme engellendi", code == 403 and "kota" in text.lower(), code)
+_, _, text = c1.get("/")
+check("genel bakista kota uyarisi", "kotasını aştı" in text)
+os.unlink(big)
+r = helper("quota_check", domain=C1)
+check("dosya silinince kota normal", not r["over_quota"], r)
+st = helper("quota_status")
+check("kota durumu", st["mount"] and "hard" in st, st)
+code, _, text = admin.get("/settings/quota")
+check("ayarlar > disk kotasi", code == 200 and "Kota modu" in text and C1 in text, code)
+check("musteri ayarlara giremez", c1.get("/settings/quota")[0] == 403)
+code, loc, _ = admin.post("/settings/quota/enable", {})
+check("onaysiz sert kota reddedildi", "err=" in loc, loc)
+
+# ---------------- bayi ----------------
+res = Client()
+check("bayi sifreyle girer", res.login("hpres1", "BayiSifre12345") == 303)
+code, _, text = res.get("/customers")
+check("bayi musteri sayfasi", code == 200 and "Bayi paketim" in text)
+check("bayi sistem sayfasina giremez", res.get("/system")[0] == 403)
+code, loc, _ = res.post("/customers", {"username": "hpcust2", "disk_mb": "4000", "max_sites": "1", "max_mailboxes": "5"})
+check("bayi payini asan musteri reddedildi", "err=" in loc and "disk kotası" in loc, loc)
+code, loc, _ = res.post("/customers", {"username": "hpcust2", "role": "reseller", "disk_mb": "100",
+                                        "max_sites": "1", "max_mailboxes": "1"})
+check("bayi bayi acamaz", "err=" in loc, loc)
+code, loc, _ = res.post("/customers", {"username": "hpcust2", "disk_mb": "0", "max_sites": "1", "max_mailboxes": "1"})
+check("bayi sinirsiz veremez", "err=" in loc and "sınırsız" in loc, loc)
+code, loc, _ = res.post("/customers", {"username": "hpcust3", "disk_mb": "200", "max_sites": "1",
+                                        "max_mailboxes": "1", "domain": "a." + C1})
+check("bayi baskasinin alt alan adini alamaz", "err=" in loc and "çakışıyor" in loc, loc)
+code, loc, _ = res.post("/customers", {"username": "hpcust2", "disk_mb": "1000", "max_sites": "1",
+                                        "max_mailboxes": "5", "domain": C2, "site_quota_mb": "800"})
+check("bayi musteri + site acti", okmsg(loc) and "/customers/" in loc, loc)
+_, _, page = res.get("/customers")
+c2id = acc_id(page, "hpcust2")
+_, _, apage = admin.get("/customers")
+c1id, rid = acc_id(apage, "hpcust1"), acc_id(apage, "hpres1")
+check("hesap kimlikleri", c2id and c1id and rid, (c2id, c1id, rid))
+check("bayi baska musteriyi goremez", res.get(f"/customers/{c1id}")[0] == 404)
+check("bayi baska musteriye giremez", res.post(f"/customers/{c1id}/login")[0] == 404)
+check("bayi kendi musterisinin sitesini gorur", res.get(f"/sites/{C2}")[0] == 200)
+check("bayi baska musterinin sitesini goremez", res.get(f"/sites/{C1}")[0] == 404)
+code, _, text = res.get(f"/customers/{c2id}")
+check("bayi musteri ayrintisi", code == 200 and C2 in text)
+code, loc, _ = res.post(f"/customers/{c2id}/edit", {"disk_mb": "500", "max_sites": "1", "max_mailboxes": "5"})
+check("dagitilandan kucuk paket reddedildi", "err=" in loc, loc)
+code, loc, _ = res.post(f"/customers/{c2id}/edit", {"disk_mb": "1200", "max_sites": "1", "max_mailboxes": "5"})
+check("bayi paketi yukseltti", okmsg(loc), loc)
+code, loc, _ = res.post(f"/customers/{c2id}/login")
+check("bayi musteri olarak girdi", code == 303)
+code, _, text = res.get("/")
+check("musteri olarak goruntuleniyor", "olarak görüntülüyorsun" in text and C2 in text)
+code, loc, _ = res.post("/impersonate/return")
+check("kendi hesabina dondu", code == 303 and res.get("/customers")[0] == 200)
+
+# ---------------- paket, askı, silme (API) ----------------
+code, r = api("PATCH", "/accounts/hpcust1", {"disk_mb": 10}, KEY)
+check("kullanimdan kucuk paket reddedildi (api)", code == 422, r)
+code, r = api("PATCH", "/accounts/hpcust1", {"disk_mb": 800, "name": "Yeni Ad"}, KEY)
+check("paket yukseltildi (api)", code == 200 and r["account"]["package"]["disk_mb"] == 800, r)
+code, r = api("POST", "/accounts/hpcust1/suspend", {"reason": "odeme"}, KEY)
+check("askiya alindi (api)", code == 200, r)
+check("askidaki musterinin oturumu kapandi", c1.get("/")[0] == 303)
+check("askidaki musteri giremez", Client().login("hpcust1", C1PW) == 403)
+check("askida site bakim sayfasinda", helper("site_get", domain=C1)["suspended"])
+check("askidaki hesaba sso yok", api("POST", "/accounts/hpcust1/sso", key=KEY)[0] == 422)
+code, r = api("POST", "/accounts/hpcust1/unsuspend", key=KEY)
+check("yeniden acildi (api)", code == 200 and not helper("site_get", domain=C1)["suspended"], r)
+code, r = api("POST", "/accounts/hpcust1/sso", key=KEY)
+check("yeni sso baglantisi (api)", code == 200 and "/sso/" in r["login_url"], r)
+code, r = api("GET", "/accounts/hpcust1", key=KEY)
+check("hesap bilgisi (api)", code == 200 and r["account"]["name"] == "Yeni Ad" and r["account"]["resources"], r)
+code, r = api("DELETE", "/accounts/hpres1", key=KEY)
+check("musterisi olan bayi silinemez", code == 422, r)
+code, loc, _ = admin.post(f"/customers/{c2id}/delete", {"confirm": "hpcust2"})
+check("yonetici musteriyi panelden sildi", okmsg(loc), loc)
+check("silinen musterinin sitesi gitti", not any(s["domain"] == C2 for s in helper("site_list")))
+code, r = api("DELETE", "/accounts/hpcust1", key=KEY)
+check("musteri silindi (api)", code == 200, r)
+check("silinen musterinin sitesi gitti (api)", not any(s["domain"] == C1 for s in helper("site_list")))
+code, r = api("DELETE", "/accounts/hpres1", key=KEY)
+check("bayi silindi", code == 200, r)
+code, _, text = admin.get("/customers")
+check("liste bos", "hpcust1" not in text and "hpres1" not in text)
+
+print("\nSONUC:", "HEPSI GECTI" if fails == 0 else f"{fails} HATA")
+raise SystemExit(1 if fails else 0)

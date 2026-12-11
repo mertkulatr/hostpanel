@@ -293,6 +293,24 @@ summary{cursor:pointer}
 .fd details{margin-top:4px}.fd summary{cursor:pointer;font-size:12.5px;color:var(--primary);font-weight:600}
 @media (max-width:900px){.findings{grid-template-columns:1fr}}
 
+/* müşteri hesapları ve kotalar */
+.meter{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);white-space:nowrap}
+.meter progress{flex:1;min-width:60px}
+.meter.high progress::-webkit-progress-value{background:var(--warn)}.meter.high progress::-moz-progress-bar{background:var(--warn)}
+.meter.full progress::-webkit-progress-value{background:var(--danger)}.meter.full progress::-moz-progress-bar{background:var(--danger)}
+.meter.full span{color:var(--danger);font-weight:600}
+.meter.alloc progress::-webkit-progress-value{background:var(--info)}.meter.alloc progress::-moz-progress-bar{background:var(--info)}
+.pkg-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px 22px;margin-bottom:8px}
+.pkg-grid .muted.sm{margin-bottom:4px}
+.w25{width:22%}.w40{width:40%}
+.sub-h{font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin-top:6px}
+.form-grid.tight{gap:10px 14px}
+.row-wrap{display:flex;gap:18px;align-items:flex-end;flex-wrap:wrap}.row-wrap .grow{flex:1;min-width:240px}
+pre.code{background:var(--code-bg);color:var(--code-text);padding:12px 14px;border-radius:10px;overflow:auto;font-size:12.5px;line-height:1.55;white-space:pre}
+.alert.imp{align-items:center}.alert.imp span{flex:1}
+body.hop{display:grid;place-items:center;min-height:100vh;font-family:system-ui,sans-serif}
+@media (max-width:900px){.pkg-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
 /* ---------------- temalar ----------------
    Seçim Hesabım > Görünüm'den yapılır; <html data-theme="..."> ile uygulanır. */
 :root[data-theme="lavanta"]{

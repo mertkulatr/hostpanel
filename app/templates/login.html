@@ -7,7 +7,7 @@
     <input type="hidden" name="next" value="{{ next or '/' }}">
     <label class="field"><span>Kullanıcı adı</span><input name="username" autocomplete="username" autofocus required></label>
     <label class="field"><span>Şifre</span><input name="password" type="password" autocomplete="current-password" required></label>
-    <label class="field"><span>2FA kodu</span><input name="otp" maxlength="12" autocomplete="one-time-code" placeholder="123456 veya kurtarma kodu" required></label>
+    <label class="field"><span>2FA kodu <small class="muted">(etkinse)</small></span><input name="otp" maxlength="12" autocomplete="one-time-code" placeholder="123456 veya kurtarma kodu"></label>
     <button class="btn primary block">Giriş yap</button>
   </form>
 </div>

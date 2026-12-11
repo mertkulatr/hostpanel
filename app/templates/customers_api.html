@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, copy %}
+{% block title %}API ve tek tıkla giriş{% endblock %}
+{% block crumb %}<a href="/customers">Müşteriler</a> / API{% endblock %}
+{% block body %}
+<div class="site-head"><div><h1>API ve tek tıkla giriş</h1>
+  <p class="muted">Müşteri siten veya faturalama sistemin hizmet satıldığında hesabı otomatik açar, müşteri "Hostpanel'e giriş" düğmesine bastığında şifresiz giriş bağlantısı üretir.</p></div></div>
+<div class="grid two">
+<section class="card">
+  <div class="card-h"><h3>{{ icon("key") }} API anahtarları</h3></div>
+  {% if keys %}<table class="table compact"><thead><tr><th>Ad</th>{% if role == "admin" %}<th>Hesap</th>{% endif %}<th>IP kısıtı</th><th>Son kullanım</th><th></th></tr></thead><tbody>
+  {% for k in keys %}<tr><td><b>{{ k.name }}</b><div class="muted sm"><code>hp_{{ k.id }}_…</code></div></td>{% if role == "admin" %}<td>{{ k.username }}</td>{% endif %}
+    <td class="sm">{{ k.ips or "yok" }}</td><td class="muted">{{ k.last_used|ago }}{% if k.last_ip %}<div class="sm">{{ k.last_ip }}</div>{% endif %}</td>
+    <td class="r"><form method="post" action="/customers/api/{{ k.id }}/delete" data-confirm="{{ k.name }} anahtarı silinsin mi? Onu kullanan sistem çalışmaz.">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn ghost xs">{{ icon("trash") }}</button></form></td></tr>{% endfor %}
+  </tbody></table>{% else %}<p class="muted">Henüz anahtar yok.</p>{% endif %}
+  <form method="post" action="/customers/api" class="form-grid tight mt"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="field"><span>Ad</span><input name="name" placeholder="Müşteri sitesi" maxlength="60"></label>
+    <label class="field span2"><span>İzinli IP'ler <small class="muted">(önerilir; boşsa her yerden)</small></span><input name="ips" placeholder="203.0.113.10 198.51.100.0/24"></label>
+    <div class="span3"><button class="btn primary sm">{{ icon("plus") }} Anahtar oluştur</button>
+      <p class="hint">{% if role == "admin" %}Yönetici anahtarı tüm müşteri ve bayi hesaplarını yönetir.{% else %}Bu anahtar yalnızca senin müşterilerini yönetir ve paketinin sınırları içinde kalır.{% endif %}</p></div>
+  </form>
+</section>
+<section class="card">
+  <div class="card-h"><h3>{{ icon("link") }} Müşteri sayfasına "Panele giriş" düğmesi</h3></div>
+  <p>Müşteri kendi sitende oturum açmışken düğmeye bastığında sunucun API'den tek kullanımlık bağlantı ister ve müşteriyi oraya yönlendirir. Bağlantı <b>120 saniye</b> geçerlidir ve bir kez çalışır; API anahtarı tarayıcıya hiç gitmez.</p>
+  <pre class="code">&lt;?php // panel-giris.php (müşteri oturumu doğrulandıktan sonra)
+$r = curl_init("{{ base }}/api/v1/accounts/" . urlencode($musteri_kullanici_adi) . "/sso");
+curl_setopt_array($r, [CURLOPT_POST =&gt; true, CURLOPT_RETURNTRANSFER =&gt; true,
+  CURLOPT_HTTPHEADER =&gt; ["Authorization: Bearer " . getenv("HOSTPANEL_API_KEY")]]);
+$j = json_decode(curl_exec($r), true);
+header("Location: " . $j["login_url"]);</pre>
+</section>
+</div>
+
+<section class="card">
+  <div class="card-h"><h3>{{ icon("code") }} API başvurusu</h3><span class="muted sm">Temel adres: <code>{{ base }}/api/v1</code> · Kimlik: <code>Authorization: Bearer hp_…</code> · JSON</span></div>
+  <table class="table compact"><tbody>
+  <tr><td><code>POST /accounts</code></td><td>Hesap aç (+ web alanı + e-posta). Gövde: <code>username, email, name, password?, role?, disk_mb, max_sites, max_mailboxes, domain?, php?, site_quota_mb?, mail?, mail_quota_mb?, mailboxes?</code>. Yanıtta <code>login_url</code> ve şifre üretildiyse <code>password</code>.</td></tr>
+  <tr><td><code>GET /accounts</code> · <code>GET /accounts/{kullanıcı}</code></td><td>Hesaplar; tek hesapta paket, dağıtılan pay ve gerçek kullanım.</td></tr>
+  <tr><td><code>PATCH /accounts/{kullanıcı}</code></td><td>Paket yükselt/düşür: <code>disk_mb, max_sites, max_mailboxes, email, name, password</code>.</td></tr>
+  <tr><td><code>POST /accounts/{kullanıcı}/sso</code></td><td>Tek kullanımlık giriş bağlantısı (<code>login_url</code>).</td></tr>
+  <tr><td><code>POST /accounts/{kullanıcı}/suspend</code> · <code>/unsuspend</code></td><td>Ödeme gecikince askıya al / geri aç (siteler bakım sayfası gösterir, e-posta durur).</td></tr>
+  <tr><td><code>POST /accounts/{kullanıcı}/sites</code> · <code>/mail</code></td><td>Ek web alanı (<code>domain, php, quota_mb</code>) veya e-posta alan adı (<code>domain, quota_mb, mailboxes</code>).</td></tr>
+  <tr><td><code>DELETE /accounts/{kullanıcı}</code></td><td>Hizmet sona erdi: hesabı ve verilerini sil (<code>?keep_data=1</code> ile veriler yöneticiye kalır).</td></tr>
+  </tbody></table>
+  <pre class="code">curl -X POST {{ base }}/api/v1/accounts -H "Authorization: Bearer $HOSTPANEL_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"username":"ornekmusteri","email":"musteri@ornek.com","disk_mb":5120,"max_sites":1,
+       "max_mailboxes":10,"domain":"ornek.com","mail":true}'</pre>
+</section>
+{% endblock %}

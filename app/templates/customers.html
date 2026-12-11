@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, meter, pkg_card %}
+{% block title %}Müşteriler{% endblock %}
+{% block crumb %}Müşteriler{% endblock %}
+{% block actions %}<a class="btn ghost sm" href="/customers/api">{{ icon("key") }} API ve tek tıkla giriş</a>
+<a class="btn primary sm" href="#yeni">{{ icon("plus") }} Yeni hesap</a>{% endblock %}
+{% block body %}
+{% if mine %}{{ pkg_card(mine, "Bayi paketim") }}{% endif %}
+<section class="card">
+  <div class="card-h"><h3>{{ icon("users") }} {{ "Hesaplar" if role == "admin" else "Müşterilerim" }} <span class="count">{{ rows|length }}</span></h3>
+    <input class="filter" type="search" placeholder="Ara..." data-filter="#acc-table"></div>
+  {% if rows %}
+  <div class="table-wrap"><table class="table" id="acc-table"><thead><tr><th>Hesap</th><th>Tür</th><th>Kaynaklar</th><th>Disk payı</th><th>Gerçek kullanım</th><th></th></tr></thead><tbody>
+  {% for r in rows %}{% set a = r.acc %}<tr>
+    <td><a class="strong" href="/customers/{{ a.id }}">{{ a.username }}</a>{% if a.suspended %} <span class="badge danger">askıda</span>{% endif %}
+      <div class="muted sm">{{ a.name or "" }}{% if a.email %} · {{ a.email }}{% endif %}</div></td>
+    <td><span class="badge {{ 'info' if a.role == 'reseller' else 'muted' }}">{{ "Bayi" if a.role == "reseller" else "Müşteri" }}</span>
+      {% if a.parent_id and role == "admin" %}<div class="muted sm">bayi #{{ a.parent_id }}</div>{% endif %}</td>
+    <td class="sm">{% for x in r["items"] %}<div>{{ icon("globe" if x.kind == "site" else "mail", "sm") }} {{ x.name }}</div>{% else %}<span class="muted">-</span>{% endfor %}
+      {% if r.children %}<div class="muted">{{ r.children|length }} müşteri</div>{% endif %}</td>
+    <td class="w25">{{ meter(r.alloc.disk, a.disk_mb, alloc=True) }}</td>
+    <td class="w25">{{ meter((r.used / 1048576)|round(0)|int, a.disk_mb) }}</td>
+    <td class="r nowrap"><form method="post" action="/customers/{{ a.id }}/login" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="btn ghost xs" title="Bu hesap olarak gir" {% if a.suspended %}disabled{% endif %}>{{ icon("external") }}</button></form>
+      <a class="btn ghost xs" href="/customers/{{ a.id }}" title="Yönet">{{ icon("settings") }}</a></td>
+  </tr>{% endfor %}
+  </tbody></table></div>
+  {% else %}<div class="empty">Henüz hesap yok. Aşağıdan ilk müşteriyi oluştur.</div>{% endif %}
+</section>
+
+<section class="card" id="yeni">
+  <div class="card-h"><h3>{{ icon("plus") }} Yeni hesap</h3></div>
+  <p class="muted">Hizmet alan müşteri için hesabı, web alanını ve e-posta alan adını tek seferde aç. Müşteri sitenden otomatik açmak için <a href="/customers/api">API</a>'yi kullan.</p>
+  <form method="post" action="/customers" class="form-grid">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="field"><span>Kullanıcı adı</span><input name="username" required pattern="[a-z][a-z0-9_.\-]{2,31}" placeholder="ornekmusteri" autocomplete="off"></label>
+    <label class="field"><span>Ad / firma</span><input name="name" maxlength="120"></label>
+    <label class="field"><span>E-posta</span><input name="email" type="email"></label>
+    {% if role == "admin" %}<label class="field"><span>Hesap türü</span><select name="role"><option value="customer">Müşteri</option><option value="reseller">Bayi (kendi müşterilerini açar)</option></select></label>
+    {% else %}<input type="hidden" name="role" value="customer">{% endif %}
+    <label class="field"><span>Şifre <small class="muted">(boşsa üretilir)</small></span><input name="password" type="password" autocomplete="new-password" minlength="12"></label>
+    <div></div>
+    <div class="field span3 sub-h">Paket</div>
+    {% set free = (mine.acc.disk_mb - mine.alloc.disk) if mine else 0 %}
+    <label class="field"><span>Disk kotası (MB){% if mine %} · boş {{ [free, 0]|max }}{% else %} · 0 = sınırsız{% endif %}</span><input name="disk_mb" type="number" min="{{ 1 if mine else 0 }}" value="{{ [[free, 0]|max, 5120]|min if mine else 5120 }}" required></label>
+    <label class="field"><span>Site hakkı</span><input name="max_sites" type="number" min="{{ 1 if mine else 0 }}" value="1"></label>
+    <label class="field"><span>Posta kutusu hakkı</span><input name="max_mailboxes" type="number" min="{{ 1 if mine else 0 }}" value="10"></label>
+    <div class="field span3 sub-h">Web alanı ve e-posta <small class="muted">(isteğe bağlı)</small></div>
+    <label class="field"><span>Alan adı</span><input name="domain" placeholder="musteri.com" autocomplete="off"></label>
+    <label class="field"><span>PHP</span><select name="php">{% for v in versions %}<option value="{{ v }}" {% if v == "8.3" %}selected{% endif %}>PHP {{ v }}</option>{% endfor %}</select></label>
+    <div class="field checks"><span>&nbsp;</span><label class="check"><input type="checkbox" name="mail" value="1" checked> E-posta alan adını da aç</label></div>
+    <label class="field"><span>Web kotası (MB) <small class="muted">boşsa diskin %70'i</small></span><input name="site_quota_mb" type="number" min="0"></label>
+    <label class="field"><span>E-posta kotası (MB) <small class="muted">boşsa kalanı</small></span><input name="mail_quota_mb" type="number" min="0"></label>
+    <label class="field"><span>Not <small class="muted">(yalnızca yöneticiler görür)</small></span><input name="note" maxlength="500"></label>
+    <div class="span3"><button class="btn primary">{{ icon("plus") }} Hesabı aç</button>
+      <p class="hint">Müşteri yalnızca kendi sitelerini, veritabanlarını ve e-posta adreslerini görür. Yeni site / e-posta alan adı açarken kotayı kendi paketinden ayırır.</p></div>
+  </form>
+</section>
+{% endblock %}

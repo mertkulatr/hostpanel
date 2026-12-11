@@ -2,6 +2,7 @@ import re
 
 from fastapi import APIRouter, Form, Request
 
+import accounts as A
 from core import act, audit, call, need, put_secret, redirect, render
 
 router = APIRouter()
@@ -20,12 +21,13 @@ def mail_page(request: Request):
     u = need(request)
     try:
         status = call("mail_status")
-        domains = call("mail_domains") if status.get("configured") and status.get("ok") else []
-        sites = [s["domain"] for s in call("site_list")]
+        domains = A.visible(u, "maildomain", call("mail_domains")) if status.get("configured") and status.get("ok") else []
+        sites = [s["domain"] for s in A.visible(u, "site", call("site_list"))]
     except (RuntimeError, OSError) as e:
         return render(request, "mail.html", u, ms={}, domains=[], suggest=[], err=str(e))
     have = {x["domain"] for x in domains}
-    return render(request, "mail.html", u, ms=status, domains=domains,
+    pkg = A.summary(A.get(u["admin_id"])) if not A.is_admin(u) else None
+    return render(request, "mail.html", u, ms=status, domains=domains, pkg=pkg,
                   suggest=[s for s in sites if s not in have])
 
 
@@ -42,10 +44,13 @@ def domain_add(request: Request, csrf: str = Form(""), domain: str = Form(""),
     u = need(request, csrf)
     d = domain.strip().lower()
     try:
-        call("mail_domain_add", domain=d, mailboxes=mailboxes, quota_mb=quota_mb,
-             def_quota_mb=def_quota_mb, description=description)
+        if A.is_admin(u):
+            call("mail_domain_add", domain=d, mailboxes=mailboxes, quota_mb=quota_mb,
+                 def_quota_mb=def_quota_mb, description=description)
+        else:
+            A.add_maildomain(u, A.get(u["admin_id"]), d, quota_mb, mailboxes, def_quota_mb, description)
         audit(u["username"], request, "mail_domain_add", d)
-    except (RuntimeError, OSError) as e:
+    except (A.AccountError, RuntimeError, OSError) as e:
         return redirect("/mail", err=str(e))
     return redirect(f"/mail/{mdom(d)}", ok=f"{d} e-posta alan adı eklendi. DNS kayıtlarını aşağıdan kontrol et.")
 
@@ -74,6 +79,14 @@ def domain_edit(request: Request, domain: str, csrf: str = Form(""), mailboxes: 
                 active: str = Form("")):
     u = need(request, csrf)
     d = mdom(domain)
+    if A.owner("maildomain", d) is not None:
+        # müşteriye ait: kota ve kutu sayısı hesabın payından düşülür
+        try:
+            A.set_resource(u, "maildomain", d, quota_mb, mailboxes)
+        except (A.AccountError, RuntimeError, OSError) as e:
+            return redirect(f"/mail/{d}", err=str(e))
+        return act(request, u, "mail_domain_edit", d, "Alan adı ayarları kaydedildi", f"/mail/{d}",
+                   domain=d, def_quota_mb=min(def_quota_mb, quota_mb), active=(active == "1"))
     return act(request, u, "mail_domain_edit", d, "Alan adı ayarları kaydedildi", f"/mail/{d}",
                domain=d, mailboxes=mailboxes, quota_mb=quota_mb, def_quota_mb=def_quota_mb,
                active=(active == "1"))
@@ -87,6 +100,7 @@ def domain_delete(request: Request, domain: str, csrf: str = Form(""), confirm: 
         return redirect(f"/mail/{d}", err="Silmek için alan adını aynen yaz")
     try:
         call("mail_domain_delete", domain=d)
+        A.forget("maildomain", d)
         audit(u["username"], request, "mail_domain_delete", d)
     except (RuntimeError, OSError) as e:
         return redirect(f"/mail/{d}", err=f"{e} (önce posta kutularını silmen gerekebilir)")
@@ -126,7 +140,7 @@ def box_edit(request: Request, domain: str, csrf: str = Form(""), username: str 
              active: str = Form("")):
     u = need(request, csrf)
     d = mdom(domain)
-    params = {"username": username, "active": active == "1", "name": name}
+    params = {"username": username, "active": active == "1", "name": name, "domain": d}
     if password:
         params["password"] = password
     if quota_mb.strip():
@@ -143,7 +157,7 @@ def box_delete(request: Request, domain: str, csrf: str = Form(""), username: st
     if confirm.strip() != username:
         return redirect(f"/mail/{d}", err="Silmek için e-posta adresini aynen yaz")
     return act(request, u, "mail_mailbox_delete", username, f"{username} silindi", f"/mail/{d}",
-               username=username)
+               username=username, domain=d)
 
 
 @router.post("/mail/{domain}/aliases")
@@ -163,7 +177,7 @@ def alias_delete(request: Request, domain: str, aid: str, csrf: str = Form("")):
     u = need(request, csrf)
     d = mdom(domain)
     return act(request, u, "mail_alias_delete", f"{d} #{aid}", "Yönlendirme silindi",
-               f"/mail/{d}", id=aid)
+               f"/mail/{d}", id=aid, domain=d)
 
 
 @router.post("/mail/{domain}/dkim")

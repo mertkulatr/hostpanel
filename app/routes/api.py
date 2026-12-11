@@ -1,0 +1,196 @@
+"""Hizmet sağlama API'si (müşteri sitesi / faturalama sistemi için).
+
+Kimlik: `Authorization: Bearer hp_<id>_<gizli>` (Müşteriler > API anahtarları). Yönetici anahtarı tüm
+müşteri/bayi hesaplarını, bayi anahtarı yalnızca kendi müşterilerini yönetir. Gövde JSON'dur.
+"""
+from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse
+
+import accounts as A
+from core import PANEL_DOMAIN, ip_of, q
+
+router = APIRouter(prefix="/api/v1")
+
+
+class ApiError(Exception):
+    def __init__(self, status, msg):
+        self.status, self.msg = status, msg
+
+
+def _log(actor, request, action, detail=""):
+    import time
+    q("INSERT INTO audit(ts,admin,ip,action,detail) VALUES(?,?,?,?,?)",
+      (int(time.time()), f"{actor['username']} (api:{actor['key_name']})"[:64], ip_of(request),
+       ("api_" + action)[:64], detail[:500]))
+
+
+def _auth(request):
+    actor = A.api_auth(request.headers.get("authorization"), ip_of(request))
+    if not actor:
+        raise ApiError(401, "geçersiz API anahtarı")
+    return actor
+
+
+async def _body(request):
+    if request.headers.get("content-length") in (None, "0"):
+        return {}
+    try:
+        b = await request.json()
+    except ValueError:
+        raise ApiError(400, "gövde geçerli JSON olmalı")
+    if not isinstance(b, dict):
+        raise ApiError(400, "gövde bir JSON nesnesi olmalı")
+    return b
+
+
+def _acc(actor, username):
+    t = A.by_name(str(username).lower())
+    if not A.manageable(actor, t):
+        raise ApiError(404, "hesap bulunamadı")
+    return t
+
+
+def _base(request):
+    return f"https://{PANEL_DOMAIN}" if PANEL_DOMAIN else str(request.base_url).rstrip("/")
+
+
+def _view(t):
+    sm = A.summary(t)
+    return {"username": t["username"], "role": t["role"], "email": t["email"] or "", "name": t["name"] or "",
+            "suspended": bool(t["suspended"]), "created": t["created"],
+            "package": {"disk_mb": t["disk_mb"], "max_sites": t["max_sites"], "max_mailboxes": t["max_mailboxes"]},
+            "allocated": sm["alloc"], "used_bytes": sm["used"],
+            "resources": [{"type": "site" if x["kind"] == "site" else "mail", "domain": x["name"],
+                           "quota_mb": x["quota_mb"], "used_bytes": x["used"],
+                           **({"mailboxes": x["count"]} if x["kind"] != "site" else {})} for x in sm["items"]]}
+
+
+def endpoint(fn):
+    """Kimlik doğrula, gövdeyi oku, işi iş parçacığında çalıştır (helper çağrıları bloklar), JSON döndür."""
+    import inspect
+
+    from starlette.concurrency import run_in_threadpool
+
+    async def wrap(request: Request, **kw):
+        try:
+            actor = _auth(request)
+            body = await _body(request) if request.method in ("POST", "PATCH") else {}
+            res = await run_in_threadpool(fn, request, actor, body, **kw)
+            return JSONResponse({"ok": True, **res})
+        except ApiError as e:
+            return JSONResponse({"ok": False, "error": e.msg}, status_code=e.status)
+        except A.AccountError as e:
+            return JSONResponse({"ok": False, "error": str(e)}, status_code=422)
+        except (RuntimeError, OSError) as e:
+            return JSONResponse({"ok": False, "error": f"sunucu hatası: {e}"}, status_code=502)
+
+    sig = inspect.signature(fn)
+    params = [inspect.Parameter("request", inspect.Parameter.POSITIONAL_OR_KEYWORD, annotation=Request)]
+    params += [x for n, x in sig.parameters.items() if n not in ("request", "actor", "b")]
+    wrap.__signature__ = sig.replace(parameters=params)
+    wrap.__name__ = fn.__name__
+    return wrap
+
+
+@router.get("/ping")
+@endpoint
+def ping(request, actor, b):
+    return {"account": actor["username"], "role": actor["role"]}
+
+
+@router.get("/accounts")
+@endpoint
+def list_accounts(request, actor, b):
+    return {"accounts": [{"username": a["username"], "role": a["role"], "email": a["email"] or "",
+                          "suspended": bool(a["suspended"])} for a in A.accounts_for(actor)]}
+
+
+@router.post("/accounts")
+@endpoint
+def create_account(request, actor, b):
+    r = A.provision(actor, b.get("username"), b.get("email", ""), b.get("name", ""), b.get("password") or None,
+                    b.get("role", "customer"), b.get("disk_mb", 0), b.get("max_sites", 1),
+                    b.get("max_mailboxes", 10), str(b.get("domain") or ""), str(b.get("php") or "8.3"),
+                    b.get("site_quota_mb"), bool(b.get("mail", False)), b.get("mail_quota_mb"),
+                    b.get("mailboxes"), note=str(b.get("note", "")))
+    t = r["account"]
+    _log(actor, request, "account_create", f"{t['username']} {r['site'] or ''}")
+    tok = A.sso_create(f"api:{actor['key_name']}", t)
+    out = {"account": _view(A.get(t["id"])), "login_url": f"{_base(request)}/sso/{tok}",
+           "warnings": r["warnings"]}
+    if r["password"]:
+        out["password"] = r["password"]
+    return out
+
+
+@router.get("/accounts/{username}")
+@endpoint
+def get_account(request, actor, b, username: str):
+    return {"account": _view(_acc(actor, username))}
+
+
+@router.patch("/accounts/{username}")
+@endpoint
+def update_account(request, actor, b, username: str):
+    t = _acc(actor, username)
+    t = A.update(actor, t, b.get("disk_mb"), b.get("max_sites"), b.get("max_mailboxes"), b.get("email"),
+                 b.get("name"), b.get("note"))
+    if b.get("password"):
+        A.set_password(actor, t, b["password"])
+    _log(actor, request, "account_update", t["username"])
+    return {"account": _view(t)}
+
+
+@router.post("/accounts/{username}/suspend")
+@endpoint
+def suspend_account(request, actor, b, username: str):
+    t = _acc(actor, username)
+    errs = A.suspend(actor, t, True, str(b.get("reason", ""))[:200])
+    _log(actor, request, "account_suspend", t["username"])
+    return {"warnings": errs}
+
+
+@router.post("/accounts/{username}/unsuspend")
+@endpoint
+def unsuspend_account(request, actor, b, username: str):
+    t = _acc(actor, username)
+    errs = A.suspend(actor, t, False)
+    _log(actor, request, "account_unsuspend", t["username"])
+    return {"warnings": errs}
+
+
+@router.delete("/accounts/{username}")
+@endpoint
+def delete_account(request, actor, b, username: str):
+    t = _acc(actor, username)
+    keep = request.query_params.get("keep_data") == "1"
+    A.delete(actor, t, delete_data=not keep)
+    _log(actor, request, "account_delete", t["username"] + (" (veri korundu)" if keep else ""))
+    return {"deleted": t["username"]}
+
+
+@router.post("/accounts/{username}/sso")
+@endpoint
+def sso_link(request, actor, b, username: str):
+    t = _acc(actor, username)
+    tok = A.sso_create(f"api:{actor['key_name']}", t)
+    _log(actor, request, "sso", t["username"])
+    return {"login_url": f"{_base(request)}/sso/{tok}", "expires_in": A.SSO_TTL}
+
+
+@router.post("/accounts/{username}/sites")
+@endpoint
+def add_site(request, actor, b, username: str):
+    t = _acc(actor, username)
+    d = A.add_site(actor, t, str(b.get("domain", "")), str(b.get("php") or "8.3"), b.get("quota_mb", 0))
+    _log(actor, request, "site_add", f"{t['username']} {d}")
+    return {"domain": d}
+
+
+@router.post("/accounts/{username}/mail")
+@endpoint
+def add_mail(request, actor, b, username: str):
+    t = _acc(actor, username)
+    d = A.add_maildomain(actor, t, str(b.get("domain", "")), b.get("quota_mb", 1024), b.get("mailboxes", 5))
+    _log(actor, request, "mail_add", f"{t['username']} {d}")
+    return {"domain": d}

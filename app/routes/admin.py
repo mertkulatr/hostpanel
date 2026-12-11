@@ -157,7 +157,7 @@ def totp_confirm(request: Request, csrf: str = Form(""), otp: str = Form("")):
     counter = totp_counter(me["pending_totp"], otp)
     if counter is None:
         return redirect("/account", err="Kod doğrulanamadı. Uygulamadaki güncel kodu gir.")
-    q("UPDATE admins SET totp_secret = pending_totp, pending_totp = NULL, totp_last = ? "
+    q("UPDATE admins SET totp_secret = pending_totp, pending_totp = NULL, totp_last = ?, totp_on = 1 "
       "WHERE id = ?", (counter, me["id"]))
     audit(u["username"], request, "totp_reset")
     return redirect("/account", ok="Yeni 2FA anahtarı etkin. Eski anahtar artık çalışmaz.")
@@ -184,7 +184,7 @@ def recovery_codes(request: Request, csrf: str = Form("")):
 @router.get("/admins")
 def admins_page(request: Request):
     u = need(request)
-    rows = q("SELECT id, username, created, last_login FROM admins ORDER BY id")
+    rows = q("SELECT id, username, created, last_login FROM admins WHERE COALESCE(role,'admin') = 'admin' ORDER BY id")
     return render(request, "admins.html", u, rows=rows, me_id=u["admin_id"])
 
 
@@ -215,9 +215,9 @@ def admin_delete(request: Request, aid: int, csrf: str = Form("")):
     u = need(request, csrf)
     if aid == u["admin_id"]:
         return redirect("/admins", err="Kendi hesabını silemezsin")
-    if q("SELECT COUNT(*) AS n FROM admins", one=True)["n"] <= 1:
+    if q("SELECT COUNT(*) AS n FROM admins WHERE COALESCE(role,'admin') = 'admin'", one=True)["n"] <= 1:
         return redirect("/admins", err="Son yönetici silinemez")
-    row = q("SELECT username FROM admins WHERE id = ?", (aid,), one=True)
+    row = q("SELECT username FROM admins WHERE id = ? AND COALESCE(role,'admin') = 'admin'", (aid,), one=True)
     if not row:
         return redirect("/admins", err="Bulunamadı")
     q("DELETE FROM sessions WHERE admin_id = ?", (aid,))

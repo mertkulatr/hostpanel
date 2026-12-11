@@ -115,19 +115,33 @@ async def php_ini(request: Request):
 def jobs_page(request: Request):
     u = need(request)
     try:
-        jobs = call("job_list", limit=100)
+        jobs = _my_jobs(u, call("job_list", limit=100))
     except (RuntimeError, OSError) as e:
         return render(request, "jobs.html", u, jobs=[], err=str(e))
     return render(request, "jobs.html", u, jobs=jobs)
 
 
+def _my_jobs(u, jobs):
+    import accounts as A
+    if A.is_admin(u):
+        return jobs
+    mine = A.names(u, "site")
+    return [j for j in jobs if j.get("domain") in mine]
+
+
+def _job_ok(u, j):
+    return bool(_my_jobs(u, [j]))
+
+
 @router.get("/jobs/{jid}.json")
 def job_json(request: Request, jid: str):
-    need(request)
+    u = need(request)
     try:
         j = call("job_get", id=jid)
     except (RuntimeError, OSError) as e:
         return JSONResponse({"error": str(e)}, status_code=404)
+    if not _job_ok(u, j):
+        return JSONResponse({"error": "bulunamadi"}, status_code=404)
     return JSONResponse(j)
 
 
@@ -138,4 +152,6 @@ def job_page(request: Request, jid: str):
         j = call("job_get", id=jid)
     except (RuntimeError, OSError) as e:
         return redirect("/jobs", err=str(e))
+    if not _job_ok(u, j):
+        return redirect("/jobs", err="İş bulunamadı")
     return render(request, "job.html", u, j=j)

@@ -1,4 +1,4 @@
-# Hostpanel 2.6
+# Hostpanel 2.7
 
 Tek sunucu için hafif ve güvenli bir hosting kontrol paneli (cPanel/Plesk benzeri):
 siteler, PHP 8.1–8.4, SSL, dosya yöneticisi, MariaDB, yedekler, e-posta (mailcow), WordPress, istatistik.
@@ -92,6 +92,19 @@ nginx :443 ─► uvicorn 127.0.0.1:8000  (app/, kullanıcı: hostpanel, yetkisi
 - **Uzak yedek**: gece yedekleri rclone ile SFTP sunucusuna (panelin SSH anahtarı, sunucu parmak izi sabitlenir) veya
   S3 uyumlu depolamaya (AWS, Cloudflare R2, Backblaze B2, Wasabi, MinIO) kopyalanır; uzakta saklama süresi,
   uzaktaki yedeği tek tıkla sunucuya geri indirme.
+- **Müşteri ve bayi hesapları**: yönetici, bayi ve müşteri rolleri. Müşteri yalnızca kendi sitelerini,
+  veritabanlarını ve e-posta alan adlarını görür ve yönetir; sunucu ayarları, nginx yapılandırması, PHP havuzu
+  ve başkalarının kaynakları kapalıdır. Bayi kendi müşterilerini açar, paketlerini yönetir, "müşteri olarak gir"
+  ile onların paneline geçer.
+- **Kota paylaştırma**: her hesabın disk, site ve posta kutusu hakkı vardır. Bayi payını müşterilerine,
+  müşteri payını sitelerine (web kotası) ve e-posta alan adlarına (mailcow alan adı kotası) dağıtır; toplam
+  asla paketi aşamaz. Site kotası dosyalar + veritabanlarıdır. **Ayarlar > Disk kotası** ile ext4 kullanıcı
+  kotası açılırsa sınır çekirdekte uygulanır (sert); açılmazsa saatlik ölçülür ve aşan sitede panelden yazma
+  kapanır (yumuşak).
+- **Hizmet sağlama API'si ve tek tıkla giriş**: `/api/v1` (Bearer anahtar, IP kısıtı). Müşteri sitesi hizmet
+  satıldığında hesabı + web alanını + e-postayı açar, paketi yükseltir, ödeme gecikince askıya alır, hizmet
+  bitince siler. Müşteri "Panele giriş"e bastığında API 120 saniyelik tek kullanımlık `/sso/...` bağlantısı
+  üretir. Ayrıntı ve örnek PHP kodu: **Müşteriler > API ve tek tıkla giriş**.
 - **Kaynak geçmişi**: CPU, bellek, ağ ve disk 5 dakikada bir kaydedilir; genel bakışta 24 saat / 7 gün grafikleri.
 - **Güvenlik danışmanı**: güvenlik duvarı, dışa açık hassas portlar, SSH ayarları, fail2ban, güncellemeler,
   veritabanı kullanıcıları, HTTPS, sertifika bitişi ve uzak yedeği tarar; 100 üzerinden puan ve düzeltme adımları
@@ -119,7 +132,7 @@ sudo bash /opt/hostpanel-src/deploy/system-setup.sh --panel-ssl  # panel sertifi
 Testler (canlı servislere dokunmaz; ayrı soket/port ve `*.invalid` test siteleriyle gerçek nginx/PHP/MariaDB üzerinde çalışır):
 
 ```bash
-sudo bash /opt/hostpanel-src/tests/run.sh          # ~385 kontrol: helper + panel
+sudo bash /opt/hostpanel-src/tests/run.sh          # ~470 kontrol: helper + panel
 sudo bash /opt/hostpanel-src/tests/verify-live.sh  # yayından sonra canlı paneli doğrula (geçici yönetici, iz bırakmaz)
 ```
 

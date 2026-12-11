@@ -37,9 +37,14 @@
       <input name="otp" inputmode="numeric" maxlength="7" placeholder="123456" required autocomplete="one-time-code"><button class="btn primary">Onayla</button></form>
     <form method="post" action="/account/2fa/cancel" class="mt"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn ghost sm">Vazgeç</button></form>
   {% else %}
+    {% if me.totp_on or role == "admin" %}
     <p>2FA <span class="badge ok">etkin</span>. Her girişte authenticator uygulamasından kod istenir; aynı kod ikinci kez kullanılamaz.</p>
     <p class="muted">Telefonunu değiştirdiysen veya anahtarın ele geçtiğinden şüpheleniyorsan yeni anahtar oluştur.</p>
     <form method="post" action="/account/2fa/start"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">{{ icon("refresh") }} Yeni 2FA anahtarı oluştur</button></form>
+    {% else %}
+    <p>2FA <span class="badge muted">kapalı</span>. Girişte yalnızca şifre isteniyor. Hesabını korumak için authenticator uygulamasıyla 2FA'yı aç.</p>
+    <form method="post" action="/account/2fa/start"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn primary">{{ icon("shield") }} 2FA'yı aç</button></form>
+    {% endif %}
   {% endif %}
 </section>
 </div>

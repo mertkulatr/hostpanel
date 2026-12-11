@@ -1,0 +1,32 @@
+{% extends "settings_base.html" %}
+{% from "_macros.html" import icon, meter %}
+{% block settings %}
+<div class="grid two">
+<section class="card">
+  <div class="card-h"><h3>{{ icon("server") }} Kota modu</h3>
+    {% if st.hard %}<span class="badge ok">sert kota</span>{% else %}<span class="badge warn">yumuşak kota</span>{% endif %}</div>
+  {% if st.hard %}
+  <p>Dosya sisteminde kullanıcı kotası <b>etkin</b>. Her sitenin kotası çekirdek tarafından uygulanır: site kullanıcısı (PHP dahil) kotayı aşan dosyayı yazamaz.</p>
+  {% else %}
+  <p>Kotalar şu an <b>yumuşak</b>: kullanım saatte bir ölçülür, kotayı aşan sitede panelden dosya yükleme, düzenleme, veritabanı içe aktarma ve uygulama kurulumu kapanır, yönetici e-postayla uyarılır. Sitenin kendisi (PHP) yazmaya devam edebilir.</p>
+  {% if st.supported %}
+  <form method="post" action="/settings/quota/enable" class="mt" data-confirm="Kök dosya sistemi kota seçenekleriyle yeniden bağlanacak ve /etc/fstab güncellenecek. Devam edilsin mi?">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="check"><input type="checkbox" name="confirm" value="1"> <span><code>{{ st.mount }}</code> ({{ st.fs }}) için kullanıcı kotasını aç: <code>quota</code> paketi kurulur, <code>/etc/fstab</code> yedeklenip güncellenir, dosya sistemi yeniden bağlanır ve disk taranır.</span></label>
+    <button class="btn primary mt">{{ icon("lock") }} Sert kotayı etkinleştir</button>
+    <p class="hint">Yeniden başlatma gerekmez; siteler çalışmaya devam eder. Büyük disklerde tarama birkaç dakika sürebilir.</p>
+  </form>
+  {% else %}<p class="muted">{{ st.mount }} dosya sistemi ({{ st.fs or "?" }}) için sert kota desteklenmiyor; yumuşak kota kullanılır.</p>{% endif %}
+  {% endif %}
+  <dl class="kv mt"><dt>Bağlama noktası</dt><dd><code>{{ st.mount }}</code> · {{ st.fs }}</dd>
+    <dt>fstab</dt><dd>{{ "kota seçenekleri var" if st.fstab_set else "kota seçeneği yok" }}</dd></dl>
+</section>
+<section class="card">
+  <div class="card-h"><h3>{{ icon("activity") }} Kotalı siteler</h3>
+    <form method="post" action="/settings/quota/check"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn ghost sm">{{ icon("refresh") }} Şimdi ölç</button></form></div>
+  {% if sites %}<table class="table compact"><tbody>{% for s in sites %}<tr><td><a href="/sites/{{ s.domain }}">{{ s.domain }}</a>{% if s.over_quota %} <span class="badge danger">aşıldı</span>{% endif %}</td>
+    <td class="w40">{{ meter(((s.usage or 0) / 1048576)|round(0)|int, s.quota_mb) }}</td></tr>{% endfor %}</tbody></table>
+  {% else %}<p class="muted">Kotası olan site yok. Kota, site sayfasından veya müşteri hesabından verilir.</p>{% endif %}
+</section>
+</div>
+{% endblock %}

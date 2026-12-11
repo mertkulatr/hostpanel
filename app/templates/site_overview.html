@@ -1,5 +1,5 @@
 {% extends "site_base.html" %}
-{% from "_macros.html" import icon, copy %}
+{% from "_macros.html" import icon, copy, meter %}
 {% block site %}
 <div class="grid two">
   <section class="card">
@@ -34,10 +34,12 @@
 <div class="grid two">
   <section class="card">
     <div class="card-h"><h3>{{ icon("shield") }} Güvenlik</h3></div>
+    {% if role == "admin" %}
     <form method="post" action="/sites/{{ d }}/hardening"><input type="hidden" name="csrf" value="{{ csrf }}">
       <label class="check"><input type="checkbox" name="block_exec" value="1" {% if s.block_exec %}checked{% endif %}> Komut çalıştırma fonksiyonlarını kapat</label>
       <p class="hint">exec, system, shell_exec, passthru, proc_open, popen, pcntl_exec, dl. Bazı yedekleme eklentileri ve görsel araçları bunlara ihtiyaç duyar; sorun yaşarsan yalnızca bu site için kapat.</p>
       <button class="btn sm">Kaydet</button></form>
+    {% else %}<p>Komut çalıştırma fonksiyonları {% if s.block_exec %}<span class="badge ok">kapalı</span>{% else %}<span class="badge warn">açık</span>{% endif %}. Değişiklik için hizmet sağlayıcına yaz.</p>{% endif %}
     <dl class="kv mt"><dt>İzolasyon</dt><dd>Ayrı Linux kullanıcısı ({{ s.user }}), open_basedir</dd>
       <dt>Web kökü</dt><dd><code>/var/www/{{ d }}/public_html</code></dd>
       <dt>Oluşturulma</dt><dd>{{ s.created|dt }}</dd></dl>
@@ -56,6 +58,17 @@
   </section>
 </div>
 
+<section class="card">
+  <div class="card-h"><h3>{{ icon("archive") }} Disk kotası</h3>{% if s.over_quota %}<span class="badge danger">kota aşıldı</span>{% endif %}</div>
+  {% set used = ((s.usage if s.usage is not none else 0) / 1048576)|round(0)|int %}
+  <div class="row-wrap"><div class="grow">{{ meter(used, s.quota_mb) }}
+    <p class="hint">Dosyalar ve veritabanları birlikte sayılır; ölçüm saatte bir yenilenir.{% if s.over_quota %} Kota aşıldığı için panelden dosya yükleme, düzenleme ve içe aktarma kapalı; dosya silebilirsin.{% endif %}</p></div>
+  <form method="post" action="/sites/{{ d }}/quota" class="row"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="field"><span>Kota (MB{% if role == "admin" %}, 0 = sınırsız{% endif %})</span><input type="number" name="quota_mb" min="0" value="{{ s.quota_mb or 0 }}"></label>
+    <button class="btn sm">Kaydet</button></form></div>
+</section>
+
+{% if role == "admin" %}
 <section class="card">
   <div class="card-h"><h3>{{ icon("copy") }} Klonla (staging kopyası)</h3></div>
   <p>Sitenin dosyalarını, ayarlarını ve istersen veritabanlarını yeni bir alan adına kopyala. Değişiklikleri canlı siteye dokunmadan denemek için idealdir.</p>
@@ -79,6 +92,7 @@
     <input name="note" placeholder="Not (isteğe bağlı, yalnızca panelde görünür)" maxlength="200" class="grow"><button class="btn danger-ghost">Askıya al</button></form>
   {% endif %}
 </section>
+{% endif %}
 
 <section class="card danger-zone">
   <div class="card-h"><h3>{{ icon("trash") }} Siteyi sil</h3></div>

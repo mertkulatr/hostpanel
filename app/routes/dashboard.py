@@ -8,6 +8,8 @@ router = APIRouter()
 @router.get("/")
 def dashboard(request: Request, range: str = "24h"):
     u = need(request)
+    if (u["role"] or "admin") != "admin":
+        return customer_dashboard(request, u)
     rng = range if range in ("24h", "7d") else "24h"
     err = ""
     sysst, sites, jobs, info = None, [], [], {}
@@ -52,3 +54,15 @@ def dashboard(request: Request, range: str = "24h"):
     return render(request, "dashboard.html", u, s=sysst, sites=sites, jobs=jobs, info=info,
                   events=events, fails24=fails24, sec=sec, upd=upd, met=met, rng=rng, mailcow=mailcow, warn=warn,
                   err=err or request.query_params.get("err", ""))
+
+
+def customer_dashboard(request, u):
+    import accounts as A
+    acc = A.get(u["admin_id"])
+    sm = A.summary(acc)
+    try:
+        jobs = [j for j in call("job_list", limit=30) if j.get("domain") in (A.names(u, "site") or set())][:6]
+    except (RuntimeError, OSError):
+        jobs = []
+    events = q("SELECT * FROM audit WHERE admin = ? ORDER BY id DESC LIMIT 8", (u["username"],))
+    return render(request, "dash_customer.html", u, sm=sm, acc=acc, jobs=jobs, events=events)

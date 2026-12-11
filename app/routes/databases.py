@@ -20,8 +20,12 @@ def creds_secret(u, db, title):
 def all_dbs(request: Request):
     u = need(request)
     try:
+        import accounts as A
+        sites = A.visible(u, "site", call("site_list"))
         dbs = call("db_list")
-        sites = call("site_list")
+        if not A.is_admin(u):
+            mine = {s["domain"] for s in sites}
+            dbs = [x for x in dbs if x.get("site") in mine]
     except (RuntimeError, OSError) as e:
         return render(request, "databases.html", u, dbs=[], sites=[], err=str(e))
     return render(request, "databases.html", u, dbs=dbs, sites=sites)

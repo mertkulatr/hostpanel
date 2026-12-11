@@ -25,14 +25,14 @@ from hp_core import (  # noqa: E402
     panel_uid,
 )
 import hp_sites, hp_files, hp_db, hp_backup, hp_cron, hp_system, hp_mail, hp_apps, hp_siteext, hp_clone  # noqa
-import hp_update, hp_notify, hp_remote, hp_metrics, hp_advisor  # noqa: E402
+import hp_update, hp_notify, hp_remote, hp_metrics, hp_advisor, hp_quota  # noqa: E402
 
 SOCK = os.environ.get("HP_SOCK", "/run/hostpanel/helper.sock")
 MAX_REQ = 8 * 1024 * 1024
 
 ACTIONS = {}
 for mod in (hp_core, hp_sites, hp_files, hp_db, hp_backup, hp_cron, hp_system, hp_mail, hp_apps,
-            hp_siteext, hp_clone, hp_update, hp_notify, hp_remote, hp_metrics, hp_advisor):
+            hp_siteext, hp_clone, hp_update, hp_notify, hp_remote, hp_metrics, hp_advisor, hp_quota):
     for name, spec in mod.ACTIONS.items():
         if name in ACTIONS:
             raise SystemExit(f"cift tanimli islem: {name}")
@@ -132,6 +132,8 @@ def main():
     threading.Thread(target=janitor, daemon=True).start()
     if os.environ.get("HP_NOTIFY_LOOP", "1") == "1":
         threading.Thread(target=hp_notify.loop, daemon=True, name="notify").start()
+    if os.environ.get("HP_QUOTA_LOOP", "1") == "1":
+        threading.Thread(target=hp_quota.loop, daemon=True, name="quota").start()
     if os.environ.get("HP_METRICS_LOOP", "1") == "1":
         threading.Thread(target=hp_metrics.loop, daemon=True, name="metrics").start()
     print(f"hostpanel-helper hazir, {len(ACTIONS)} islem", flush=True)

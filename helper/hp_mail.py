@@ -256,8 +256,16 @@ def a_mail_mailbox_add(p):
     return {"username": f"{local}@{d}"}
 
 
-def a_mail_mailbox_edit(p):
+def _bound(p):
+    """Müşteri hesapları için: posta kutusu verilen alan adına ait olmalı."""
     u = check_email(p.get("username"))
+    if p.get("domain") is not None and not u.endswith("@" + check_domain(p.get("domain"))):
+        raise HelperError("bu posta kutusu bu alan adina ait degil")
+    return u
+
+
+def a_mail_mailbox_edit(p):
+    u = _bound(p)
     attr = {}
     if p.get("password"):
         pw = check_pw(p["password"])
@@ -275,7 +283,7 @@ def a_mail_mailbox_edit(p):
 
 
 def a_mail_mailbox_delete(p):
-    u = check_email(p.get("username"))
+    u = _bound(p)
     _check_result(api("POST", "delete/mailbox", [u]))
     return {"deleted": u}
 
@@ -318,6 +326,10 @@ def a_mail_alias_delete(p):
     aid = p.get("id")
     if not isinstance(aid, (int, str)) or not str(aid).isdigit():
         raise HelperError("gecersiz id")
+    if p.get("domain") is not None:
+        d = check_domain(p.get("domain"))
+        if not any(str(a["id"]) == str(aid) for a in a_mail_aliases({"domain": d})):
+            raise HelperError("bu yonlendirme bu alan adina ait degil")
     _check_result(api("POST", "delete/alias", [str(aid)]))
     return {"deleted": aid}
 

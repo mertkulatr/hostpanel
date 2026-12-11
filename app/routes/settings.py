@@ -195,3 +195,28 @@ def remote_forget(request: Request, csrf: str = Form("")):
     u = need(request, csrf)
     return act(request, u, "remote_forget_host", "", "Kayıtlı sunucu anahtarı silindi; bir sonraki "
                "bağlantıda yeniden öğrenilecek.", "/settings/remote")
+
+
+# ---------------- disk kotası ----------------
+
+@router.get("/settings/quota")
+def quota_page(request: Request):
+    u = need(request)
+    st, err = _get("quota_status")
+    sites, _ = _get("site_list")
+    return render(request, "settings_quota.html", u, tab="quota", st=st or {}, err=err or None,
+                  sites=[s for s in (sites or []) if s.get("quota_mb")])
+
+
+@router.post("/settings/quota/check")
+def quota_check(request: Request, csrf: str = Form("")):
+    u = need(request, csrf)
+    return act(request, u, "quota_check", "tüm siteler", "Kullanım yeniden ölçüldü", "/settings/quota")
+
+
+@router.post("/settings/quota/enable")
+def quota_enable(request: Request, csrf: str = Form(""), confirm: str = Form("")):
+    u = need(request, csrf)
+    if confirm != "1":
+        return redirect("/settings/quota", err="Onay kutusunu işaretle")
+    return act(request, u, "quota_enable", "sert kota", "", "/settings/quota", confirm=True)

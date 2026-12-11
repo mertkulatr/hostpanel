@@ -9,9 +9,11 @@ import pyotp
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import PlainTextResponse
 
+from fastapi.responses import HTMLResponse
+
 from core import (
-    COOKIE, DUMMY, TTL, audit, call, current, ip_of, need, ph, q, redirect, render, token_hash,
-    _safe_next,
+    COOKIE, DUMMY, TTL, audit, call, current, ip_of, need, open_session, ph, q, redirect, render,
+    set_cookie, token_hash, _safe_next,
 )
 
 router = APIRouter()
@@ -97,7 +99,14 @@ def login(request: Request, username: str = Form(""), password: str = Form(""),
         ok = False
     counter = None
     used_recovery = False
-    if ok:
+    if ok and row["suspended"]:
+        audit(uname, request, "login:askida")
+        return render(request, "login.html", _status=403, next=next,
+                      err="Hesabın askıya alınmış. Hizmet sağlayıcınla iletişime geç.")
+    if ok and (row["role"] or "admin") != "admin" and not row["totp_on"]:
+        # müşteri/bayi 2FA'yı açmadıysa yalnızca şifre (yönetici için 2FA her zaman zorunlu)
+        counter = row["totp_last"] or 0
+    elif ok:
         counter = totp_counter(row["totp_secret"], otp)
         ok = counter is not None and counter > (row["totp_last"] or 0)
         if not ok and use_recovery(row, otp):
@@ -113,20 +122,53 @@ def login(request: Request, username: str = Form(""), password: str = Form(""),
     q("UPDATE admins SET totp_last = ?, last_login = ? WHERE id = ?", (counter, now, row["id"]))
     if ph.check_needs_rehash(row["pw_hash"]):
         q("UPDATE admins SET pw_hash = ? WHERE id = ?", (ph.hash(password), row["id"]))
-    tok = secrets.token_urlsafe(32)
-    q("DELETE FROM sessions WHERE expires < ?", (now,))
-    q("INSERT INTO sessions(token_hash, admin_id, csrf, expires, ip, ua, created, last_seen) "
-      "VALUES(?,?,?,?,?,?,?,?)",
-      (token_hash(tok), row["id"], secrets.token_urlsafe(24), now + TTL, ip,
-       request.headers.get("user-agent", "")[:200], now, now))
+    tok = open_session(request, row)
     audit(uname, request, "login:kurtarma-kodu" if used_recovery else "login")
     try:
         call("notify_event", kind="login", user=uname, ip=ip, ua=request.headers.get("user-agent", "")[:200])
     except (RuntimeError, OSError):
         pass
-    resp = redirect(_safe_next(next))
-    resp.set_cookie(COOKIE, tok, max_age=TTL, httponly=True, secure=True,
-                    samesite="strict", path="/")
+    return set_cookie(redirect(_safe_next(next)), tok)
+
+
+# ---------------- tek tıkla giriş (müşteri sayfasından / bayiden) ----------------
+
+_HOP = """<!doctype html><html lang="tr"><head><meta charset="utf-8">
+<meta http-equiv="refresh" content="0;url={dest}"><title>Hostpanel</title>
+<link rel="stylesheet" href="/static/style.css"></head>
+<body class="hop"><p>Panele yönlendiriliyorsun… <a href="{dest}">Devam</a></p></body></html>"""
+
+
+def hop(tok, dest="/"):
+    """Başka bir siteden gelen gezintide SameSite=Strict çerez ilk yönlendirmede gönderilmez; çerezi
+    yazıp kendi sayfamızdan (aynı site) panele geçiyoruz."""
+    return set_cookie(HTMLResponse(_HOP.format(dest=dest)), tok)
+
+
+@router.get("/sso/{token}")
+def sso(request: Request, token: str):
+    import accounts
+    acc, by = accounts.sso_take(token)
+    if not acc:
+        audit("", request, "sso:HATA")
+        return render(request, "login.html", _status=403, next="/",
+                      err="Giriş bağlantısı geçersiz veya süresi dolmuş. Müşteri sayfandan tekrar dene.")
+    tok = open_session(request, acc)
+    audit(acc["username"], request, "login:sso", f"bağlantıyı oluşturan: {by}")
+    return hop(tok)
+
+
+@router.post("/impersonate/return")
+def impersonate_return(request: Request, csrf: str = Form("")):
+    """Müşteri olarak girmiş yönetici/bayi kendi oturumuna döner."""
+    u = need(request, csrf)
+    back_tok = request.cookies.get("hp_return", "")
+    q("DELETE FROM sessions WHERE token_hash = ?", (u["token_hash"],))
+    resp = redirect("/customers")
+    resp.delete_cookie("hp_return", path="/")
+    if back_tok:
+        return set_cookie(resp, back_tok)
+    resp.delete_cookie(COOKIE, path="/")
     return resp
 
 

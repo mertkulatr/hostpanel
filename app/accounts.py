@@ -1,0 +1,640 @@
+"""Müşteri ve bayi hesapları.
+
+Roller: admin (sunucunun tamamı), reseller (bayi: kendi müşterileri ve kaynakları), customer (müşteri:
+yalnızca kendi siteleri ve e-posta alan adları). Hepsi `admins` tablosunda durur; sahiplik `owned`
+tablosunda tutulur. Sahibi olmayan site/alan adı yöneticiye aittir.
+
+Kota paylaştırma: bir hesabın disk kotası (disk_mb) kendi kaynaklarına (site kotası + e-posta alan adı
+kotası) ve alt hesaplarına (bayinin müşterileri) dağıtılır; toplam asla hesabın kotasını aşamaz.
+Site ve posta kutusu sayısı (max_sites, max_mailboxes) aynı biçimde paylaştırılır. 0 = sınırsız
+(yalnızca yönetici verebilir).
+"""
+import hashlib
+import re
+import secrets
+import time
+
+import pyotp
+
+from core import call, ph, q
+
+ROLES = {"admin": "Yönetici", "reseller": "Bayi", "customer": "Müşteri"}
+USER_RE = re.compile(r"[a-z][a-z0-9_.-]{2,31}")
+EMAIL_RE = re.compile(r"[^@\s]{1,64}@[a-z0-9.-]{3,190}")
+SSO_TTL = 120
+MAX_MB = 50 * 1024 * 1024
+
+
+class AccountError(Exception):
+    pass
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS owned(kind TEXT NOT NULL, name TEXT NOT NULL, account_id INTEGER NOT NULL,
+    quota_mb INTEGER DEFAULT 0, count INTEGER DEFAULT 0, created INTEGER, PRIMARY KEY(kind, name));
+CREATE INDEX IF NOT EXISTS owned_acc ON owned(account_id);
+CREATE TABLE IF NOT EXISTS api_keys(id TEXT PRIMARY KEY, name TEXT, secret_hash TEXT NOT NULL,
+    account_id INTEGER NOT NULL, ips TEXT DEFAULT '', created INTEGER, last_used INTEGER, last_ip TEXT);
+CREATE TABLE IF NOT EXISTS sso_tokens(token_hash TEXT PRIMARY KEY, account_id INTEGER NOT NULL,
+    expires INTEGER NOT NULL, created_by TEXT);
+"""
+ADMIN_COLS = [("role", "TEXT DEFAULT 'admin'"), ("parent_id", "INTEGER"), ("email", "TEXT"),
+              ("name", "TEXT"), ("disk_mb", "INTEGER DEFAULT 0"), ("max_sites", "INTEGER DEFAULT 0"),
+              ("max_mailboxes", "INTEGER DEFAULT 0"), ("suspended", "INTEGER DEFAULT 0"),
+              ("totp_on", "INTEGER DEFAULT 1"), ("note", "TEXT")]
+
+
+# ---------------- temel sorgular ----------------
+
+def role(u):
+    return (u.get("role") if isinstance(u, dict) else u["role"]) or "admin"
+
+
+def is_admin(u):
+    return role(u) == "admin"
+
+
+def uid(u):
+    return u["admin_id"] if "admin_id" in u.keys() else u["id"]
+
+
+def get(aid):
+    return q("SELECT * FROM admins WHERE id = ?", (aid,), one=True)
+
+
+def by_name(username):
+    return q("SELECT * FROM admins WHERE username = ?", (username,), one=True)
+
+
+def scope(u):
+    """Erişilebilen hesap kimlikleri; None = hepsi (yönetici)."""
+    if is_admin(u):
+        return None
+    me = uid(u)
+    if role(u) == "reseller":
+        return {me} | {r["id"] for r in q("SELECT id FROM admins WHERE parent_id = ?", (me,))}
+    return {me}
+
+
+def owner(kind, name):
+    r = q("SELECT account_id FROM owned WHERE kind = ? AND name = ?", (kind, name), one=True)
+    return r["account_id"] if r else None
+
+
+def owns(u, kind, name):
+    s = scope(u)
+    if s is None:
+        return True
+    o = owner(kind, name)
+    return o is not None and o in s
+
+
+def names(u, kind):
+    """Kullanıcının görebildiği kaynak adları; None = filtre yok."""
+    s = scope(u)
+    if s is None:
+        return None
+    marks = ",".join("?" * len(s))
+    return {r["name"] for r in q(f"SELECT name FROM owned WHERE kind = ? AND account_id IN ({marks})",
+                                 (kind, *s))}
+
+
+def visible(u, kind, items, key="domain"):
+    allowed = names(u, kind)
+    if allowed is None:
+        return list(items)
+    return [x for x in items if (x.get(key) if isinstance(x, dict) else x) in allowed]
+
+
+def resources(aid):
+    return q("SELECT * FROM owned WHERE account_id = ? ORDER BY kind DESC, name", (aid,))
+
+
+def children(aid):
+    return q("SELECT * FROM admins WHERE parent_id = ? ORDER BY username", (aid,))
+
+
+def manageable(u, target):
+    """u bu hesabı yönetebilir mi? (kendisi hariç)"""
+    if not target or target["id"] == uid(u) or (target["role"] or "admin") == "admin":
+        return False
+    if is_admin(u):
+        return True
+    return role(u) == "reseller" and target["parent_id"] == uid(u)
+
+
+def accounts_for(u):
+    if is_admin(u):
+        return q("SELECT * FROM admins WHERE role IN ('reseller','customer') ORDER BY role DESC, username")
+    if role(u) == "reseller":
+        return children(uid(u))
+    return []
+
+
+# ---------------- kota paylaştırma ----------------
+
+def allocated(aid, skip=None):
+    """Hesabın dağıttığı miktarlar. skip=(kind,name) veya ('account', id) hesaplamadan çıkarılır."""
+    disk = sites = boxes = 0
+    for r in resources(aid):
+        if skip == (r["kind"], r["name"]):
+            continue
+        disk += r["quota_mb"] or 0
+        if r["kind"] == "site":
+            sites += 1
+        else:
+            boxes += r["count"] or 0
+    for c in children(aid):
+        if skip == ("account", c["id"]):
+            continue
+        disk += c["disk_mb"] or 0
+        sites += c["max_sites"] or 0
+        boxes += c["max_mailboxes"] or 0
+    return {"disk": disk, "sites": sites, "boxes": boxes}
+
+
+def fits(acc, disk=0, sites=0, boxes=0, skip=None):
+    """acc hesabına (yeni/değişen) bir pay sığar mı? Sığmazsa AccountError."""
+    if acc is None or (acc["role"] or "admin") == "admin":
+        return
+    a = allocated(acc["id"], skip)
+    for have, add, limit, label, unit in ((a["sites"], sites, acc["max_sites"], "site hakkı", ""),
+                                          (a["boxes"], boxes, acc["max_mailboxes"], "posta kutusu hakkı", ""),
+                                          (a["disk"], disk, acc["disk_mb"], "disk kotası", " MB")):
+        if limit and have + add > limit:
+            raise AccountError(f"{acc['username']} hesabının {label} yetmiyor: kullanılan {have}{unit}, "
+                               f"istenen {add}{unit}, toplam hak {limit}{unit} (boş {max(0, limit - have)}{unit})")
+
+
+def summary(acc):
+    """Kullanım özeti: dağıtılan paylar + gerçek kullanım (site dosyaları/DB + posta)."""
+    a = allocated(acc["id"])
+    res = resources(acc["id"])
+    used = 0
+    try:
+        sites = {s["domain"]: s for s in call("site_list")}
+    except (RuntimeError, OSError):
+        sites = {}
+    try:
+        mdoms = {m["domain"]: m for m in call("mail_domains")}
+    except (RuntimeError, OSError):
+        mdoms = {}
+    items = []
+    for r in res:
+        if r["kind"] == "site":
+            s = sites.get(r["name"], {})
+            u = s.get("usage") if s.get("usage") is not None else s.get("disk", 0)
+            items.append({"kind": "site", "name": r["name"], "quota_mb": r["quota_mb"], "used": u or 0,
+                          "over": s.get("over_quota", False), "exists": bool(s), "ssl": s.get("ssl"),
+                          "suspended": s.get("suspended")})
+        else:
+            m = mdoms.get(r["name"], {})
+            u = m.get("quota_used", 0)
+            items.append({"kind": "maildomain", "name": r["name"], "quota_mb": r["quota_mb"], "used": u,
+                          "count": r["count"], "mailboxes": m.get("mailboxes", 0), "exists": bool(m),
+                          "over": False})
+        used += items[-1]["used"] or 0
+    kids = []
+    for c in children(acc["id"]):
+        cs = summary(c)
+        used += cs["used"]
+        kids.append(cs)
+    return {"acc": acc, "alloc": a, "used": used, "items": items, "children": kids}
+
+
+# ---------------- hesaplar ----------------
+
+def _limits(disk_mb, max_sites, max_boxes, by_admin):
+    vals = []
+    for v, name, hi in ((disk_mb, "disk kotası", MAX_MB), (max_sites, "site sayısı", 10000),
+                        (max_boxes, "posta kutusu sayısı", 100000)):
+        try:
+            v = int(v or 0)
+        except (TypeError, ValueError):
+            raise AccountError(f"geçersiz {name}")
+        if v < 0 or v > hi:
+            raise AccountError(f"{name} 0 ile {hi} arasında olmalı")
+        if v == 0 and not by_admin:
+            raise AccountError(f"{name} için sınırsız yalnızca yönetici tarafından verilebilir")
+        vals.append(v)
+    return vals
+
+
+def strong(pw):
+    return isinstance(pw, str) and len(pw) >= 12 and any(c.isdigit() for c in pw) and any(c.isalpha() for c in pw)
+
+
+def gen_password():
+    return secrets.token_urlsafe(12) + "7a"
+
+
+def create(actor, username, email="", name="", password=None, role_="customer", disk_mb=0,
+           max_sites=0, max_mailboxes=0, note=""):
+    username = (username or "").strip().lower()
+    if not USER_RE.fullmatch(username):
+        raise AccountError("kullanıcı adı 3-32 karakter: küçük harfle başlar, harf/rakam . _ -")
+    if by_name(username):
+        raise AccountError("bu kullanıcı adı zaten var")
+    email = (email or "").strip().lower()[:190]
+    if email and not EMAIL_RE.fullmatch(email):
+        raise AccountError("geçersiz e-posta adresi")
+    if role_ not in ("customer", "reseller"):
+        raise AccountError("geçersiz hesap türü")
+    if role_ == "reseller" and not is_admin(actor):
+        raise AccountError("bayi hesabını yalnızca yönetici açabilir")
+    if role(actor) == "customer":
+        raise AccountError("yetki yok")
+    disk_mb, max_sites, max_mailboxes = _limits(disk_mb, max_sites, max_mailboxes, is_admin(actor))
+    parent = None if is_admin(actor) else get(uid(actor))
+    fits(parent, disk_mb, max_sites, max_mailboxes)
+    gen = None
+    if not password:
+        password = gen = gen_password()
+    elif not strong(password):
+        raise AccountError("şifre en az 12 karakter olmalı, harf ve rakam içermeli")
+    now = int(time.time())
+    q("INSERT INTO admins(username, pw_hash, totp_secret, created, totp_last, role, parent_id, email, name, "
+      "disk_mb, max_sites, max_mailboxes, suspended, totp_on, note) VALUES(?,?,?,?,0,?,?,?,?,?,?,?,0,0,?)",
+      (username, ph.hash(password), pyotp.random_base32(), now, role_, parent["id"] if parent else None,
+       email, (name or "")[:120], disk_mb, max_sites, max_mailboxes, (note or "")[:500]))
+    return by_name(username), gen
+
+
+def update(actor, target, disk_mb=None, max_sites=None, max_mailboxes=None, email=None, name=None,
+           note=None):
+    if not manageable(actor, target):
+        raise AccountError("bu hesabı yönetme yetkin yok")
+    d = target["disk_mb"] if disk_mb is None else disk_mb
+    s = target["max_sites"] if max_sites is None else max_sites
+    b = target["max_mailboxes"] if max_mailboxes is None else max_mailboxes
+    d, s, b = _limits(d, s, b, is_admin(actor))
+    # alt sınır: hesabın zaten dağıttığı paylar
+    a = allocated(target["id"])
+    for want, have, label in ((d, a["disk"], "disk kotası"), (s, a["sites"], "site sayısı"),
+                              (b, a["boxes"], "posta kutusu sayısı")):
+        if want and have > want:
+            raise AccountError(f"{label} {want} olamaz: hesap şu an {have} kullanıyor/dağıtmış")
+    if target["parent_id"]:
+        fits(get(target["parent_id"]), d, s, b, skip=("account", target["id"]))
+    email = target["email"] if email is None else email.strip().lower()[:190]
+    if email and not EMAIL_RE.fullmatch(email):
+        raise AccountError("geçersiz e-posta adresi")
+    name_v = target["name"] if name is None else name
+    note_v = target["note"] if note is None else note
+    q("UPDATE admins SET disk_mb=?, max_sites=?, max_mailboxes=?, email=?, name=?, note=? WHERE id=?",
+      (d, s, b, email, (name_v or "")[:120], (note_v or "")[:500], target["id"]))
+    return get(target["id"])
+
+
+def set_password(actor, target, password=None):
+    if not manageable(actor, target):
+        raise AccountError("bu hesabı yönetme yetkin yok")
+    gen = None
+    if not password:
+        password = gen = gen_password()
+    elif not strong(password):
+        raise AccountError("şifre en az 12 karakter olmalı, harf ve rakam içermeli")
+    q("UPDATE admins SET pw_hash = ? WHERE id = ?", (ph.hash(password), target["id"]))
+    q("DELETE FROM sessions WHERE admin_id = ?", (target["id"],))
+    return gen
+
+
+def suspend(actor, target, flag, note=""):
+    if not manageable(actor, target):
+        raise AccountError("bu hesabı yönetme yetkin yok")
+    errs = []
+    for acc in [target] + list(children(target["id"])):
+        q("UPDATE admins SET suspended = ? WHERE id = ?", (1 if flag else 0, acc["id"]))
+        if flag:
+            q("DELETE FROM sessions WHERE admin_id = ?", (acc["id"],))
+        for r in resources(acc["id"]):
+            try:
+                if r["kind"] == "site":
+                    call("site_suspend", domain=r["name"], suspended=bool(flag),
+                         note=note or ("Hesap askıya alındı" if flag else ""))
+                else:
+                    call("mail_domain_edit", domain=r["name"], active=not flag)
+            except (RuntimeError, OSError) as e:
+                errs.append(f"{r['name']}: {e}")
+    return errs
+
+
+def delete(actor, target, delete_data=True):
+    if not manageable(actor, target):
+        raise AccountError("bu hesabı yönetme yetkin yok")
+    if children(target["id"]):
+        raise AccountError("önce bu bayinin müşteri hesaplarını sil veya başka hesaba taşı")
+    errs = []
+    for r in resources(target["id"]):
+        if delete_data:
+            try:
+                if r["kind"] == "site":
+                    call("site_delete", _timeout=600, domain=r["name"], delete_files=True, delete_dbs=True)
+                else:
+                    call("mail_domain_delete", domain=r["name"])
+            except (RuntimeError, OSError) as e:
+                errs.append(f"{r['name']}: {e}")
+                continue
+        q("DELETE FROM owned WHERE kind = ? AND name = ?", (r["kind"], r["name"]))
+    if errs:
+        raise AccountError("bazı kaynaklar silinemedi, hesap korunuyor: " + "; ".join(errs))
+    q("DELETE FROM sessions WHERE admin_id = ?", (target["id"],))
+    q("DELETE FROM sso_tokens WHERE account_id = ?", (target["id"],))
+    q("DELETE FROM api_keys WHERE account_id = ?", (target["id"],))
+    q("DELETE FROM admins WHERE id = ?", (target["id"],))
+
+
+# ---------------- kaynaklar (site / e-posta alan adı) ----------------
+
+def _all_names():
+    out = set()
+    try:
+        for s in call("site_list"):
+            out.add(s["domain"])
+            out |= set(s.get("alias_names") or [])
+    except (RuntimeError, OSError):
+        pass
+    try:
+        out |= {m["domain"] for m in call("mail_domains")}
+    except (RuntimeError, OSError):
+        pass
+    out |= {r["name"] for r in q("SELECT name FROM owned")}
+    try:
+        from core import PANEL_DOMAIN
+        if PANEL_DOMAIN:
+            out.add(PANEL_DOMAIN)
+    except ImportError:
+        pass
+    return out
+
+
+def _related(a, b):
+    return a == b or a.endswith("." + b) or b.endswith("." + a)
+
+
+def claimable(actor, acc, domain, kind):
+    """Yönetici olmayanlar başkasına ait bir alan adını veya onun alt/üst alan adını alamaz;
+    e-posta alan adı kendi sitelerinden biri olmalı. Yönetici serbesttir."""
+    if is_admin(actor):
+        return
+    mine = {r["name"] for r in resources(acc["id"])}
+    try:
+        for s in call("site_list"):
+            if s["domain"] in mine:
+                mine |= set(s.get("alias_names") or [])
+    except (RuntimeError, OSError):
+        pass
+    for n in _all_names():
+        if n not in mine and _related(domain, n):
+            raise AccountError(f"{domain} başka bir hesaba ait bir alan adıyla ({n}) çakışıyor")
+    if kind == "maildomain" and domain not in {r["name"] for r in resources(acc["id"]) if r["kind"] == "site"}:
+        raise AccountError("e-posta alan adı, hesabındaki sitelerden biri olmalı")
+
+
+def norm_domain(d):
+    d = (d or "").strip().lower().removeprefix("http://").removeprefix("https://").strip("/")
+    return d[4:] if d.startswith("www.") else d
+
+
+def _quota(v, required):
+    try:
+        v = int(v or 0)
+    except (TypeError, ValueError):
+        raise AccountError("geçersiz kota")
+    if v < 0 or v > MAX_MB:
+        raise AccountError("kota geçersiz")
+    if required and v < 50:
+        raise AccountError("kota en az 50 MB olmalı")
+    return v
+
+
+def target_account(actor, account_id=None):
+    """Kaynağın açılacağı hesap: belirtilmişse (yönetilebilir olmalı), değilse kendi hesabı.
+    Yönetici kendisi için açarsa None döner (sahipsiz = yöneticinin)."""
+    if account_id:
+        acc = get(int(account_id))
+        if not acc or not (manageable(actor, acc)):
+            raise AccountError("hesap bulunamadı")
+        return acc
+    return None if is_admin(actor) else get(uid(actor))
+
+
+def add_site(actor, acc, domain, php="8.3", quota_mb=0):
+    d = norm_domain(domain)
+    if acc is not None and acc["suspended"]:
+        raise AccountError("hesap askıda")
+    quota_mb = _quota(quota_mb, acc is not None and bool(acc["disk_mb"]))
+    claimable(actor, acc, d, "site")
+    if acc is not None:
+        fits(acc, disk=quota_mb, sites=1)
+    call("site_create", domain=d, php=php)
+    if acc is not None:
+        q("INSERT OR REPLACE INTO owned(kind, name, account_id, quota_mb, count, created) VALUES('site',?,?,?,0,?)",
+          (d, acc["id"], quota_mb, int(time.time())))
+    if quota_mb:
+        try:
+            call("site_quota_set", domain=d, quota_mb=quota_mb)
+        except (RuntimeError, OSError):
+            pass
+    return d
+
+
+def add_maildomain(actor, acc, domain, quota_mb=1024, mailboxes=5, def_quota_mb=None, description=""):
+    d = norm_domain(domain)
+    if acc is not None and acc["suspended"]:
+        raise AccountError("hesap askıda")
+    quota_mb = _quota(quota_mb, True)
+    try:
+        mailboxes = int(mailboxes)
+    except (TypeError, ValueError):
+        raise AccountError("geçersiz posta kutusu sayısı")
+    if not 1 <= mailboxes <= 1000:
+        raise AccountError("posta kutusu sayısı 1-1000 olmalı")
+    claimable(actor, acc, d, "maildomain")
+    if acc is not None:
+        fits(acc, disk=quota_mb, boxes=mailboxes)
+    dq = min(def_quota_mb or max(100, quota_mb // max(1, mailboxes)), quota_mb)
+    call("mail_domain_add", domain=d, mailboxes=mailboxes, quota_mb=quota_mb,
+         def_quota_mb=max(10, dq), description=description)
+    if acc is not None:
+        q("INSERT OR REPLACE INTO owned(kind, name, account_id, quota_mb, count, created) "
+          "VALUES('maildomain',?,?,?,?,?)", (d, acc["id"], quota_mb, mailboxes, int(time.time())))
+    return d
+
+
+def set_resource(actor, kind, name, quota_mb=None, count=None):
+    """Kaynağın kotasını (ve e-posta için kutu sayısını) değiştir; sahibin payına sığmalı."""
+    r = q("SELECT * FROM owned WHERE kind = ? AND name = ?", (kind, name), one=True)
+    if not r:
+        if not is_admin(actor):
+            raise AccountError("kaynak bulunamadı")
+        acc = None
+    else:
+        acc = get(r["account_id"])
+        if not owns(actor, kind, name):
+            raise AccountError("yetki yok")
+    qmb = _quota(quota_mb if quota_mb is not None else (r["quota_mb"] if r else 0),
+                 kind == "maildomain" or (acc is not None and bool(acc["disk_mb"])))
+    cnt = int(count if count is not None else (r["count"] if r else 0) or 0)
+    if acc is not None:
+        fits(acc, disk=qmb, sites=1 if kind == "site" else 0, boxes=cnt if kind != "site" else 0,
+             skip=(kind, name))
+    if kind == "site":
+        call("site_quota_set", domain=name, quota_mb=qmb)
+    else:
+        params = {"domain": name, "quota_mb": qmb}
+        if cnt:
+            params["mailboxes"] = cnt
+        call("mail_domain_edit", **params)
+    if r:
+        q("UPDATE owned SET quota_mb = ?, count = ? WHERE kind = ? AND name = ?", (qmb, cnt, kind, name))
+
+
+def assign(actor, acc, kind, name, quota_mb=0, count=0):
+    """Mevcut (sahipsiz) bir siteyi / e-posta alan adını müşteriye ata (yalnızca yönetici)."""
+    if not is_admin(actor):
+        raise AccountError("yalnızca yönetici atayabilir")
+    if owner(kind, name) is not None:
+        raise AccountError("bu kaynak zaten bir hesaba ait")
+    quota_mb = _quota(quota_mb, kind == "maildomain")
+    fits(acc, disk=quota_mb, sites=1 if kind == "site" else 0, boxes=count if kind != "site" else 0)
+    q("INSERT INTO owned(kind, name, account_id, quota_mb, count, created) VALUES(?,?,?,?,?,?)",
+      (kind, name, acc["id"], quota_mb, count, int(time.time())))
+    if kind == "site":
+        call("site_quota_set", domain=name, quota_mb=quota_mb)
+    else:
+        params = {"domain": name}
+        if quota_mb:
+            params["quota_mb"] = quota_mb
+        if count:
+            params["mailboxes"] = count
+        if len(params) > 1:
+            call("mail_domain_edit", **params)
+
+
+def unassign(actor, kind, name):
+    if not is_admin(actor):
+        raise AccountError("yalnızca yönetici")
+    q("DELETE FROM owned WHERE kind = ? AND name = ?", (kind, name))
+
+
+def forget(kind, name):
+    """Kaynak silindiğinde sahiplik kaydını kaldır."""
+    q("DELETE FROM owned WHERE kind = ? AND name = ?", (kind, name))
+
+
+def provision(actor, username, email="", name="", password=None, role_="customer", disk_mb=0,
+              max_sites=0, max_mailboxes=0, domain="", php="8.3", site_quota_mb=None, mail=False,
+              mail_quota_mb=None, mailboxes=None, note=""):
+    """Hizmet satın alındığında: hesap + (isteğe bağlı) web alanı + e-posta alan adı.
+    Site açılamazsa hesap geri alınır; e-posta açılamazsa hesap ve site kalır, uyarı döner."""
+    acc, gen = create(actor, username, email, name, password, role_, disk_mb, max_sites, max_mailboxes, note)
+    out = {"account": acc, "password": gen, "site": None, "maildomain": None, "warnings": []}
+    if not domain:
+        return out
+    disk = acc["disk_mb"] or 0
+    if site_quota_mb is None:
+        site_quota_mb = (disk * 7 // 10 if mail else disk) if disk else 0
+    try:
+        out["site"] = add_site(actor, acc, domain, php, site_quota_mb)
+    except (AccountError, RuntimeError, OSError) as e:
+        q("DELETE FROM admins WHERE id = ?", (acc["id"],))
+        raise AccountError(f"web alanı oluşturulamadı, hesap açılmadı: {e}")
+    if mail:
+        if mail_quota_mb is None:
+            mail_quota_mb = max(100, disk - site_quota_mb) if disk else 1024
+        if mailboxes is None:
+            mailboxes = acc["max_mailboxes"] or 10
+        try:
+            out["maildomain"] = add_maildomain(actor, acc, out["site"], mail_quota_mb, mailboxes)
+        except (AccountError, RuntimeError, OSError) as e:
+            out["warnings"].append(f"e-posta alan adı oluşturulamadı: {e}")
+    return out
+
+
+# ---------------- tek tıkla giriş (SSO) ----------------
+
+def _h(tok):
+    return hashlib.sha256(tok.encode()).hexdigest()
+
+
+def sso_create(actor_name, target):
+    if (target["role"] or "admin") == "admin":
+        raise AccountError("yönetici hesaplarına tek tıkla giriş yapılamaz")
+    if target["suspended"]:
+        raise AccountError("hesap askıda")
+    tok = secrets.token_urlsafe(32)
+    now = int(time.time())
+    q("DELETE FROM sso_tokens WHERE expires < ?", (now,))
+    q("INSERT INTO sso_tokens(token_hash, account_id, expires, created_by) VALUES(?,?,?,?)",
+      (_h(tok), target["id"], now + SSO_TTL, actor_name[:64]))
+    return tok
+
+
+def sso_take(tok):
+    if not isinstance(tok, str) or not 20 <= len(tok) <= 100:
+        return None, None
+    h = _h(tok)
+    row = q("SELECT * FROM sso_tokens WHERE token_hash = ?", (h,), one=True)
+    q("DELETE FROM sso_tokens WHERE token_hash = ?", (h,))
+    if not row or row["expires"] < time.time():
+        return None, None
+    acc = get(row["account_id"])
+    if not acc or acc["suspended"] or (acc["role"] or "admin") == "admin":
+        return None, None
+    return acc, row["created_by"]
+
+
+# ---------------- API anahtarları ----------------
+
+def api_create(actor, name, ips=""):
+    if role(actor) == "customer":
+        raise AccountError("yetki yok")
+    ips = " ".join(x for x in re.split(r"[,\s]+", ips or "") if x)[:500]
+    if ips and not re.fullmatch(r"[0-9a-fA-F:./ ]+", ips):
+        raise AccountError("IP listesi geçersiz")
+    kid = secrets.token_hex(6)
+    sec = secrets.token_urlsafe(32)
+    q("INSERT INTO api_keys(id, name, secret_hash, account_id, ips, created) VALUES(?,?,?,?,?,?)",
+      (kid, (name or "API")[:60], _h(sec), uid(actor), ips, int(time.time())))
+    return f"hp_{kid}_{sec}"
+
+
+def api_keys(actor):
+    if is_admin(actor):
+        return q("SELECT k.*, a.username FROM api_keys k JOIN admins a ON a.id = k.account_id ORDER BY k.created")
+    return q("SELECT k.*, a.username FROM api_keys k JOIN admins a ON a.id = k.account_id "
+             "WHERE k.account_id = ? ORDER BY k.created", (uid(actor),))
+
+
+def api_delete(actor, kid):
+    row = q("SELECT * FROM api_keys WHERE id = ?", (kid,), one=True)
+    if not row or not (is_admin(actor) or row["account_id"] == uid(actor)):
+        raise AccountError("anahtar bulunamadı")
+    q("DELETE FROM api_keys WHERE id = ?", (kid,))
+
+
+def api_auth(header, ip):
+    """'Bearer hp_<id>_<secret>' -> hesap satırı veya None."""
+    import ipaddress
+    m = re.fullmatch(r"Bearer hp_([0-9a-f]{12})_([A-Za-z0-9_-]{20,80})", (header or "").strip())
+    if not m:
+        return None
+    row = q("SELECT * FROM api_keys WHERE id = ?", (m.group(1),), one=True)
+    if not row or not secrets.compare_digest(row["secret_hash"], _h(m.group(2))):
+        return None
+    if row["ips"]:
+        try:
+            addr = ipaddress.ip_address(ip)
+            if not any(addr in ipaddress.ip_network(n, strict=False) for n in row["ips"].split()):
+                return None
+        except ValueError:
+            return None
+    acc = get(row["account_id"])
+    if not acc or acc["suspended"] or (acc["role"] or "admin") == "customer":
+        return None
+    q("UPDATE api_keys SET last_used = ?, last_ip = ? WHERE id = ?", (int(time.time()), ip[:64], row["id"]))
+    d = dict(acc)
+    d["admin_id"] = acc["id"]
+    d["key_name"] = row["name"]
+    return d

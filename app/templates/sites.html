@@ -1,8 +1,9 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, ssl_badge %}
+{% from "_macros.html" import icon, ssl_badge, pkg_card %}
 {% block title %}Siteler{% endblock %}
 {% block crumb %}Siteler{% endblock %}
 {% block body %}
+{% if pkg %}{{ pkg_card(pkg) }}{% endif %}
 <section class="card">
   <div class="card-h"><h3>{{ icon("globe") }} Siteler <span class="count">{{ sites|length }}</span></h3>
     <input class="filter" type="search" placeholder="Ara..." data-filter="#site-table"></div>
@@ -15,7 +16,7 @@
     <td>{{ ssl_badge(x) }}</td>
     <td>{{ x.dbs }}</td>
     <td>{% if x.auto_backup %}<span class="badge ok">açık</span>{% else %}<span class="badge muted">kapalı</span>{% endif %}</td>
-    <td class="r muted">{{ x.disk|size }}</td>
+    <td class="r muted">{% if x.over_quota %}<span class="badge danger">kota aşıldı</span> {% endif %}{{ (x.usage if x.usage is not none else x.disk)|size }}{% if x.quota_mb %} / {{ x.quota_mb }} MB{% endif %}</td>
     <td class="r nowrap"><a class="btn ghost xs" href="/sites/{{ x.domain }}/files" title="Dosyalar">{{ icon("folder") }}</a>
       <a class="btn ghost xs" href="/sites/{{ x.domain }}/databases" title="Veritabanları">{{ icon("db") }}</a>
       <a class="btn ghost xs" href="/sites/{{ x.domain }}/backups" title="Yedekler">{{ icon("archive") }}</a></td>
@@ -30,6 +31,9 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label class="field span2"><span>Alan adı</span><input name="domain" placeholder="ornek.com veya alt.ornek.com" required pattern="[A-Za-z0-9.\-:/]{4,260}" autocomplete="off"></label>
     <label class="field"><span>PHP sürümü</span><select name="php">{% for v in versions %}<option value="{{ v }}" {% if v == "8.3" %}selected{% endif %}>PHP {{ v }}</option>{% endfor %}</select></label>
+    {% set free = (pkg.acc.disk_mb - pkg.alloc.disk) if pkg and pkg.acc.disk_mb else 0 %}
+    <label class="field"><span>Disk kotası (MB){% if pkg and pkg.acc.disk_mb %} · boş {{ [free, 0]|max }}{% elif not pkg %} · 0 = sınırsız{% endif %}</span>
+      <input name="quota_mb" type="number" min="{{ 50 if pkg and pkg.acc.disk_mb else 0 }}" {% if pkg and pkg.acc.disk_mb %}max="{{ [free, 0]|max }}" value="{{ [[free, 0]|max, 1024]|min }}" required{% else %}value="0"{% endif %}></label>
     <div class="field span3 checks">
       <label class="check"><input type="checkbox" name="create_db" value="1"> Bir MySQL veritabanı da oluştur</label>
       <label class="check"><input type="checkbox" name="wordpress" value="1"> Ardından WordPress kur</label>

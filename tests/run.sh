@@ -17,7 +17,7 @@ up() {
   mkdir -p /tmp/hp-test-conf && chmod 700 /tmp/hp-test-conf
   # ayrı yapılandırma dizini: testler canlı bildirim/uzak yedek ayarlarına dokunmaz
   HP_JOBS=/tmp/hp-test-jobs.json HP_SOCK=/run/hostpanel/test.sock HP_CONF_DIR=/tmp/hp-test-conf \
-    HP_NOTIFY_LOOP=0 HP_REMOTE_TEST_LOCAL=1 HP_UPDATE_UNIT=hostpanel-update-test HP_UPDATE_LOG=/tmp/hp-test-update.log \
+    HP_NOTIFY_LOOP=0 HP_QUOTA_LOOP=0 HP_REMOTE_TEST_LOCAL=1 HP_UPDATE_UNIT=hostpanel-update-test HP_UPDATE_LOG=/tmp/hp-test-update.log \
     nohup python3 $T/helper.py > /tmp/hp-test.log 2>&1 < /dev/null &
   cp /opt/hostpanel/data/panel.db /opt/hostpanel/data/panel-test.db
   chown hostpanel:hostpanel /opt/hostpanel/data/panel-test.db; chmod 600 /opt/hostpanel/data/panel-test.db
@@ -30,7 +30,9 @@ up() {
 import sys, time; sys.path.insert(0, "$T/app")
 from core import q, ph, init_db
 init_db()
-q("DELETE FROM admins WHERE username IN ('tester','gecici')")
+q("DELETE FROM admins WHERE username IN ('tester','gecici','acctadmin')")
+q("INSERT INTO admins(username,pw_hash,totp_secret,created,totp_last) VALUES(?,?,?,?,0)",
+  ("acctadmin", ph.hash("TestSifre12345"), "KRSXG5CTMVRXEZLUKRSXG5CT", int(time.time())))
 q("INSERT INTO admins(username,pw_hash,totp_secret,created,totp_last) VALUES(?,?,?,?,0)",
   ("tester", ph.hash("TestSifre12345"), "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP", int(time.time())))
 EOF
@@ -39,7 +41,7 @@ EOF
 down() {
   pkill -f "^python3 $T/helper.py" ; pkill -f "^/opt/hostpanel/venv/bin/python3 /opt/hostpanel/venv/bin/uvicorn main:app --app-dir $T" ; sleep 1
   rm -rf $T /opt/hostpanel/data/panel-test.db /run/hostpanel/test.sock /tmp/hp-test-conf /tmp/hp-test-update.log
-  for d in hptest hptest2 hpdemo hpclone; do rm -rf /var/backups/hostpanel/$d.invalid; rm -f /var/log/nginx/$d.invalid.*; done
+  for d in hptest hptest2 hpdemo hpclone hpcust1 hpcust2 hpcust1b; do rm -rf /var/backups/hostpanel/$d.invalid; rm -f /var/log/nginx/$d.invalid.*; done
   [ "${1:-}" = quiet ] || echo "test ortami kaldirildi"
 }
 
@@ -53,6 +55,9 @@ if [ "$WHAT" = helper ] || [ "$WHAT" = all ]; then
 fi
 if [ "$WHAT" = panel ] || [ "$WHAT" = all ]; then
   /opt/hostpanel/venv/bin/python $SRC/tests/t_panel.py || rc=1
+fi
+if [ "$WHAT" = accounts ] || [ "$WHAT" = all ]; then
+  /opt/hostpanel/venv/bin/python $SRC/tests/t_accounts.py || rc=1
 fi
 grep -q Traceback /tmp/hp-panel-test.log && { echo "PANEL LOGUNDA TRACEBACK:"; grep -B2 -A20 Traceback /tmp/hp-panel-test.log | head -60; rc=1; }
 grep -q Traceback /tmp/hp-test.log && { echo "HELPER LOGUNDA TRACEBACK:"; grep -A20 Traceback /tmp/hp-test.log | head -40; }

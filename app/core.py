@@ -17,7 +17,7 @@ from fastapi.templating import Jinja2Templates
 
 import helper_client as helper
 
-VERSION = "2.6.0"
+VERSION = "2.7.0"
 BASE = Path(__file__).resolve().parent
 DB = os.environ.get("HP_DB", "/opt/hostpanel/data/panel.db")
 SPOOL = Path(os.environ.get("HP_SPOOL", "/opt/hostpanel/data/spool"))
@@ -28,6 +28,22 @@ ph = PasswordHasher()
 DUMMY = ph.hash("dummy-password")
 DOMAIN_RE = re.compile(r"[a-z0-9.-]{4,253}")
 ADMINER = Path("/usr/share/hostpanel-adminer/index.php")
+
+
+def _panel_conf():
+    out = {}
+    try:
+        for line in Path(os.environ.get("HP_PANEL_CONF", "/etc/hostpanel/hostpanel.conf")).read_text().splitlines():
+            k, sep, v = line.partition("=")
+            if sep and k.strip() and not k.lstrip().startswith("#"):
+                out[k.strip()] = v.strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return out
+
+
+PANEL_CONF = _panel_conf()
+PANEL_DOMAIN = PANEL_CONF.get("PANEL_DOMAIN", "")
 
 templates = Jinja2Templates(directory=BASE / "templates")
 THEMES = [("auto", "Otomatik", "Sistemin açık/koyu ayarını izler"), ("light", "Açık", "Klasik indigo"),
@@ -78,6 +94,10 @@ def init_db():
         "sessions": [("ip", "TEXT"), ("ua", "TEXT"), ("created", "INTEGER"),
                      ("last_seen", "INTEGER")],
     }
+    import accounts
+    c.executescript(accounts.SCHEMA)
+    migrations["admins"] += accounts.ADMIN_COLS
+    migrations["sessions"].append(("impersonator", "TEXT"))
     for table, cols in migrations.items():
         have = _cols(c, table)
         for name, typ in cols:
@@ -108,11 +128,14 @@ def current(request):
     if not tok:
         return None
     th = token_hash(tok)
-    row = q("SELECT s.token_hash, s.csrf, s.expires, s.last_seen, a.id AS admin_id, a.username, a.theme "
+    row = q("SELECT s.token_hash, s.csrf, s.expires, s.last_seen, s.impersonator, a.id AS admin_id, a.username, "
+            "a.theme, COALESCE(a.role, 'admin') AS role, a.parent_id, a.suspended, a.name, a.email, "
+            "a.disk_mb, a.max_sites, a.max_mailboxes, a.totp_on "
             "FROM sessions s JOIN admins a ON a.id = s.admin_id WHERE s.token_hash = ?",
             (th,), one=True)
     now = int(time.time())
-    if not row or row["expires"] < now or (row["last_seen"] and now - row["last_seen"] > IDLE):
+    if not row or row["expires"] < now or (row["last_seen"] and now - row["last_seen"] > IDLE) \
+            or row["suspended"]:
         if row:
             q("DELETE FROM sessions WHERE token_hash = ?", (th,))
         return None
@@ -132,7 +155,65 @@ def need(request, csrf=None):
         raise Redirect("/login?next=" + _safe_next(request.url.path))
     if csrf is not None and not secrets.compare_digest(str(csrf), u["csrf"]):
         raise HTTPException(status_code=403, detail="Oturum doğrulaması (CSRF) başarısız. Sayfayı yenileyip tekrar dene.")
+    authorize(request, u)
     return u
+
+
+# ---------------- yetki (müşteri / bayi) ----------------
+# Yönetici her yere erişir. Müşteri ve bayi yalnızca aşağıdaki adreslere, alan adı içeren adreslerde de
+# yalnızca kendilerine (bayi: kendi müşterilerine) ait sitelere / e-posta alan adlarına erişir.
+_ALLOW = [re.compile(x) for x in (
+    r"/", r"/sites", r"/sites/[^/]+(/.*)?", r"/mail", r"/mail/domains", r"/mail/[^/]+(/.*)?",
+    r"/databases", r"/jobs", r"/jobs/[^/]+", r"/account(/.*)?", r"/logout", r"/impersonate/return")]
+_RESELLER = [re.compile(x) for x in (r"/customers(/.*)?",)]
+_SITE_ADMIN_ONLY = re.compile(r"/sites/[^/]+/(nginx|hardening|pool|clone|suspend)(/.*)?")
+_QUOTA_WRITE = re.compile(r"/sites/[^/]+/(files/(upload|save)|databases/[^/]+/import|apps/.*|backups/[^/]+/restore)")
+
+
+def authorize(request, u):
+    if (u["role"] or "admin") == "admin":
+        return
+    import accounts
+    path = request.url.path
+    if _SITE_ADMIN_ONLY.fullmatch(path):
+        raise HTTPException(status_code=403, detail="Bu ayar yalnızca sunucu yöneticisine açık.")
+    allowed = any(r.fullmatch(path) for r in _ALLOW) or \
+        (u["role"] == "reseller" and any(r.fullmatch(path) for r in _RESELLER))
+    if not allowed:
+        raise HTTPException(status_code=403, detail="Bu sayfa yalnızca sunucu yöneticisine açık.")
+    d = request.path_params.get("domain")
+    if path.startswith("/sites/"):
+        if not d or not accounts.owns(u, "site", d):
+            raise HTTPException(status_code=404)
+    elif path.startswith("/mail/") and path != "/mail/domains":
+        if not d or not accounts.owns(u, "maildomain", d):
+            raise HTTPException(status_code=404)
+    if request.method == "POST" and _QUOTA_WRITE.fullmatch(path):
+        try:
+            over = helper.call("site_get", domain=d).get("over_quota")
+        except (RuntimeError, OSError):
+            over = False
+        if over:
+            raise HTTPException(status_code=403, detail="Site disk kotasını aştı. Önce dosya silerek yer aç "
+                                "veya kotayı artır.")
+
+
+def open_session(request, row, impersonator=None):
+    """Hesap için yeni oturum aç; çerezi ayarlanmış yanıtı döndürmek çağırana kalır."""
+    tok = secrets.token_urlsafe(32)
+    now = int(time.time())
+    q("DELETE FROM sessions WHERE expires < ?", (now,))
+    q("INSERT INTO sessions(token_hash, admin_id, csrf, expires, ip, ua, created, last_seen, impersonator) "
+      "VALUES(?,?,?,?,?,?,?,?,?)",
+      (token_hash(tok), row["id"], secrets.token_urlsafe(24), now + TTL, ip_of(request),
+       request.headers.get("user-agent", "")[:200], now, now, impersonator))
+    q("UPDATE admins SET last_login = ? WHERE id = ?", (now, row["id"]))
+    return tok
+
+
+def set_cookie(resp, tok):
+    resp.set_cookie(COOKIE, tok, max_age=TTL, httponly=True, secure=True, samesite="strict", path="/")
+    return resp
 
 
 def _safe_next(path):
@@ -185,6 +266,9 @@ def back(request, fallback="/"):
 
 def render(request, _name, u=None, _status=200, **ctx):
     ctx["user"] = u["username"] if u else None
+    ctx["role"] = (u["role"] if u and "role" in u.keys() else "admin") or "admin"
+    ctx["impersonator"] = u["impersonator"] if u and "impersonator" in u.keys() else None
+    ctx["acct"] = u
     ctx["csrf"] = u["csrf"] if u else ""
     ctx["path"] = request.url.path
     ctx["version"] = VERSION

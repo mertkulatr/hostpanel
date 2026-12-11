@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Form, Request
 
+import accounts as A
 from core import act, audit, call, chk, need, put_secret, redirect, render
 
 router = APIRouter()
@@ -28,26 +29,31 @@ def site_or_back(request, u, d, tab, **ctx):
 def sites_page(request: Request):
     u = need(request)
     try:
-        sites = call("site_list")
+        sites = A.visible(u, "site", call("site_list"))
         versions = call("php_versions")
         info = call("server_info")
     except (RuntimeError, OSError) as e:
         return render(request, "sites.html", u, sites=[], versions=[], info={},
                       err=f"Helper hatası: {e}")
-    return render(request, "sites.html", u, sites=sites, versions=versions, info=info)
+    pkg = A.summary(A.get(u["admin_id"])) if not A.is_admin(u) else None
+    return render(request, "sites.html", u, sites=sites, versions=versions, info=info, pkg=pkg)
 
 
 @router.post("/sites")
 def site_create(request: Request, csrf: str = Form(""), domain: str = Form(""),
-                php: str = Form("8.3"), create_db: str = Form(""), wordpress: str = Form("")):
+                php: str = Form("8.3"), create_db: str = Form(""), wordpress: str = Form(""),
+                quota_mb: str = Form("")):
     u = need(request, csrf)
-    d = domain.strip().lower().removeprefix("http://").removeprefix("https://").strip("/")
-    if d.startswith("www."):
-        d = d[4:]
+    d = A.norm_domain(domain)
     try:
-        call("site_create", domain=d, php=php)
+        if A.is_admin(u):
+            call("site_create", domain=d, php=php)
+            if quota_mb.strip().isdigit() and int(quota_mb):
+                call("site_quota_set", domain=d, quota_mb=int(quota_mb))
+        else:
+            A.add_site(u, A.get(u["admin_id"]), d, php, int(quota_mb) if quota_mb.strip().isdigit() else 0)
         audit(u["username"], request, "site_create", d)
-    except (RuntimeError, OSError) as e:
+    except (A.AccountError, RuntimeError, OSError) as e:
         audit(u["username"], request, "site_create:HATA", f"{d} {e}")
         return redirect("/sites", err=str(e))
     if wordpress == "1":
@@ -74,6 +80,18 @@ def site_overview(request: Request, domain: str):
     except (RuntimeError, OSError):
         dns = None
     return site_or_back(request, u, d, "overview", dns=dns)
+
+
+@router.post("/sites/{domain}/quota")
+def site_quota(request: Request, domain: str, csrf: str = Form(""), quota_mb: str = Form("0")):
+    u = need(request, csrf)
+    d = chk(domain)
+    try:
+        A.set_resource(u, "site", d, int(quota_mb) if quota_mb.strip().isdigit() else 0)
+        audit(u["username"], request, "site_quota", f"{d} {quota_mb} MB")
+    except (A.AccountError, RuntimeError, OSError) as e:
+        return redirect(f"/sites/{d}", err=str(e))
+    return redirect(f"/sites/{d}", ok="Disk kotası kaydedildi")
 
 
 @router.get("/sites/{domain}/php")
@@ -181,6 +199,7 @@ def site_delete(request: Request, domain: str, csrf: str = Form(""), confirm: st
     try:
         r = call("site_delete", domain=d, delete_files=(delete_files == "1"),
                  delete_dbs=(delete_dbs == "1"))
+        A.forget("site", d)
         audit(u["username"], request, "site_delete",
               f"{d} files={delete_files == '1'} dbs={delete_dbs == '1'}")
         msg = f"{d} silindi"
@@ -242,9 +261,11 @@ def alias_add(request: Request, domain: str, csrf: str = Form(""), name: str = F
     u = need(request, csrf)
     d = chk(domain)
     try:
+        if not A.is_admin(u):
+            A.claimable(u, A.get(u["admin_id"]), A.norm_domain(name), "site")
         r = call("alias_add", domain=d, name=name, mode=mode)
         audit(u["username"], request, "alias_add", f"{d} + {r['name']} ({mode})")
-    except (RuntimeError, OSError) as e:
+    except (A.AccountError, RuntimeError, OSError) as e:
         audit(u["username"], request, "alias_add:HATA", f"{d} {name} {e}")
         return redirect(f"/sites/{d}/domains", err=str(e))
     msg = f"{r['name']} eklendi."

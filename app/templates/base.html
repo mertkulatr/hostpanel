@@ -20,6 +20,7 @@
     {{ nav("/sites", "globe", "Siteler") }}
     {{ nav("/databases", "db", "Veritabanları") }}
     {{ nav("/mail", "mail", "E-posta") }}
+    {% if role == "admin" %}
     {{ nav("/backups", "archive", "Yedekler") }}
     <div class="nav-h">Sunucu</div>
     {{ nav("/system", "server", "Sistem") }}
@@ -27,9 +28,17 @@
     {{ nav("/jobs", "list", "İşler") }}
     {% if adminer %}<a href="/adminer/" target="_blank" rel="noopener">{{ icon("db") }}<span>Adminer</span>{{ icon("external", "sm") }}</a>{% endif %}
     <div class="nav-h">Yönetim</div>
+    {{ nav("/customers", "users", "Müşteriler") }}
     {{ nav("/security", "shield", "Güvenlik") }}
-    {{ nav("/admins", "users", "Yöneticiler") }}
+    {{ nav("/admins", "user", "Yöneticiler") }}
     {{ nav("/settings", "settings", "Ayarlar") }}
+    {% else %}
+    {{ nav("/jobs", "list", "İşler") }}
+    {% if adminer %}<a href="/adminer/" target="_blank" rel="noopener">{{ icon("db") }}<span>Adminer</span>{{ icon("external", "sm") }}</a>{% endif %}
+    {% if role == "reseller" %}<div class="nav-h">Bayi</div>
+    {{ nav("/customers", "users", "Müşterilerim") }}{% endif %}
+    <div class="nav-h">Hesap</div>
+    {% endif %}
     {{ nav("/account", "user", "Hesabım") }}
   </nav>
   <div class="side-foot">
@@ -45,6 +54,8 @@
     <div class="crumb">{% block crumb %}{% endblock %}</div>
     <div class="top-actions">{% block actions %}{% endblock %}</div></div>{% endif %}
   <div class="content">
+  {% if impersonator %}<div class="alert info imp">{{ icon("user") }}<span><b>{{ user }}</b> hesabını <b>{{ impersonator }}</b> olarak görüntülüyorsun.</span>
+    <form method="post" action="/impersonate/return"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm">Kendi hesabıma dön</button></form></div>{% endif %}
   {% if ok %}<div class="alert ok">{{ icon("check") }}<span>{{ ok }}</span></div>{% endif %}
   {% if err %}<div class="alert err">{{ icon("alert") }}<span>{{ err }}</span></div>{% endif %}
   {% if secret %}

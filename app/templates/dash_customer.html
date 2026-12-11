@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, jobstate, pkg_card, meter %}
+{% block title %}Genel bakış{% endblock %}
+{% block crumb %}Genel bakış{% endblock %}
+{% block actions %}<a class="btn primary sm" href="/sites#yeni">{{ icon("plus") }} Yeni site</a>{% endblock %}
+{% block body %}
+<div class="site-head"><div><h1>Merhaba{% if acc.name %} {{ acc.name }}{% endif %}</h1>
+  <p class="muted">{{ "Bayi hesabı" if acc.role == "reseller" else "Barındırma hesabın" }}: web siteleri, veritabanları ve e-posta adreslerin.</p></div></div>
+{% set over = sm["items"]|selectattr("over")|list %}
+{% for x in over %}<div class="alert warn">{{ icon("alert") }}<span><b>{{ x.name }}</b> disk kotasını aştı. Dosya silerek yer aç veya kotayı artır.</span></div>{% endfor %}
+{{ pkg_card(sm) }}
+<div class="grid two">
+  <section class="card">
+    <div class="card-h"><h3>{{ icon("globe") }} Sitelerim</h3><a class="btn ghost sm" href="/sites">Tümü</a></div>
+    {% set sites = sm["items"]|selectattr("kind", "equalto", "site")|list %}
+    {% if sites %}<table class="table"><thead><tr><th>Alan adı</th><th>Kota</th></tr></thead><tbody>
+    {% for x in sites %}<tr><td><a class="strong" href="/sites/{{ x.name }}">{{ x.name }}</a>{% if x.suspended %} <span class="badge danger">askıda</span>{% endif %}</td>
+      <td class="w40">{{ meter((x.used / 1048576)|round(0)|int, x.quota_mb) }}</td></tr>{% endfor %}
+    </tbody></table>
+    {% else %}<div class="empty">Henüz site yok. <a href="/sites#yeni">İlk siteni oluştur</a>.</div>{% endif %}
+  </section>
+  <section class="card">
+    <div class="card-h"><h3>{{ icon("mail") }} E-posta alan adlarım</h3><a class="btn ghost sm" href="/mail">Tümü</a></div>
+    {% set md = sm["items"]|selectattr("kind", "equalto", "maildomain")|list %}
+    {% if md %}<table class="table"><thead><tr><th>Alan adı</th><th>Kutular</th><th>Kota</th></tr></thead><tbody>
+    {% for x in md %}<tr><td><a class="strong" href="/mail/{{ x.name }}">{{ x.name }}</a></td><td>{{ x.mailboxes }} / {{ x.count }}</td>
+      <td class="w40">{{ meter((x.used / 1048576)|round(0)|int, x.quota_mb) }}</td></tr>{% endfor %}
+    </tbody></table>
+    {% else %}<div class="empty">E-posta alan adı yok. <a href="/mail">Sitene e-posta ekle</a>.</div>{% endif %}
+  </section>
+</div>
+{% if sm.children %}
+<section class="card"><div class="card-h"><h3>{{ icon("users") }} Müşterilerim</h3><a class="btn ghost sm" href="/customers">Yönet</a></div>
+  <table class="table"><tbody>{% for c in sm.children %}<tr><td><a class="strong" href="/customers/{{ c.acc.id }}">{{ c.acc.username }}</a></td>
+    <td class="w40">{{ meter(c.alloc.disk, c.acc.disk_mb) }}</td></tr>{% endfor %}</tbody></table></section>
+{% endif %}
+<div class="grid two">
+  <section class="card"><div class="card-h"><h3>{{ icon("list") }} Son işler</h3><a class="btn ghost sm" href="/jobs">Tümü</a></div>
+    {% if jobs %}<table class="table compact"><tbody>{% for j in jobs %}<tr><td><a href="/jobs/{{ j.id }}">{{ j.title }}</a></td><td>{{ jobstate(j.status) }}</td><td class="muted">{{ j.started|ago }}</td></tr>{% endfor %}</tbody></table>
+    {% else %}<div class="empty">Henüz iş yok.</div>{% endif %}</section>
+  <section class="card"><div class="card-h"><h3>{{ icon("clock") }} Son hareketler</h3></div>
+    <table class="table compact"><tbody>{% for e in events %}<tr><td class="muted">{{ e.ts|ago }}</td><td><span class="badge muted">{{ e.action }}</span></td><td class="muted ellip">{{ e.detail or "" }}</td></tr>{% endfor %}</tbody></table></section>
+</div>
+{% endblock %}

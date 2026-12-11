@@ -484,6 +484,11 @@ def a_site_delete(p):
     run(["crontab", "-r", "-u", u])
     run(["pkill", "-u", u])
     time.sleep(0.5)
+    try:
+        import hp_quota
+        hp_quota.clear(u)
+    except Exception:  # noqa: BLE001
+        pass
     run(["userdel", u])
     if st.get("ssl"):
         run(["certbot", "delete", "--cert-name", d, "--non-interactive"], timeout=120)
@@ -591,7 +596,10 @@ def a_site_list(p):
                         "created": st.get("created"),
                         "auto_backup": st.get("backup", {}).get("auto", False),
                         "suspended": bool(st.get("suspended")),
-                        "aliases": len(st.get("aliases", []))})
+                        "aliases": len(st.get("aliases", [])),
+                        "alias_names": [x.get("name") for x in st.get("aliases", []) if isinstance(x, dict)],
+                        "quota_mb": st.get("quota_mb", 0), "usage": st.get("usage_bytes"),
+                        "over_quota": bool(st.get("over_quota"))})
         except Exception:
             pass
     return out
@@ -606,6 +614,8 @@ def a_site_get(p):
             "custom": (CUSTOM_DIR / f"{d}.conf").read_text(),
             "versions": installed_php(), "dbs": st["dbs"], "backup": st["backup"], "cron": st["cron"],
             "aliases": st.get("aliases", []), "suspended": bool(st.get("suspended")),
+            "quota_mb": st.get("quota_mb", 0), "usage": st.get("usage_bytes"),
+            "over_quota": bool(st.get("over_quota")),
             "suspended_at": st.get("suspended_at"), "suspend_note": st.get("suspend_note", ""),
             "protected": [{"id": x["id"], "path": x["path"], "users": sorted(x["users"])}
                           for x in st.get("protected", [])],

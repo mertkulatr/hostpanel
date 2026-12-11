@@ -47,9 +47,9 @@ async def on_http_error(request: Request, exc: StarletteHTTPException):
                   message=msg)
 
 
-from routes import auth, dashboard, sites, files, databases, backups, mail, system, admin, settings  # noqa: E402
+from routes import auth, dashboard, sites, files, databases, backups, mail, system, admin, settings, customers, api  # noqa: E402
 
-for r in (auth, dashboard, sites, files, databases, backups, mail, system, admin, settings):
+for r in (auth, dashboard, sites, files, databases, backups, mail, system, admin, settings, customers, api):
     app.include_router(r.router)
 
 __all__ = ["app", "core", "HTTPException"]
