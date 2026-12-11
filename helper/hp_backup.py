@@ -254,9 +254,26 @@ def _scheduled(job):
             failed.append(st["domain"])
             job.log(f"{st['domain']}: HATA {e}")
     panel_backup(job)
+    import hp_notify
+    import hp_remote
+    remote = None
+    rc_conf = hp_remote.load_conf()
+    if rc_conf["enabled"]:
+        job.log("Uzak yedeğe kopyalanıyor...")
+        try:
+            remote = hp_remote.sync(job, rc_conf)
+        except HelperError as e:
+            job.log(f"Uzak yedek HATA: {e}")
+            failed.append("uzak yedek")
+            hp_notify.alert("backup", "remote", "Uzak yedek başarısız",
+                            f"Yedekler uzak hedefe kopyalanamadı:\n{e}\n\nPanelde Ayarlar > Uzak yedek "
+                            "bölümünden bağlantıyı test edebilirsin.", every=20 * 3600)
     if failed:
-        raise HelperError("basarisiz siteler: " + ", ".join(failed))
-    return {"sites": len(sites)}
+        hp_notify.alert("backup", "backup:" + ",".join(failed), "Otomatik yedekleme başarısız",
+                        "Gece yedeklemesinde hata olan: " + ", ".join(failed)
+                        + "\n\nAyrıntılar panelde İşler sayfasında.", every=20 * 3600)
+        raise HelperError("basarisiz: " + ", ".join(failed))
+    return {"sites": len(sites), "remote": remote}
 
 
 def panel_backup(job):

@@ -70,6 +70,9 @@ find "$DST/app" "$DST/helper" -type d -exec chmod 755 {} +
 find "$DST/app" "$DST/helper" -type f -exec chmod 644 {} +
 
 say "4/6 Bağımlılıklar"
+# 2.5+: uzak yedek için rclone (yoksa kurmayı dene; başarısızlık yayını durdurmaz)
+command -v rclone >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=120 \
+  --no-install-recommends rclone >/dev/null 2>&1 || echo "   (rclone kurulamadı; uzak yedek için: apt install rclone)"
 REQ=requirements.lock.txt
 "$DST/venv/bin/python" -c 'import sys; sys.exit(sys.version_info < (3, 11))' || REQ=requirements.txt
 "$DST/venv/bin/pip" install -q -r "$SRC/$REQ" 2>&1 | grep -v 'already satisfied' || true

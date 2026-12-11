@@ -1,0 +1,61 @@
+{% extends "settings_base.html" %}
+{% from "_macros.html" import icon %}
+{% block settings %}
+<div class="grid two">
+<section class="card">
+  <div class="card-h"><h3>{{ icon("server") }} Sürüm</h3>
+    <form method="post" action="/settings/update/check"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="btn sm">{{ icon("refresh") }} Şimdi kontrol et</button></form></div>
+  <dl class="kv">
+    <dt>Kurulu sürüm</dt><dd><b>{{ st.version or version }}</b>{% if st.head %} <code>{{ st.head }}</code>{% endif %}</dd>
+    {% if st.supported %}
+    <dt>GitHub</dt><dd>{% if st.remote_version %}<b>{{ st.remote_version }}</b> {% endif %}{% if st.remote_head %}<code>{{ st.remote_head }}</code>{% endif %}
+      {% if st.available %}<span class="badge info">{{ st.behind }} yeni değişiklik</span>{% elif st.behind == 0 %}<span class="badge ok">güncel</span>{% endif %}</dd>
+    <dt>Depo</dt><dd class="sm">{{ st.remote or "-" }} <span class="muted">({{ st.branch or "?" }})</span></dd>
+    {% endif %}
+    <dt>Son kontrol</dt><dd>{{ st.checked|ago if st.checked else "-" }}</dd>
+  </dl>
+  {% if st.error %}<div class="alert warn mt">{{ icon("alert") }}<span>{{ st.error }}</span></div>{% endif %}
+  {% if st.dirty %}<div class="alert warn mt">{{ icon("alert") }}<span>Kaynak depoda (<code>{{ st.src }}</code>) kaydedilmemiş değişiklikler var. Panelden güncelleme, bu değişiklikleri korumak için kapalı.</span></div>{% endif %}
+  {% if st.ahead %}<p class="hint">Yerel depo GitHub'dan {{ st.ahead }} commit ileride.</p>{% endif %}
+  <p class="hint">Panel her 6 saatte bir GitHub'ı kontrol eder. Bildirimler açıksa yeni sürüm çıktığında e-posta gelir.</p>
+</section>
+
+<section class="card">
+  <div class="card-h"><h3>{{ icon("download") }} Güncelle</h3></div>
+  {% if st.running %}
+    <p><span class="spin"></span> Güncelleme çalışıyor...</p>
+  {% elif st.available %}
+    <p>Güncelleme önce panelin ve veritabanının <b>yedeğini alır</b>, yeni kodu yayınlar ve sağlık kontrolü yapar.
+       Bir sorun olursa otomatik olarak önceki sürüme döner. Siteler ve e-posta etkilenmez; panel birkaç saniye yeniden başlar.</p>
+    <form method="post" action="/settings/update/apply"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="check"><input type="checkbox" name="confirm" value="1" required> Güncellemeyi başlat</label>
+      <button class="btn primary">{{ icon("download") }} {{ st.remote_version or "Son sürüme" }} güncelle</button></form>
+  {% else %}
+    <p class="muted">Yüklenecek yeni sürüm yok.</p>
+    {% if st.supported and not st.dirty %}
+    <details class="mt"><summary class="muted sm">Mevcut sürümü yeniden yayınla</summary>
+      <form method="post" action="/settings/update/apply" class="mt"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="redeploy" value="1">
+        <label class="check sm"><input type="checkbox" name="confirm" value="1" required> Onaylıyorum</label>
+        <button class="btn sm">{{ icon("refresh") }} Yeniden yayınla</button></form></details>
+    {% endif %}
+  {% endif %}
+</section>
+</div>
+
+{% if st.commits %}
+<section class="card">
+  <div class="card-h"><h3>{{ icon("list") }} Yeni değişiklikler</h3><span class="count">{{ st.commits|length }}</span></div>
+  <div class="table-wrap"><table class="table compact"><tbody>
+  {% for c in st.commits %}<tr><td class="w1"><code>{{ c.hash }}</code></td><td>{{ c.subject }}</td><td class="r muted nowrap sm">{{ c.time|dt }}</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+{% endif %}
+
+<section class="card" data-update-log {% if st.running %}data-running="1"{% endif %}>
+  <div class="card-h"><h3>{{ icon("terminal") }} Son güncelleme kaydı</h3><span data-update-state></span></div>
+  <pre class="log tall" data-update-pre>Yükleniyor...</pre>
+  <p class="hint" data-update-done hidden><a href="/settings/update">Sayfayı yenile</a></p>
+</section>
+{% endblock %}

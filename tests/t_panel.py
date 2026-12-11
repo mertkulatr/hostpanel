@@ -266,6 +266,50 @@ check("yeni yonetici QR", "<svg" in text and "2FA anahtarı" in text)
 aid = re.findall(r'/admins/(\d+)/delete" class="inline" data-confirm="gecici', text)
 post(f"/admins/{aid[0]}/delete", {}) if aid else check("gecici admin id", False)
 
+# 2.5: temalar
+for t in ("lavanta", "nane", "seftali", "gokyuzu", "gece", "dark", "light"):
+    loc = post("/account/theme", {"theme": t})
+    code, h, text = get("/account")
+    check(f"tema {t} uygulandi", f'data-theme="{t}"' in text)
+check("acik temada color-scheme light", 'content="light"' in get("/")[2])  # son tema: light
+loc = req("POST", "/account/theme", {"csrf": CSRF, "theme": "<script>"})[1].get("location", "")
+check("gecersiz tema reddedildi", "err=" in loc)
+post("/account/theme", {"theme": "auto"})
+check("otomatik tema", 'data-theme="auto"' in get("/")[2] and 'content="light dark"' in get("/")[2])
+check("CSS'te tema paletleri", '[data-theme="lavanta"]' in get("/static/style.css")[2])
+
+# 2.5: ayarlar
+check("menude Ayarlar", 'href="/settings"' in get("/")[2])
+get("/settings", 303)
+code, h, text = get("/settings/update")
+check("guncelleme sayfasi", "Kurulu sürüm" in text and "data-update-log" in text)
+code, h, text = get("/settings/update/log.json")
+check("guncelleme kaydi json", text.startswith("{") and '"running"' in text)
+code, h, text = get("/settings/notify")
+check("bildirim sayfasi", "SMTP sunucusu" in text and "Panele her giriş" in text)
+loc = req("POST", "/settings/notify", {"csrf": CSRF, "enabled": "1", "to": "yanlis-adres", "host": "x.example.com"})[1].get("location", "")
+check("gecersiz bildirim ayari reddedildi", "err=" in loc)
+loc = post("/settings/notify", {"to": "admin@example.com", "host": "smtp.example.com", "port": "587",
+                                "security": "starttls", "user": "admin@example.com", "password": "PanelSmtp1",
+                                "from": "admin@example.com", "verify": "1", "ev_ssl": "1", "ev_disk": "1"})
+check("bildirim ayari kaydedildi", "ok=" in loc)
+code, h, text = get("/settings/notify")
+check("smtp sifresi sayfada yok", "PanelSmtp1" not in text and "kayıtlı" in text)
+code, h, text = get("/settings/remote")
+check("uzak yedek sayfasi", "Hedef türü" in text and "ssh-ed25519" in text)
+loc = post("/settings/remote", {"type": "s3", "path": "yedek", "keep_days": "14", "s3_provider": "Wasabi",
+                                "s3_endpoint": "https://s3.wasabisys.com", "s3_bucket": "hp-yedek",
+                                "s3_access_key": "KEYID123", "s3_secret_key": "S3cretKeyValue"})
+check("uzak yedek ayari kaydedildi", "ok=" in loc)
+code, h, text = get("/settings/remote")
+check("s3 gizli anahtari sayfada yok", "S3cretKeyValue" not in text and "hp-yedek" in text)
+loc = req("POST", "/settings/remote", {"csrf": CSRF, "type": "s3", "s3_bucket": "X", "s3_access_key": "k"})[1].get("location", "")
+check("gecersiz uzak yedek reddedildi", "err=" in loc)
+loc = req("POST", "/settings/update/apply", {"csrf": CSRF})[1].get("location", "")
+check("onaysiz guncelleme reddedildi", "err=" in loc)
+req("POST", "/settings/notify", {"csrf": CSRF, "to": "", "host": ""})
+check("genel bakis (guncelleme bilgisiyle)", get("/")[0] == 200)
+
 # servis (izinsiz)
 loc = req("POST", "/system/service", {"csrf": CSRF, "name": "ssh", "action": "stop"})[1].get("location", "")
 check("izinsiz servis islemi reddedildi", "err=" in loc)

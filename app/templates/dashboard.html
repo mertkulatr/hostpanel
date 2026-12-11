@@ -5,6 +5,7 @@
 {% block actions %}<a class="btn primary sm" href="/sites#yeni">{{ icon("plus") }} Yeni site</a>{% endblock %}
 {% block body %}
 {% for w in warn %}<div class="alert warn">{{ icon("alert") }}<span>{{ w }}</span></div>{% endfor %}
+{% if upd and upd.available %}<div class="alert info">{{ icon("download") }}<span>Yeni Hostpanel sürümü var: <b>{{ upd.remote_version or upd.remote_head }}</b> ({{ upd.behind }} değişiklik). <a href="/settings/update">Güncelle</a></span></div>{% endif %}
 {% if s %}
 <div class="stats" data-live="/system/status.json">
   <div class="stat"><div class="stat-h">{{ icon("activity") }} CPU</div>

@@ -1,0 +1,54 @@
+{% extends "settings_base.html" %}
+{% from "_macros.html" import icon %}
+{% block settings %}
+{% if n %}
+{% set c = n.conf %}
+<form method="post" action="/settings/notify"><input type="hidden" name="csrf" value="{{ csrf }}">
+<div class="grid two">
+<section class="card">
+  <div class="card-h"><h3>{{ icon("mail") }} E-posta bildirimleri</h3>
+    {% if c.enabled %}<span class="badge ok">açık</span>{% else %}<span class="badge">kapalı</span>{% endif %}</div>
+  <label class="check"><input type="checkbox" name="enabled" value="1" {% if c.enabled %}checked{% endif %}> Bildirimleri gönder</label>
+  <label class="field"><span>Alıcılar (virgülle, en fazla 5)</span><input name="to" value="{{ c.to|join(', ') }}" placeholder="sen@ornek.com"></label>
+  <h4>Ne zaman?</h4>
+  {% for k, label in n.events.items() %}
+    <label class="check"><input type="checkbox" name="ev_{{ k }}" value="1" {% if c.events[k] %}checked{% endif %}> {{ label }}</label>
+  {% endfor %}
+  <label class="field mt"><span>Disk uyarı eşiği (% boş alanın altında)</span><input class="num" name="disk_pct" type="number" min="1" max="50" value="{{ c.disk_pct }}"></label>
+  <p class="hint">Kontroller saatte bir yapılır. Aynı sorun için en fazla günde bir e-posta gönderilir.</p>
+</section>
+<section class="card">
+  <div class="card-h"><h3>{{ icon("server") }} SMTP sunucusu</h3></div>
+  <div class="form-grid two-col">
+    <label class="field span2"><span>Sunucu</span><input name="host" value="{{ c.smtp.host }}" placeholder="mail.ornek.com" autocomplete="off"></label>
+    <label class="field"><span>Port</span><input name="port" type="number" min="1" max="65535" value="{{ c.smtp.port }}"></label>
+    <label class="field"><span>Güvenlik</span><select name="security">
+      {% for v, l in [("starttls", "STARTTLS (587)"), ("ssl", "SSL/TLS (465)"), ("none", "Yok (25)")] %}<option value="{{ v }}" {% if c.smtp.security == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
+    <label class="field"><span>Kullanıcı adı</span><input name="user" value="{{ c.smtp.user }}" autocomplete="off"></label>
+    <label class="field"><span>Şifre</span><input name="password" type="password" autocomplete="new-password" placeholder="{{ '•••••• kayıtlı (değiştirmek için yaz)' if c.smtp.has_password else '' }}"></label>
+    <label class="field span2"><span>Gönderen adresi</span><input name="from" value="{{ c.smtp['from'] }}" placeholder="panel@ornek.com"></label>
+  </div>
+  <label class="check sm"><input type="checkbox" name="verify" value="1" {% if c.smtp.verify %}checked{% endif %}> Sunucu sertifikasını doğrula</label>
+  {% if c.smtp.has_password %}<label class="check sm"><input type="checkbox" name="clear_password" value="1"> Kayıtlı şifreyi sil</label>{% endif %}
+  <p class="hint">Bu sunucuda mailcow varsa bir posta kutusu açıp onun adresini ve şifresini kullanabilirsin
+    (sunucu: posta sunucusunun adı, port 587, STARTTLS). Gmail için uygulama şifresi gerekir.</p>
+</section>
+</div>
+<div class="row wrap mb"><button class="btn primary">{{ icon("check") }} Kaydet</button></div>
+</form>
+<div class="row wrap mb">
+  <form method="post" action="/settings/notify/test"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">{{ icon("mail") }} Test e-postası gönder</button></form>
+  <form method="post" action="/settings/notify/check"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">{{ icon("activity") }} Şimdi kontrol et</button></form>
+</div>
+<section class="card">
+  <div class="card-h"><h3>{{ icon("clock") }} Son bildirimler</h3></div>
+  {% if n.log %}
+  <div class="table-wrap"><table class="table compact"><tbody>
+  {% for l in n.log %}<tr><td class="nowrap muted sm w1">{{ l.ts|dt }}</td>
+    <td>{% if l.ok %}<span class="badge ok">gönderildi</span>{% else %}<span class="badge danger">hata</span>{% endif %}</td>
+    <td>{{ l.subject }}{% if l.error %}<div class="sm text-danger">{{ l.error }}</div>{% endif %}</td></tr>{% endfor %}
+  </tbody></table></div>
+  {% else %}<p class="empty">Henüz bildirim gönderilmedi.</p>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,106 @@
+{% extends "settings_base.html" %}
+{% from "_macros.html" import icon, copy %}
+{% block settings %}
+{% if r %}
+{% if not r.rclone %}<div class="alert warn">{{ icon("alert") }}<span><code>rclone</code> kurulu değil. Sunucuda <code>sudo apt install rclone</code> çalıştır.</span></div>{% endif %}
+<form method="post" action="/settings/remote" data-remote-form><input type="hidden" name="csrf" value="{{ csrf }}">
+<div class="grid two">
+<section class="card">
+  <div class="card-h"><h3>{{ icon("archive") }} Uzak yedek</h3>
+    {% if r.enabled %}<span class="badge ok">açık</span>{% else %}<span class="badge">kapalı</span>{% endif %}</div>
+  <p class="muted">Gece alınan site ve panel yedekleri ayrıca başka bir sunucuya veya bulut depolamaya kopyalanır.
+    Bu sunucu tamamen kaybolsa bile yedeklerin güvende olur.</p>
+  <label class="check"><input type="checkbox" name="enabled" value="1" {% if r.enabled %}checked{% endif %}> Her gece yedeklerden sonra uzağa kopyala</label>
+  <h4>Hedef türü</h4>
+  <div class="opt-list">
+    <label class="opt"><input type="radio" name="type" value="sftp" {% if r.type == "sftp" %}checked{% endif %} data-remote-type>
+      <span><b>SFTP / SSH sunucusu</b><small>Başka bir VPS, NAS veya Hetzner Storage Box</small></span></label>
+    <label class="opt"><input type="radio" name="type" value="s3" {% if r.type == "s3" %}checked{% endif %} data-remote-type>
+      <span><b>S3 uyumlu depolama</b><small>Amazon S3, Cloudflare R2, Backblaze B2, Wasabi, MinIO</small></span></label>
+    {% if r.test_local %}<label class="opt"><input type="radio" name="type" value="local" {% if r.type == "local" %}checked{% endif %} data-remote-type>
+      <span><b>Yerel (test)</b><small>yalnızca testler</small></span></label>{% endif %}
+  </div>
+  <div class="form-grid two-col mt">
+    <label class="field"><span>Uzak klasör</span><input name="path" value="{{ r.path }}"></label>
+    <label class="field"><span>Uzakta saklama (gün, 0 = sınırsız)</span><input name="keep_days" type="number" min="0" max="3650" value="{{ r.keep_days }}"></label>
+  </div>
+</section>
+
+<section class="card">
+  <div data-remote-for="sftp" {% if r.type != "sftp" %}hidden{% endif %}>
+    <div class="card-h"><h3>{{ icon("server") }} SFTP bağlantısı</h3></div>
+    <div class="form-grid two-col">
+      <label class="field"><span>Sunucu</span><input name="sftp_host" value="{{ r.sftp.host }}" placeholder="yedek.ornek.com" autocomplete="off"></label>
+      <label class="field"><span>Port</span><input name="sftp_port" type="number" min="1" max="65535" value="{{ r.sftp.port }}"></label>
+      <label class="field"><span>Kullanıcı</span><input name="sftp_user" value="{{ r.sftp.user }}" autocomplete="off"></label>
+      <label class="field"><span>Kimlik doğrulama</span><select name="sftp_auth">
+        <option value="key" {% if r.sftp.auth == "key" %}selected{% endif %}>SSH anahtarı (önerilen)</option>
+        <option value="password" {% if r.sftp.auth == "password" %}selected{% endif %}>Şifre</option></select></label>
+      <label class="field span2"><span>Şifre (yalnızca şifre seçiliyse)</span><input name="sftp_password" type="password" autocomplete="new-password" placeholder="{{ '•••••• kayıtlı' if r.sftp.has_pass else '' }}"></label>
+    </div>
+    <h4>{{ icon("key") }} Panelin SSH anahtarı</h4>
+    <p class="sm muted">Anahtarla bağlanmak için bunu uzak sunucuda <code>~/.ssh/authorized_keys</code> dosyasına ekle:</p>
+    <pre class="log">{{ r.pubkey }}</pre>
+    <p>{{ copy(r.pubkey) }} <span class="muted sm">Anahtarı kopyala</span></p>
+    {% if r.host_keys %}<p class="sm muted">Kayıtlı sunucu parmak izi: {% for k in r.host_keys %}<code>{{ k }}</code> {% endfor %}</p>{% endif %}
+  </div>
+  <div data-remote-for="s3" {% if r.type != "s3" %}hidden{% endif %}>
+    <div class="card-h"><h3>{{ icon("server") }} S3 bağlantısı</h3></div>
+    <div class="form-grid two-col">
+      <label class="field span2"><span>Sağlayıcı</span><select name="s3_provider">{% for k, l in r.providers.items() %}<option value="{{ k }}" {% if r.s3.provider == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
+      <label class="field span2"><span>Endpoint (AWS dışındakiler için)</span><input name="s3_endpoint" value="{{ r.s3.endpoint }}" placeholder="https://&lt;hesap&gt;.r2.cloudflarestorage.com"></label>
+      <label class="field"><span>Bucket</span><input name="s3_bucket" value="{{ r.s3.bucket }}"></label>
+      <label class="field"><span>Bölge</span><input name="s3_region" value="{{ r.s3.region }}" placeholder="auto / eu-central-1"></label>
+      <label class="field"><span>Erişim anahtarı (Access key)</span><input name="s3_access_key" value="{{ r.s3.access_key }}" autocomplete="off"></label>
+      <label class="field"><span>Gizli anahtar (Secret key)</span><input name="s3_secret_key" type="password" autocomplete="new-password" placeholder="{{ '•••••• kayıtlı' if r.s3.has_secret else '' }}"></label>
+    </div>
+    <p class="hint">Yalnızca bu bucket'a yazma izni olan bir anahtar oluşturman önerilir.</p>
+  </div>
+  {% if r.test_local %}<div data-remote-for="local" {% if r.type != "local" %}hidden{% endif %}>
+    <label class="field"><span>Test dizini</span><input name="local_dir" value="{{ r.local.dir }}"></label></div>{% endif %}
+</section>
+</div>
+<div class="row wrap mb"><button class="btn primary">{{ icon("check") }} Kaydet</button></div>
+</form>
+
+<div class="grid two">
+<section class="card">
+  <div class="card-h"><h3>{{ icon("activity") }} Durum</h3></div>
+  {% set l = r.last %}
+  {% if l and l.ts %}
+  <dl class="kv"><dt>Son eşitleme</dt><dd>{{ l.ts|dt }} ({{ l.ts|ago }})</dd>
+    <dt>Sonuç</dt><dd>{% if l.ok %}<span class="badge ok">başarılı</span> {{ l.msg }}{% else %}<span class="badge danger">hata</span> <span class="sm">{{ l.msg }}</span>{% endif %}</dd>
+    {% if l.ok and l.files is not none %}<dt>Uzakta</dt><dd>{{ l.files }} dosya, {{ l.bytes|size }}</dd>{% endif %}</dl>
+  {% else %}<p class="muted">Henüz eşitleme yapılmadı.</p>{% endif %}
+  <div class="row wrap mt">
+    <form method="post" action="/settings/remote/test"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">{{ icon("check") }} Bağlantıyı test et</button></form>
+    {% if r.enabled %}<form method="post" action="/settings/remote/sync"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">{{ icon("upload") }} Şimdi eşitle</button></form>
+    <a class="btn ghost" href="/settings/remote?files=1">{{ icon("list") }} Uzaktaki yedekler</a>{% endif %}
+  </div>
+</section>
+<section class="card">
+  <div class="card-h"><h3>{{ icon("settings") }} Gelişmiş</h3></div>
+  <div class="row wrap">
+    <form method="post" action="/settings/remote/newkey" data-confirm="Yeni anahtar oluşturulursa eski anahtar çalışmaz. Uzak sunucuya yeni anahtarı eklemen gerekir. Devam?"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm">{{ icon("key") }} Yeni SSH anahtarı</button></form>
+    {% if r.host_keys %}<form method="post" action="/settings/remote/forget-host"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm">{{ icon("x") }} Sunucu parmak izini unut</button></form>{% endif %}
+  </div>
+  <p class="hint">Sunucu parmak izi ilk bağlantıda kaydedilir; sonradan değişirse bağlantı reddedilir (araya girme saldırılarına karşı).</p>
+</section>
+</div>
+
+{% if listing is not none or lerr %}
+<section class="card" id="files">
+  <div class="card-h"><h3>{{ icon("archive") }} Uzaktaki yedekler</h3>{% if listing %}<span class="count">{{ listing.files|length }}</span>{% endif %}</div>
+  {% if lerr %}<div class="alert err">{{ icon("alert") }}<span>{{ lerr }}</span></div>
+  {% elif listing.files %}
+  <input class="filter mb" placeholder="Filtrele..." data-filter="#remote-files">
+  <div class="table-wrap"><table class="table compact" id="remote-files"><thead><tr><th>Dosya</th><th class="r">Boyut</th><th>Tarih</th><th></th></tr></thead><tbody>
+  {% for f in listing.files %}<tr><td class="mono sm">{{ f.path }}</td><td class="r nowrap">{{ f.size|size }}</td><td class="nowrap muted sm">{{ f.time|replace("T", " ") }}</td>
+    <td class="r"><form method="post" action="/settings/remote/fetch" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="path" value="{{ f.path }}">
+      <button class="btn xs" title="Sunucuya indir; sonra sitenin Yedekler sekmesinden geri yüklenebilir">{{ icon("download") }} Sunucuya indir</button></form></td></tr>{% endfor %}
+  </tbody></table></div>
+  {% else %}<p class="empty">Uzakta yedek yok.</p>{% endif %}
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}

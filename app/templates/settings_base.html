@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+{% block title %}Ayarlar{% endblock %}
+{% block crumb %}<a href="/settings">Ayarlar</a>{% endblock %}
+{% block body %}
+<div class="site-head"><div><h1>Ayarlar</h1><p class="muted">Panel güncellemeleri, e-posta bildirimleri ve uzak yedek</p></div></div>
+{% set tabs = [("update", "Güncelleme", "refresh"), ("notify", "Bildirimler", "mail"), ("remote", "Uzak yedek", "archive")] %}
+<nav class="tabs">{% for t, label, ic in tabs %}<a href="/settings/{{ t }}" class="{% if tab == t %}active{% endif %}">{{ icon(ic) }}{{ label }}</a>{% endfor %}</nav>
+{% block settings %}{% endblock %}
+{% endblock %}

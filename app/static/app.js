@@ -177,4 +177,53 @@
       }).catch(() => { });
     }, 5000);
   }
+
+  // Seçince hemen gönderilen formlar (tema seçici); temayı anında önizle
+  $$("form[data-autosubmit]").forEach((f) => {
+    f.addEventListener("change", (e) => {
+      if (e.target.name === "theme") document.documentElement.dataset.theme = e.target.value;
+      if (f.requestSubmit) f.requestSubmit(); else f.submit();
+    });
+  });
+
+  // Uzak yedek: hedef türüne göre alanları göster
+  const rtypes = $$("[data-remote-type]");
+  if (rtypes.length) {
+    const upd = () => {
+      const cur = (rtypes.find((r) => r.checked) || rtypes[0]).value;
+      $$("[data-remote-for]").forEach((el) => { el.hidden = el.dataset.remoteFor !== cur; });
+    };
+    rtypes.forEach((r) => r.addEventListener("change", upd)); upd();
+  }
+
+  // Panel güncellemesi: kaydı canlı izle, bitince sayfayı yenile
+  const ul = $("[data-update-log]");
+  if (ul) {
+    const pre = $("[data-update-pre]", ul), state = $("[data-update-state]", ul);
+    let wasRunning = ul.dataset.running === "1", misses = 0;
+    const tick = () => {
+      fetch("/settings/update/log.json", { credentials: "same-origin" }).then((r) => {
+        if (r.redirected || r.url.indexOf("/login") >= 0) { location.reload(); return null; }
+        return r.json();
+      }).then((d) => {
+        if (!d) return;
+        if (d.error) { misses++; state.innerHTML = '<span class="badge info"><span class="spin"></span> panel yeniden başlıyor</span>'; setTimeout(tick, 2000); return; }
+        misses = 0;
+        pre.textContent = d.log.length ? d.log.join("\n") : "Henüz güncelleme yapılmadı.";
+        pre.scrollTop = pre.scrollHeight;
+        if (d.running) {
+          wasRunning = true;
+          state.innerHTML = '<span class="badge info"><span class="spin"></span> çalışıyor</span>';
+          setTimeout(tick, 2000);
+        } else if (d.exit !== null && d.exit !== undefined) {
+          state.innerHTML = d.exit === 0 ? '<span class="badge ok">tamamlandı · ' + d.version + "</span>" : '<span class="badge danger">başarısız (önceki sürüm korundu)</span>';
+          $("[data-update-done]", ul).hidden = false;
+          if (wasRunning) setTimeout(() => { location.href = "/settings/update"; }, 2500);
+        } else if (wasRunning) {
+          setTimeout(tick, 2000);
+        } else { state.textContent = ""; }
+      }).catch(() => { misses++; if (wasRunning && misses < 120) setTimeout(tick, 2000); });
+    };
+    tick();
+  }
 })();

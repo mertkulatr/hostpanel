@@ -294,6 +294,162 @@ if step in ("all", "backup"):
     ok("backup_settings", domain=D, auto=True, keep=3)
     bad("backup_delete", "gecersiz ad", domain=D, name="../../x")
 
+def fake_smtp(port, box):
+    """Basit SMTP sunucusu (testler için): gelen mesajları box listesine ekler."""
+    import threading
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("127.0.0.1", port))
+    srv.listen(5)
+
+    def handle(c):
+        f = c.makefile("rwb")
+        w = lambda s: (f.write(s.encode() + b"\r\n"), f.flush())  # noqa: E731
+        w("220 test")
+        data, rcpt = None, []
+        while True:
+            line = f.readline()
+            if not line:
+                break
+            cmd = line.decode(errors="replace").strip()
+            if data is not None:
+                if cmd == ".":
+                    box.append({"rcpt": rcpt, "data": "\n".join(data)})
+                    data = None
+                    w("250 ok")
+                else:
+                    data.append(cmd)
+                continue
+            u = cmd.upper()
+            if u.startswith("EHLO"):
+                w("250-test")
+                w("250 AUTH PLAIN LOGIN")
+            elif u.startswith("AUTH"):
+                w("235 ok")
+            elif u.startswith("RCPT"):
+                rcpt.append(cmd)
+                w("250 ok")
+            elif u == "DATA":
+                data = []
+                w("354 go")
+            elif u == "QUIT":
+                w("221 bye")
+                break
+            else:
+                w("250 ok")
+        c.close()
+
+    def loop():
+        while True:
+            try:
+                c, _ = srv.accept()
+            except OSError:
+                return
+            threading.Thread(target=handle, args=(c,), daemon=True).start()
+    threading.Thread(target=loop, daemon=True).start()
+    return srv
+
+
+if step in ("all", "v25"):
+    # --- güncelleme ---
+    st = ok("update_status")
+    assert st["version"] and "supported" in st, st
+    print("     surum", st["version"], "behind", st.get("behind"), "dirty", st.get("dirty"))
+    lg = ok("update_log")
+    assert "running" in lg and isinstance(lg["log"], list)
+    c = ok("update_cached")
+    assert "version" in c
+    # --- bildirimler ---
+    box = []
+    srv = fake_smtp(2525, box)
+    bad("notify_save", "gecersiz alici", enabled=True, to="yanlis", events={}, smtp={"host": "127.0.0.1"})
+    bad("notify_save", "smtp yok", enabled=True, to="a@b.com", events={}, smtp={"host": ""})
+    bad("notify_save", "gecersiz host", enabled=False, to="", events={}, smtp={"host": "a b;c"})
+    ok("notify_save", enabled=True, to="yonetici@example.com, ikinci@example.com", disk_pct=10,
+       events={"ssl": True, "disk": True, "service": True, "backup": True, "update": False, "login": True},
+       smtp={"host": "127.0.0.1", "port": 2525, "security": "none", "user": "u@example.com",
+             "password": "GizliSmtp123", "from": "panel@example.com", "verify": True})
+    g = ok("notify_get")
+    assert g["conf"]["smtp"]["password"] == "" and g["conf"]["smtp"]["has_password"], "sifre sizdi"
+    assert g["conf"]["to"] == ["yonetici@example.com", "ikinci@example.com"]
+    ok("notify_test")
+    time.sleep(0.5)
+    assert box and "Test bildirimi" in box[-1]["data"] and len(box[-1]["rcpt"]) == 2, box
+    print("     test e-postasi alindi (2 alici)")
+    ok("notify_event", kind="login", user="tester", ip="203.0.113.9", ua="Test\r\nBcc: x@y")
+    for _ in range(30):
+        if len(box) >= 2:
+            break
+        time.sleep(0.2)
+    assert len(box) >= 2 and "203.0.113.9" in box[-1]["data"] and "Bcc: x@y" not in box[-1]["data"].split("\n\n")[0], box[-1]
+    print("     giris bildirimi alindi (baslik enjeksiyonu yok)")
+    bad("notify_event", "gecersiz olay", kind="hack")
+    r = ok("notify_check")
+    print("     kontrol:", r["problems"])
+    # şifre boş bırakılınca korunur
+    ok("notify_save", enabled=False, to="yonetici@example.com", events={}, disk_pct=15,
+       smtp={"host": "127.0.0.1", "port": 2525, "security": "none", "password": ""})
+    assert ok("notify_get")["conf"]["smtp"]["has_password"], "bos sifre eskisini silmemeli"
+    n = len(box)
+    ok("notify_event", kind="login", user="tester", ip="1.1.1.1")
+    time.sleep(1)
+    assert len(box) == n, "kapaliyken gonderilmemeli"
+    g = ok("notify_get")
+    assert g["log"] and g["log"][0]["ok"], g["log"][:1]
+    srv.close()
+    # bağlantı hatası düzgün mesaj vermeli
+    ok("notify_save", enabled=True, to="a@example.com", events={}, smtp={"host": "127.0.0.1", "port": 2599, "security": "none", "from": "p@example.com"})
+    bad("notify_test", "smtp kapali", )
+    ok("notify_save", enabled=False, to="", events={}, smtp={"host": ""})
+    # --- uzak yedek (yerel test hedefi) ---
+    rdir = "/tmp/hp-remote-test"
+    os.system(f"rm -rf {rdir}; mkdir -m 700 -p {rdir}")
+    bad("remote_save", "gecersiz tur", type="ftp", enabled=True)
+    bad("remote_save", "gecersiz bucket", type="s3", enabled=True, s3={"bucket": "A_B", "access_key": "abcd", "secret_key": "abcd", "endpoint": "https://x.example.com"})
+    bad("remote_save", "endpoint gerekli", type="s3", enabled=True, s3={"provider": "Other", "bucket": "yedek", "access_key": "abcd", "secret_key": "abcd"})
+    bad("remote_save", "gecersiz klasor", type="local", enabled=True, path="../x", local={"dir": rdir})
+    bad("remote_save", "sftp host", type="sftp", enabled=True, sftp={"host": "a;b", "user": "x"})
+    ok("remote_save", type="s3", enabled=False, path="yedek", keep_days=30,
+       s3={"provider": "Cloudflare", "endpoint": "https://abc.r2.cloudflarestorage.com", "region": "auto",
+           "bucket": "yedekler", "access_key": "AKIA1234", "secret_key": "CokGizliAnahtar123"})
+    g = ok("remote_get")
+    assert g["s3"]["secret_key"] == "" and g["s3"]["has_secret"] and g["pubkey"].startswith("ssh-ed25519"), "s3 gizli sizdi"
+    ok("remote_save", type="sftp", enabled=False, path="yedek", sftp={"host": "yedek.example.com", "user": "hp", "auth": "password", "password": "SftpSifre99"})
+    g = ok("remote_get")
+    assert g["sftp"]["pass"] == "" and g["sftp"]["has_pass"]
+    conf_pass = json.load(open("/tmp/hp-test-conf/remote.json"))["sftp"]["pass"]
+    assert conf_pass and "SftpSifre99" not in conf_pass, "sftp sifresi duz metin saklanmamali"
+    ok("remote_save", type="local", enabled=True, path="sunucu1", keep_days=30, local={"dir": rdir})
+    t = ok("remote_test")
+    print("     uzak test:", t)
+    j = wait(ok("remote_sync"))
+    assert j["status"] == "done", j["log"][-5:]
+    up = [f for f in os.popen(f"find {rdir}/sunucu1 -name '*.tar.gz'").read().split()]
+    assert any(f"/{D}/" in f for f in up), up
+    assert not any("/_deploy/" in f or "/_system/" in f for f in up), "deploy yedekleri gitmemeli"
+    print(f"     {len(up)} arsiv uzağa kopyalandi")
+    lst = ok("remote_list")["files"]
+    mine = [f for f in lst if f["path"].startswith(D + "/")]
+    assert mine, lst[:3]
+    bad("remote_fetch", "gecersiz yol", path="../../etc/passwd.tar.gz")
+    bad("remote_fetch", "gecersiz yol 2", path=f"{D}/../x.tar.gz")
+    jb = call("remote_fetch", path=mine[0]["path"])
+    if jb["ok"]:
+        j = wait(jb["data"])
+        assert j["status"] == "failed" and "zaten var" in "\n".join(j["log"]), j["log"][-3:]
+        print("ok   remote_fetch mevcut yedegi ezmedi")
+    name = mine[0]["path"].split("/", 1)[1]
+    ok("backup_delete", domain=D, name=name)
+    j = wait(ok("remote_fetch", path=mine[0]["path"]))
+    assert j["status"] == "done", j["log"]
+    assert any(b["name"] == name for b in ok("backup_list", domain=D)), "indirilen yedek listede yok"
+    print("     uzak yedek sunucuya indirildi ve listede")
+    st = os.stat(f"/var/backups/hostpanel/{D}/{name}")
+    assert oct(st.st_mode & 0o777) == "0o600", oct(st.st_mode)
+    ok("remote_save", type="local", enabled=False, path="sunucu1", local={"dir": rdir})
+    bad("remote_sync", "kapali")
+    os.system(f"rm -rf {rdir}")
+
 if step in ("all", "sys"):
     s = ok("sys_status", docker=True)
     print("     cpu", s["cpu"], "servis", len(s["services"]), "konteyner", len(s["containers"] or []))

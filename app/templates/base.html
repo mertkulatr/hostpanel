@@ -1,7 +1,7 @@
 {% from "_macros.html" import icon, copy %}<!doctype html>
-<html lang="tr"><head><meta charset="utf-8">
+<html lang="tr" data-theme="{{ theme or 'auto' }}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="{% if not theme or theme == 'auto' %}light dark{% elif theme in DARK_THEMES %}dark{% else %}light{% endif %}">
 <title>{% block title %}Hostpanel{% endblock %} · Hostpanel</title>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/style.css?v={{ version }}">
@@ -29,6 +29,7 @@
     <div class="nav-h">Yönetim</div>
     {{ nav("/security", "shield", "Güvenlik") }}
     {{ nav("/admins", "users", "Yöneticiler") }}
+    {{ nav("/settings", "settings", "Ayarlar") }}
     {{ nav("/account", "user", "Hesabım") }}
   </nav>
   <div class="side-foot">

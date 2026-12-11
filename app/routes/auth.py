@@ -10,7 +10,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import PlainTextResponse
 
 from core import (
-    COOKIE, DUMMY, TTL, audit, current, ip_of, need, ph, q, redirect, render, token_hash,
+    COOKIE, DUMMY, TTL, audit, call, current, ip_of, need, ph, q, redirect, render, token_hash,
     _safe_next,
 )
 
@@ -120,6 +120,10 @@ def login(request: Request, username: str = Form(""), password: str = Form(""),
       (token_hash(tok), row["id"], secrets.token_urlsafe(24), now + TTL, ip,
        request.headers.get("user-agent", "")[:200], now, now))
     audit(uname, request, "login:kurtarma-kodu" if used_recovery else "login")
+    try:
+        call("notify_event", kind="login", user=uname, ip=ip, ua=request.headers.get("user-agent", "")[:200])
+    except (RuntimeError, OSError):
+        pass
     resp = redirect(_safe_next(next))
     resp.set_cookie(COOKIE, tok, max_age=TTL, httponly=True, secure=True,
                     samesite="strict", path="/")

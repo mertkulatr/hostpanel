@@ -17,7 +17,7 @@ from fastapi.templating import Jinja2Templates
 
 import helper_client as helper
 
-VERSION = "2.4.0"
+VERSION = "2.5.0"
 BASE = Path(__file__).resolve().parent
 DB = os.environ.get("HP_DB", "/opt/hostpanel/data/panel.db")
 SPOOL = Path(os.environ.get("HP_SPOOL", "/opt/hostpanel/data/spool"))
@@ -30,6 +30,11 @@ DOMAIN_RE = re.compile(r"[a-z0-9.-]{4,253}")
 ADMINER = Path("/usr/share/hostpanel-adminer/index.php")
 
 templates = Jinja2Templates(directory=BASE / "templates")
+THEMES = [("auto", "Otomatik", "Sistemin açık/koyu ayarını izler"), ("light", "Açık", "Klasik indigo"),
+          ("dark", "Koyu", "Gece için"), ("lavanta", "Lavanta", "Pastel mor"),
+          ("nane", "Nane", "Pastel yeşil"), ("seftali", "Şeftali", "Pastel turuncu"),
+          ("gokyuzu", "Gökyüzü", "Pastel mavi"), ("gece", "Gece moru", "Koyu pastel")]
+DARK_THEMES = {"dark", "gece"}
 
 
 # ---------------- veritabanı ----------------
@@ -68,7 +73,8 @@ def init_db():
     """)
     migrations = {
         "admins": [("totp_last", "INTEGER DEFAULT 0"), ("created", "INTEGER"),
-                   ("last_login", "INTEGER"), ("pending_totp", "TEXT"), ("recovery", "TEXT")],
+                   ("last_login", "INTEGER"), ("pending_totp", "TEXT"), ("recovery", "TEXT"),
+                   ("theme", "TEXT")],
         "sessions": [("ip", "TEXT"), ("ua", "TEXT"), ("created", "INTEGER"),
                      ("last_seen", "INTEGER")],
     }
@@ -102,7 +108,7 @@ def current(request):
     if not tok:
         return None
     th = token_hash(tok)
-    row = q("SELECT s.token_hash, s.csrf, s.expires, s.last_seen, a.id AS admin_id, a.username "
+    row = q("SELECT s.token_hash, s.csrf, s.expires, s.last_seen, a.id AS admin_id, a.username, a.theme "
             "FROM sessions s JOIN admins a ON a.id = s.admin_id WHERE s.token_hash = ?",
             (th,), one=True)
     now = int(time.time())
@@ -183,6 +189,7 @@ def render(request, _name, u=None, _status=200, **ctx):
     ctx["path"] = request.url.path
     ctx["version"] = VERSION
     ctx["adminer"] = ADMINER.exists()
+    ctx["theme"] = (u["theme"] if u and "theme" in u.keys() else None) or "auto"
     ctx.setdefault("ok", request.query_params.get("ok", "")[:400])
     ctx.setdefault("err", request.query_params.get("err", "")[:400])
     if u and "secret" not in ctx:
@@ -302,6 +309,8 @@ templates.env.filters.update(size=f_size, dt=f_dt, ago=f_ago, days=f_days, durat
                              pct=f_pct, parent=f_parent, pjoin=f_join, crumbs=f_crumbs,
                              editable=f_editable, archive=f_archive)
 templates.env.globals["now"] = lambda: int(time.time())
+templates.env.globals["THEMES"] = THEMES
+templates.env.globals["DARK_THEMES"] = DARK_THEMES
 
 
 def spool_save(upload_file):

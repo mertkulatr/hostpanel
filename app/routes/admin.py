@@ -90,6 +90,16 @@ def account(request: Request):
     return render(request, "account.html", u, me=me, pending=pending, recovery_left=left)
 
 
+@router.post("/account/theme")
+def set_theme(request: Request, csrf: str = Form(""), theme: str = Form("auto")):
+    u = need(request, csrf)
+    from core import THEMES
+    if theme not in {t[0] for t in THEMES}:
+        return redirect("/account", err="Geçersiz tema")
+    q("UPDATE admins SET theme = ? WHERE id = ?", (theme, u["admin_id"]))
+    return redirect("/account", ok="Tema değiştirildi.")
+
+
 @router.post("/account/password")
 def change_password(request: Request, csrf: str = Form(""), current: str = Form(""),
                     new: str = Form(""), new2: str = Form("")):

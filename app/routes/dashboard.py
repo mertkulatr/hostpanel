@@ -21,6 +21,10 @@ def dashboard(request: Request):
         sec = call("security_status").get("fail2ban") or []
     except (RuntimeError, OSError):
         sec = []
+    try:
+        upd = call("update_cached")
+    except (RuntimeError, OSError):
+        upd = {}
     events = q("SELECT * FROM audit ORDER BY id DESC LIMIT 8")
     fails24 = q("SELECT COUNT(*) AS n FROM audit WHERE action='login:HATA' AND ts > strftime('%s','now') - 86400",
                 one=True)["n"]
@@ -41,5 +45,5 @@ def dashboard(request: Request):
         if sysst["disk_total"] and sysst["disk_free"] / sysst["disk_total"] < 0.1:
             warn.append("Disk alanı %10'un altında.")
     return render(request, "dashboard.html", u, s=sysst, sites=sites, jobs=jobs, info=info,
-                  events=events, fails24=fails24, sec=sec, mailcow=mailcow, warn=warn,
+                  events=events, fails24=fails24, sec=sec, upd=upd, mailcow=mailcow, warn=warn,
                   err=err or request.query_params.get("err", ""))
