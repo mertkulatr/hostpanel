@@ -189,6 +189,8 @@ def _enable(job):
             shutil.copy2(backup, FSTAB)
             raise HelperError("fstab doğrulaması başarısız, eski hali geri yüklendi: " + out[-300:])
         job.log(f"fstab güncellendi (yedek: {backup})")
+        if FSTAB == Path("/etc/fstab"):
+            run(["systemctl", "daemon-reload"], timeout=60)
     job.log(f"{mnt} kota seçenekleriyle yeniden bağlanıyor")
     must(["mount", "-o", f"remount,{OPTS}", mnt], "yeniden baglama basarisiz", timeout=120)
     job.log("kota dosyası oluşturuluyor (disk taranıyor, birkaç dakika sürebilir)")
