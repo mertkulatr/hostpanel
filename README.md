@@ -1,4 +1,4 @@
-# Hostpanel 2.4
+# Hostpanel 2.5
 
 Tek sunucu için hafif ve güvenli bir hosting kontrol paneli (cPanel/Plesk benzeri):
 siteler, PHP 8.1–8.4, SSL, dosya yöneticisi, MariaDB, yedekler, e-posta (mailcow), WordPress, istatistik.
@@ -25,7 +25,8 @@ Kurulum nginx, MariaDB, PHP-FPM, certbot, fail2ban ve paneli kurar; panel için 
 | `--trusted-ips "1.2.3.4 10.0.0.0/8"` | fail2ban'ın asla engellemeyeceği adresler |
 | `--no-ssl` | Let's Encrypt deneme |
 
-Güncelleme: `sudo bash /opt/hostpanel-src/update.sh` (yedek + sağlık kontrolü + otomatik geri dönüş).
+Güncelleme: panelde **Ayarlar > Güncelleme** (tek tık) veya `sudo bash /opt/hostpanel-src/update.sh`
+(yedek + sağlık kontrolü + otomatik geri dönüş).
 Sunucuya özel ayarlar: `/etc/hostpanel/hostpanel.conf`. E-posta isteniyorsa mailcow ayrıca
 (`/opt/mailcow-dockerized`) kurulur; panel onu otomatik tanır.
 
@@ -84,6 +85,14 @@ nginx :443 ─► uvicorn 127.0.0.1:8000  (app/, kullanıcı: hostpanel, yetkisi
 - **İstatistik**: nginx erişim loglarından 7/14/30 günlük istek, tekil IP, trafik, hata oranı, en çok ziyaret edilen sayfalar, yönlendirenler, 404'ler.
 - **Performans ve güvenlik (site başına)**: gzip, statik dosya önbelleği, güvenlik başlıkları, HSTS; PHP-FPM kaynak limitleri.
 - **Uygulamalar**: tek tıkla WordPress (SHA1 doğrulamalı indirme, yeni DB, benzersiz anahtarlar, otomatik kurulum).
+- **Panel güncellemesi**: GitHub'ı 6 saatte bir kontrol eder, yeni değişiklikleri listeler, tek tıkla güncellenir
+  (güncelleme helper'dan bağımsız `hostpanel-update` biriminde çalışır, kaydı canlı izlenir).
+- **E-posta bildirimleri**: SMTP (STARTTLS/SSL); SSL bitişi, disk, durmuş servis, başarısız yedek, yeni sürüm ve
+  panele giriş için e-posta. Aynı sorun için günde en fazla bir bildirim.
+- **Uzak yedek**: gece yedekleri rclone ile SFTP sunucusuna (panelin SSH anahtarı, sunucu parmak izi sabitlenir) veya
+  S3 uyumlu depolamaya (AWS, Cloudflare R2, Backblaze B2, Wasabi, MinIO) kopyalanır; uzakta saklama süresi,
+  uzaktaki yedeği tek tıkla sunucuya geri indirme.
+- **Temalar**: Hesabım > Görünüm: otomatik, açık, koyu ve pastel temalar (lavanta, nane, şeftali, gökyüzü, gece moru).
 - **Sistem**: CPU/RAM/disk (canlı), servis durumu ve yeniden başlatma, sistem güncellemeleri, PHP modülleri,
   sürüm bazlı php.ini, Docker/mailcow konteyner durumu.
 - **Güvenlik**: argon2 şifreler, zorunlu TOTP 2FA (tekrar kullanım engelli), CSRF, sıkı CSP, oturum zaman
@@ -106,7 +115,7 @@ sudo bash /opt/hostpanel-src/deploy/system-setup.sh --panel-ssl  # panel sertifi
 Testler (canlı servislere dokunmaz; ayrı soket/port ve `*.invalid` test siteleriyle gerçek nginx/PHP/MariaDB üzerinde çalışır):
 
 ```bash
-sudo bash /opt/hostpanel-src/tests/run.sh          # ~260 kontrol: helper + panel
+sudo bash /opt/hostpanel-src/tests/run.sh          # ~370 kontrol: helper + panel
 sudo bash /opt/hostpanel-src/tests/verify-live.sh  # yayından sonra canlı paneli doğrula (geçici yönetici, iz bırakmaz)
 ```
 
@@ -121,6 +130,8 @@ panel veritabanını yedekler, kopyalar, servisleri yeniden başlatır; sağlık
 | Site durumları | `/var/lib/hostpanel-helper/sites/*.json` |
 | İş geçmişi | `/var/lib/hostpanel-helper/jobs.json` |
 | mailcow API anahtarı | `/var/lib/hostpanel-helper/mailcow.json` (600) |
+| Bildirim / uzak yedek ayarları | `/var/lib/hostpanel-helper/notify.json`, `remote.json`, `remote_ed25519` (600) |
+| Panel güncelleme kaydı | `/var/log/hostpanel-update.log` |
 | Site yedekleri | `/var/backups/hostpanel/<alan adı>/` |
 | Panel yapılandırma yedekleri | `/var/backups/hostpanel/_panel/` |
 | Yayın / sistem yedekleri | `/var/backups/hostpanel/_deploy/`, `/var/backups/hostpanel/_system/` |
