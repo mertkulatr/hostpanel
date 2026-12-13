@@ -1,5 +1,30 @@
 # Paymenter entegrasyonu
 
+Bu klasörde Paymenter için Hostpanel sunucu eklentisi, Türkiye'ye uygun ödeme yöntemleri, kod yazmadan düzenlenebilen site düzenleyici ve Hostpanel teması bulunur. Hepsini kurmak/güncellemek için Paymenter sunucusunda `sudo bash install.sh` çalıştırın.
+
+| Klasör | Ne işe yarar |
+|---|---|
+| `Hostpanel/` | Sunucu eklentisi: sipariş → Hostpanel hesabı, askıya alma, yükseltme, silme, tek tıkla giriş |
+| `Gateways/HavaleEFT/` | Havale/EFT: banka hesapları, müşteri ödeme bildirimi, yönetici onayı (Havale/EFT onayları sayfası) |
+| `Gateways/Iyzico/` | iyzico Ödeme Formu (kart, taksit) |
+| `Gateways/PayTR/` | PayTR iFrame (kart, taksit); bildirim URL'si: `https://ALANADI/extensions/gateways/paytr/callback` |
+| `Others/SiteEditor/` | Site düzenleyici: ana sayfa, müşteri paneli girişi ve serbest sayfalar blok blok yönetim panelinden düzenlenir |
+| `theme/hostpanel/` | Tema (varsayılan temanın üzerine yazılan dosyalar): satış sayfası, fiyat kartları, panel, menü, alt bilgi |
+| `lang/` | Paymenter'da İngilizce kalmış Türkçe metinlerin çevirisi |
+
+## Havale / EFT akışı
+
+1. Müşteri faturada "Havale / EFT"yi seçer, banka hesaplarını ve açıklamaya yazacağı fatura numarasını görür.
+2. Ödeme yaptıktan sonra ödeme bildirimi formunu gönderir; faturaya "işleniyor" ödeme eklenir.
+3. Yönetici **Havale/EFT onayları** sayfasında (bekleyen sayısı menüde rozetle görünür) **Onayla** ya da sebep yazarak **Reddet** der.
+4. Onaylanınca fatura ödenir ve hizmet Hostpanel'de otomatik açılır.
+
+## Site düzenleyici
+
+Yönetim > Site düzenleyici > **Sayfalar ve bloklar**. Bloklar: kahraman alanı, rakamlar, ürün/fiyat kartları (ürünler Mağaza > Ürünler'den otomatik gelir), özellik kutuları, metin, görsel+metin, SSS, çağrı kutusu, duyuru, hızlı bağlantılar, özel HTML. Sayfa türleri: ana sayfa, müşteri paneli girişi, normal sayfa (`/sayfa/adres`, menüde/alt bilgide gösterilebilir). Renkler, üst duyuru çubuğu, iletişim, WhatsApp ve sosyal medya: Ayarlar > Tema.
+
+## Hostpanel sunucu eklentisi
+
 [Paymenter](https://paymenter.org) (açık kaynak faturalama / müşteri paneli, 1.x) için Hostpanel sunucu eklentisi.
 
 Müşteri Paymenter'dan hosting paketi satın alıp ödeme onaylanınca Hostpanel'de otomatik olarak:
