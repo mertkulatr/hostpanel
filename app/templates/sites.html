@@ -22,9 +22,10 @@
       <a class="btn ghost xs" href="/sites/{{ x.domain }}/backups" title="Yedekler">{{ icon("archive") }}</a></td>
   </tr>{% endfor %}
   </tbody></table></div>
-  {% else %}<div class="empty">Henüz site yok.</div>{% endif %}
+  {% else %}<div class="empty">{% if role == "customer" %}Paketinizde henüz web sitesi yok.{% else %}Henüz site yok.{% endif %}</div>{% endif %}
 </section>
 
+{% if role != "customer" %}
 <section class="card" id="yeni">
   <div class="card-h"><h3>{{ icon("plus") }} Yeni site</h3></div>
   <form method="post" action="/sites" class="form-grid">
@@ -48,4 +49,5 @@
     {% if info.ip %}Alan adının A kaydı <code>{{ info.ip }}</code> adresine işaret etmeli.{% endif %}</p></div>
   </form>
 </section>
+{% endif %}
 {% endblock %}

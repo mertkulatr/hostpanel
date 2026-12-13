@@ -256,3 +256,18 @@
     tick();
   }
 })();
+
+// Mobilde tablolar kart görünümüne geçer: her hücreye sütun başlığı etiket olarak eklenir.
+(function () {
+  document.querySelectorAll("table.table").forEach(function (t) {
+    if (t.classList.contains("fm-table") || t.classList.contains("no-stack")) return;
+    var heads = Array.prototype.map.call(t.querySelectorAll("thead th"), function (th) { return th.textContent.trim(); });
+    if (!heads.length) return;
+    t.classList.add("stack");
+    t.querySelectorAll("tbody tr").forEach(function (tr) {
+      Array.prototype.forEach.call(tr.children, function (td, i) {
+        if (!td.hasAttribute("data-label")) td.setAttribute("data-label", heads[i] || "");
+      });
+    });
+  });
+})();

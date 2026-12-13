@@ -42,16 +42,17 @@
     <div></div>
     <div class="field span3 sub-h">Paket</div>
     {% set free = (mine.acc.disk_mb - mine.alloc.disk) if mine else 0 %}
-    <label class="field"><span>Disk kotası (MB){% if mine %} · boş {{ [free, 0]|max }}{% else %} · 0 = sınırsız{% endif %}</span><input name="disk_mb" type="number" min="{{ 1 if mine else 0 }}" value="{{ [[free, 0]|max, 5120]|min if mine else 5120 }}" required></label>
+    <label class="field"><span>Web disk (MB){% if mine %} · boş {{ [free, 0]|max }}{% else %} · 0 = sınırsız{% endif %}</span><input name="disk_mb" type="number" min="{{ 1 if mine else 0 }}" value="{{ [[free, 0]|max, 5120]|min if mine else 5120 }}" required></label>
+    <label class="field"><span>E-posta disk (MB) <small class="muted">0 = web ile ortak</small></span><input name="mail_mb" type="number" min="0" value="1024"></label>
     <label class="field"><span>Site hakkı</span><input name="max_sites" type="number" min="{{ 1 if mine else 0 }}" value="1"></label>
     <label class="field"><span>Posta kutusu hakkı</span><input name="max_mailboxes" type="number" min="{{ 1 if mine else 0 }}" value="10"></label>
     <div class="field span3 sub-h">Web alanı ve e-posta <small class="muted">(isteğe bağlı)</small></div>
     <label class="field"><span>Alan adı</span><input name="domain" placeholder="musteri.com" autocomplete="off"></label>
     <label class="field"><span>PHP</span><select name="php">{% for v in versions %}<option value="{{ v }}" {% if v == "8.3" %}selected{% endif %}>PHP {{ v }}</option>{% endfor %}</select></label>
     <div class="field checks"><span>&nbsp;</span><label class="check"><input type="checkbox" name="mail" value="1" checked> E-posta alan adını da aç</label></div>
-    <label class="field"><span>Web kotası (MB) <small class="muted">boşsa diskin %70'i</small></span><input name="site_quota_mb" type="number" min="0">
-      <small class="muted">Normal müşteride web kotası otomatiktir: diskten e-posta kotası düşülür, kalanı siteye verilir.</small></label>
-    <label class="field"><span>E-posta kotası (MB) <small class="muted">boşsa diskin %30'u</small></span><input name="mail_quota_mb" type="number" min="0"></label>
+    <label class="field"><span>Web kotası (MB) <small class="muted">boşsa otomatik</small></span><input name="site_quota_mb" type="number" min="0">
+      <small class="muted">Normal müşteride web kotası otomatiktir: web diskinin tamamı siteye verilir (e-posta disk 0 ise e-posta kotası düşülür).</small></label>
+    <label class="field"><span>E-posta kotası (MB) <small class="muted">boşsa e-posta diskinin tamamı</small></span><input name="mail_quota_mb" type="number" min="0"></label>
     <label class="field"><span>Not <small class="muted">(yalnızca yöneticiler görür)</small></span><input name="note" maxlength="500"></label>
     <div class="span3"><button class="btn primary">{{ icon("plus") }} Hesabı aç</button>
       <p class="hint">Müşteri yalnızca kendi sitelerini, veritabanlarını ve e-posta adreslerini görür. Yeni site / e-posta alan adı açarken kotayı kendi paketinden ayırır.</p></div>

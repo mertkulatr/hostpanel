@@ -78,7 +78,7 @@ color utility to any element that depends on these defaults.
 }
 
 @utility container {
-    @apply max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8;
+    @apply w-full max-w-none mx-auto px-4 sm:px-6 lg:px-10 2xl:px-16;
 }
 
 @utility text-nowrap {

@@ -8,6 +8,10 @@ Kota paylaştırma: bir hesabın disk kotası (disk_mb) kendi kaynaklarına (sit
 kotası) ve alt hesaplarına (bayinin müşterileri) dağıtılır; toplam asla hesabın kotasını aşamaz.
 Site ve posta kutusu sayısı (max_sites, max_mailboxes) aynı biçimde paylaştırılır. 0 = sınırsız
 (yalnızca yönetici verebilir).
+
+Ayrı e-posta alanı: hesapta mail_mb > 0 ise web ve e-posta ayrı hesaplanır. disk_mb yalnızca web
+(siteler + yedekler + veritabanları) içindir, e-posta alan adlarının kotaları mail_mb'den ayrılır;
+biri diğerinden yer çalmaz. mail_mb = 0 ise eski davranış: ikisi aynı disk_mb havuzunu paylaşır.
 """
 import hashlib
 import re
@@ -40,7 +44,7 @@ CREATE TABLE IF NOT EXISTS sso_tokens(token_hash TEXT PRIMARY KEY, account_id IN
 """
 ADMIN_COLS = [("role", "TEXT DEFAULT 'admin'"), ("parent_id", "INTEGER"), ("email", "TEXT"),
               ("name", "TEXT"), ("disk_mb", "INTEGER DEFAULT 0"), ("max_sites", "INTEGER DEFAULT 0"),
-              ("max_mailboxes", "INTEGER DEFAULT 0"), ("suspended", "INTEGER DEFAULT 0"),
+              ("max_mailboxes", "INTEGER DEFAULT 0"), ("suspended", "INTEGER DEFAULT 0"), ("mail_mb", "INTEGER DEFAULT 0"),
               ("totp_on", "INTEGER DEFAULT 1"), ("note", "TEXT")]
 
 
@@ -133,34 +137,57 @@ def accounts_for(u):
 
 # ---------------- kota paylaştırma ----------------
 
+def separate(acc):
+    """Web ve e-posta alanı ayrı mı (hesapta ayrı e-posta kotası var mı)?"""
+    return acc is not None and bool(acc["mail_mb"] if "mail_mb" in acc.keys() else 0)
+
+
 def allocated(aid, skip=None):
-    """Hesabın dağıttığı miktarlar. skip=(kind,name) veya ('account', id) hesaplamadan çıkarılır."""
-    disk = sites = boxes = 0
+    """Hesabın dağıttığı miktarlar. skip=(kind,name) veya ('account', id) hesaplamadan çıkarılır.
+    disk: web payları (ayrı e-posta yoksa e-posta payları da), mail: ayrı e-posta havuzundan verilenler."""
+    sep = separate(get(aid))
+    disk = mail = sites = boxes = 0
     for r in resources(aid):
         if skip == (r["kind"], r["name"]):
             continue
-        disk += r["quota_mb"] or 0
         if r["kind"] == "site":
+            disk += r["quota_mb"] or 0
             sites += 1
         else:
+            if sep:
+                mail += r["quota_mb"] or 0
+            else:
+                disk += r["quota_mb"] or 0
             boxes += r["count"] or 0
     for c in children(aid):
         if skip == ("account", c["id"]):
             continue
         disk += c["disk_mb"] or 0
+        if sep:
+            mail += c["mail_mb"] or 0
+        else:
+            disk += c["mail_mb"] or 0
         sites += c["max_sites"] or 0
         boxes += c["max_mailboxes"] or 0
-    return {"disk": disk, "sites": sites, "boxes": boxes}
+    return {"disk": disk, "mail": mail, "sites": sites, "boxes": boxes}
 
 
-def fits(acc, disk=0, sites=0, boxes=0, skip=None):
+def mail_share(acc, mb):
+    """E-posta kotası hangi havuzdan düşer: fits() için {'mail': mb} ya da {'disk': mb}."""
+    return {"mail": mb} if separate(acc) else {"disk": mb}
+
+
+def fits(acc, disk=0, sites=0, boxes=0, skip=None, mail=0):
     """acc hesabına (yeni/değişen) bir pay sığar mı? Sığmazsa AccountError."""
     if acc is None or (acc["role"] or "admin") == "admin":
         return
+    if not separate(acc):
+        disk, mail = disk + mail, 0
     a = allocated(acc["id"], skip)
     for have, add, limit, label, unit in ((a["sites"], sites, acc["max_sites"], "site hakkı", ""),
                                           (a["boxes"], boxes, acc["max_mailboxes"], "posta kutusu hakkı", ""),
-                                          (a["disk"], disk, acc["disk_mb"], "disk kotası", " MB")):
+                                          (a["disk"], disk, acc["disk_mb"], "web disk kotası" if separate(acc) else "disk kotası", " MB"),
+                                          (a["mail"], mail, acc["mail_mb"] if separate(acc) else 0, "e-posta disk kotası", " MB")):
         if limit and have + add > limit:
             raise AccountError(f"{acc['username']} hesabının {label} yetmiyor: kullanılan {have}{unit}, "
                                f"istenen {add}{unit}, toplam hak {limit}{unit} (boş {max(0, limit - have)}{unit})")
@@ -229,9 +256,12 @@ def _site_usage_mb():
         return {}
 
 
-def plan(acc, disk=None, mail_change=None, new_site=None, drop=None):
-    """Normal müşterinin site kotalarını hesapla. Sığmazsa AccountError. {site: kota_mb}"""
+def plan(acc, disk=None, mail_change=None, new_site=None, drop=None, mail_mb=None):
+    """Normal müşterinin site kotalarını hesapla. Sığmazsa AccountError. {site: kota_mb}
+    Ayrı e-posta alanı varsa (mail_mb > 0) siteler web diskinin tamamını paylaşır, e-posta kotaları
+    e-posta diskine sığmalıdır."""
     disk = acc["disk_mb"] if disk is None else disk
+    mail_mb = (acc["mail_mb"] or 0) if mail_mb is None else mail_mb
     res = resources(acc["id"])
     mail = {r["name"]: r["quota_mb"] or 0 for r in res if r["kind"] == "maildomain"}
     sites = [r["name"] for r in res if r["kind"] == "site"]
@@ -245,6 +275,11 @@ def plan(acc, disk=None, mail_change=None, new_site=None, drop=None):
     if new_site and new_site not in sites:
         sites.append(new_site)
     mtotal = sum(mail.values())
+    if mail_mb:
+        if mtotal > mail_mb:
+            raise AccountError(f"e-posta diski yetmiyor: paketteki e-posta alanı {mail_mb} MB, "
+                               f"e-posta alan adlarına istenen toplam {mtotal} MB")
+        mtotal = 0
     if not sites:
         if mtotal > disk:
             raise AccountError(f"paket diski yetmiyor: paket {disk} MB, e-postaya istenen {mtotal} MB")
@@ -318,8 +353,20 @@ def gen_password():
     return secrets.token_urlsafe(12) + "7a"
 
 
+def _mail_mb(v):
+    try:
+        v = int(v or 0)
+    except (TypeError, ValueError):
+        raise AccountError("geçersiz e-posta disk kotası")
+    if v < 0 or v > MAX_MB:
+        raise AccountError("e-posta disk kotası geçersiz")
+    if 0 < v < 100:
+        raise AccountError("e-posta disk kotası en az 100 MB olmalı (0 = web ile ortak)")
+    return v
+
+
 def create(actor, username, email="", name="", password=None, role_="customer", disk_mb=0,
-           max_sites=0, max_mailboxes=0, note=""):
+           max_sites=0, max_mailboxes=0, note="", mail_mb=0):
     username = (username or "").strip().lower()
     if not USER_RE.fullmatch(username):
         raise AccountError("kullanıcı adı 3-32 karakter: küçük harfle başlar, harf/rakam . _ -")
@@ -335,8 +382,11 @@ def create(actor, username, email="", name="", password=None, role_="customer", 
     if role(actor) == "customer":
         raise AccountError("yetki yok")
     disk_mb, max_sites, max_mailboxes = _limits(disk_mb, max_sites, max_mailboxes, is_admin(actor))
+    mail_mb = _mail_mb(mail_mb)
+    if mail_mb and not disk_mb:
+        raise AccountError("ayrı e-posta alanı için web disk kotası da belirtilmeli")
     parent = None if is_admin(actor) else get(uid(actor))
-    fits(parent, disk_mb, max_sites, max_mailboxes)
+    fits(parent, disk_mb, max_sites, max_mailboxes, mail=mail_mb)
     gen = None
     if not password:
         password = gen = gen_password()
@@ -344,24 +394,37 @@ def create(actor, username, email="", name="", password=None, role_="customer", 
         raise AccountError("şifre en az 12 karakter olmalı, harf ve rakam içermeli")
     now = int(time.time())
     q("INSERT INTO admins(username, pw_hash, totp_secret, created, totp_last, role, parent_id, email, name, "
-      "disk_mb, max_sites, max_mailboxes, suspended, totp_on, note) VALUES(?,?,?,?,0,?,?,?,?,?,?,?,0,0,?)",
+      "disk_mb, max_sites, max_mailboxes, suspended, totp_on, note, mail_mb) VALUES(?,?,?,?,0,?,?,?,?,?,?,?,0,0,?,?)",
       (username, ph.hash(password), pyotp.random_base32(), now, role_, parent["id"] if parent else None,
-       email, (name or "")[:120], disk_mb, max_sites, max_mailboxes, (note or "")[:500]))
+       email, (name or "")[:120], disk_mb, max_sites, max_mailboxes, (note or "")[:500], mail_mb))
     return by_name(username), gen
 
 
 def update(actor, target, disk_mb=None, max_sites=None, max_mailboxes=None, email=None, name=None,
-           note=None):
+           note=None, mail_mb=None):
     if not manageable(actor, target):
         raise AccountError("bu hesabı yönetme yetkin yok")
     d = target["disk_mb"] if disk_mb is None else disk_mb
     s = target["max_sites"] if max_sites is None else max_sites
     b = target["max_mailboxes"] if max_mailboxes is None else max_mailboxes
     d, s, b = _limits(d, s, b, is_admin(actor))
-    # alt sınır: hesabın zaten dağıttığı paylar
-    a = allocated(target["id"])
+    m = _mail_mb(target["mail_mb"] if mail_mb is None else mail_mb)
+    if m and not d:
+        raise AccountError("ayrı e-posta alanı için web disk kotası da belirtilmeli")
+    # alt sınır: hesabın zaten dağıttığı paylar (yeni web/e-posta ayrımına göre)
+    res = resources(target["id"])
+    kids = children(target["id"])
     flex = target["role"] == "customer" and bool(d)
-    pl = plan(target, disk=d) if flex else None
+    # normal müşteride tek e-posta alan adı varsa onun kotası paketteki e-posta diskini izler
+    mds = [r for r in res if r["kind"] == "maildomain"]
+    auto_md = mds[0] if flex and m and len(mds) == 1 else None
+    mail_used = sum(r["quota_mb"] or 0 for r in mds if r is not auto_md) + sum(c["mail_mb"] or 0 for c in kids)
+    web_used = sum(r["quota_mb"] or 0 for r in res if r["kind"] == "site") + sum(c["disk_mb"] or 0 for c in kids)
+    a = {"disk": web_used if m else web_used + mail_used, "sites": allocated(target["id"])["sites"],
+         "boxes": allocated(target["id"])["boxes"]}
+    if m and mail_used > m:
+        raise AccountError(f"e-posta disk kotası {m} MB olamaz: e-posta alan adlarına şu an {mail_used} MB ayrılmış")
+    pl = plan(target, disk=d, mail_mb=m, mail_change=(auto_md["name"], m) if auto_md else None) if flex else None
     for want, have, label in ((d, a["disk"], "disk kotası"), (s, a["sites"], "site sayısı"),
                               (b, a["boxes"], "posta kutusu sayısı")):
         if flex and label == "disk kotası":
@@ -369,14 +432,24 @@ def update(actor, target, disk_mb=None, max_sites=None, max_mailboxes=None, emai
         if want and have > want:
             raise AccountError(f"{label} {want} olamaz: hesap şu an {have} kullanıyor/dağıtmış")
     if target["parent_id"]:
-        fits(get(target["parent_id"]), d, s, b, skip=("account", target["id"]))
+        fits(get(target["parent_id"]), d, s, b, skip=("account", target["id"]), mail=m)
     email = target["email"] if email is None else email.strip().lower()[:190]
     if email and not EMAIL_RE.fullmatch(email):
         raise AccountError("geçersiz e-posta adresi")
+    if auto_md and (auto_md["quota_mb"] != m or (b and auto_md["count"] != b)):
+        cnt = b or auto_md["count"] or 0
+        params = {"domain": auto_md["name"], "quota_mb": m}
+        if cnt:
+            params["mailboxes"] = cnt
+        try:
+            call("mail_domain_edit", **params)
+        except (RuntimeError, OSError) as e:
+            raise AccountError(f"e-posta alanı {m} MB yapılamadı: {e}")
+        q("UPDATE owned SET quota_mb = ?, count = ? WHERE kind = 'maildomain' AND name = ?", (m, cnt, auto_md["name"]))
     name_v = target["name"] if name is None else name
     note_v = target["note"] if note is None else note
-    q("UPDATE admins SET disk_mb=?, max_sites=?, max_mailboxes=?, email=?, name=?, note=? WHERE id=?",
-      (d, s, b, email, (name_v or "")[:120], (note_v or "")[:500], target["id"]))
+    q("UPDATE admins SET disk_mb=?, max_sites=?, max_mailboxes=?, email=?, name=?, note=?, mail_mb=? WHERE id=?",
+      (d, s, b, email, (name_v or "")[:120], (note_v or "")[:500], m, target["id"]))
     acc = get(target["id"])
     if pl is not None:
         apply_plan(acc, pl)
@@ -566,7 +639,7 @@ def add_maildomain(actor, acc, domain, quota_mb=1024, mailboxes=5, def_quota_mb=
         fits(acc, boxes=mailboxes)
         pl = plan(acc, mail_change=(d, quota_mb))
     elif acc is not None:
-        fits(acc, disk=quota_mb, boxes=mailboxes)
+        fits(acc, boxes=mailboxes, **mail_share(acc, quota_mb))
     dq = min(def_quota_mb or max(100, quota_mb // max(1, mailboxes)), quota_mb)
     call("mail_domain_add", domain=d, mailboxes=mailboxes, quota_mb=quota_mb,
          def_quota_mb=max(10, dq), description=description)
@@ -600,8 +673,9 @@ def set_resource(actor, kind, name, quota_mb=None, count=None):
         fits(acc, boxes=cnt, skip=(kind, name))
         pl = plan(acc, mail_change=(name, qmb))
     elif acc is not None:
-        fits(acc, disk=qmb, sites=1 if kind == "site" else 0, boxes=cnt if kind != "site" else 0,
-             skip=(kind, name))
+        share = {"disk": qmb} if kind == "site" else mail_share(acc, qmb)
+        fits(acc, sites=1 if kind == "site" else 0, boxes=cnt if kind != "site" else 0,
+             skip=(kind, name), **share)
     if kind == "site":
         params = {"notify": notify_for(acc)} if acc is not None else {}
         call("site_quota_set", domain=name, quota_mb=qmb, **params)
@@ -630,7 +704,8 @@ def assign(actor, acc, kind, name, quota_mb=0, count=0):
         if kind == "site":
             quota_mb = pl[name]
     else:
-        fits(acc, disk=quota_mb, sites=1 if kind == "site" else 0, boxes=count if kind != "site" else 0)
+        share = {"disk": quota_mb} if kind == "site" else mail_share(acc, quota_mb)
+        fits(acc, sites=1 if kind == "site" else 0, boxes=count if kind != "site" else 0, **share)
     q("INSERT INTO owned(kind, name, account_id, quota_mb, count, created) VALUES(?,?,?,?,?,?)",
       (kind, name, acc["id"], quota_mb, count, int(time.time())))
     if pl:
@@ -673,16 +748,17 @@ def forget(kind, name):
 
 def provision(actor, username, email="", name="", password=None, role_="customer", disk_mb=0,
               max_sites=0, max_mailboxes=0, domain="", php="8.3", site_quota_mb=None, mail=False,
-              mail_quota_mb=None, mailboxes=None, note=""):
+              mail_quota_mb=None, mailboxes=None, note="", mail_mb=0):
     """Hizmet satın alındığında: hesap + (isteğe bağlı) web alanı + e-posta alan adı.
     Site açılamazsa hesap geri alınır; e-posta açılamazsa hesap ve site kalır, uyarı döner."""
-    acc, gen = create(actor, username, email, name, password, role_, disk_mb, max_sites, max_mailboxes, note)
+    acc, gen = create(actor, username, email, name, password, role_, disk_mb, max_sites, max_mailboxes, note,
+                      mail_mb=mail_mb)
     out = {"account": acc, "password": gen, "site": None, "maildomain": None, "warnings": []}
     if not domain:
         return out
     disk = acc["disk_mb"] or 0
     if site_quota_mb is None:
-        site_quota_mb = (disk * 7 // 10 if mail else disk) if disk else 0
+        site_quota_mb = (disk * 7 // 10 if mail and not separate(acc) else disk) if disk else 0
     try:
         out["site"] = add_site(actor, acc, domain, php, site_quota_mb)
     except (AccountError, RuntimeError, OSError) as e:
@@ -690,7 +766,7 @@ def provision(actor, username, email="", name="", password=None, role_="customer
         raise AccountError(f"web alanı oluşturulamadı, hesap açılmadı: {e}")
     if mail:
         if mail_quota_mb is None:
-            mail_quota_mb = max(100, disk - site_quota_mb) if disk else 1024
+            mail_quota_mb = acc["mail_mb"] if separate(acc) else (max(100, disk - site_quota_mb) if disk else 1024)
         if mailboxes is None:
             mailboxes = acc["max_mailboxes"] or 10
         try:

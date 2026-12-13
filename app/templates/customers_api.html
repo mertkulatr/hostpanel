@@ -36,9 +36,9 @@ header("Location: " . $j["login_url"]);</pre>
 <section class="card">
   <div class="card-h"><h3>{{ icon("code") }} API başvurusu</h3><span class="muted sm">Temel adres: <code>{{ base }}/api/v1</code> · Kimlik: <code>Authorization: Bearer hp_…</code> · JSON</span></div>
   <table class="table compact"><tbody>
-  <tr><td><code>POST /accounts</code></td><td>Hesap aç (+ web alanı + e-posta). Gövde: <code>username, email, name, password?, role?, disk_mb, max_sites, max_mailboxes, domain?, php?, site_quota_mb?, mail?, mail_quota_mb?, mailboxes?</code>. Yanıtta <code>login_url</code> ve şifre üretildiyse <code>password</code>.</td></tr>
+  <tr><td><code>POST /accounts</code></td><td>Hesap aç (+ web alanı + e-posta). Gövde: <code>username, email, name, password?, role?, disk_mb, mail_mb?, max_sites, max_mailboxes, domain?, php?, site_quota_mb?, mail?, mail_quota_mb?, mailboxes?</code>. Yanıtta <code>login_url</code> ve şifre üretildiyse <code>password</code>. <code>mail_mb</code> (≥100) verilirse e-posta alanı web diskinden ayrı hesaplanır; site kotası web diskinin tamamı olur.</td></tr>
   <tr><td><code>GET /accounts</code> · <code>GET /accounts/{kullanıcı}</code></td><td>Hesaplar; tek hesapta paket, dağıtılan pay ve gerçek kullanım.</td></tr>
-  <tr><td><code>PATCH /accounts/{kullanıcı}</code></td><td>Paket yükselt/düşür: <code>disk_mb, max_sites, max_mailboxes, email, name, password</code>.</td></tr>
+  <tr><td><code>PATCH /accounts/{kullanıcı}</code></td><td>Paket yükselt/düşür: <code>disk_mb, mail_mb, max_sites, max_mailboxes, email, name, password</code>.</td></tr>
   <tr><td><code>POST /accounts/{kullanıcı}/sso</code></td><td>Tek kullanımlık giriş bağlantısı (<code>login_url</code>).</td></tr>
   <tr><td><code>POST /accounts/{kullanıcı}/suspend</code> · <code>/unsuspend</code></td><td>Ödeme gecikince askıya al / geri aç (siteler bakım sayfası gösterir, e-posta durur).</td></tr>
   <tr><td><code>POST /accounts/{kullanıcı}/sites</code> · <code>/mail</code></td><td>Ek web alanı (<code>domain, php, quota_mb</code>) veya e-posta alan adı (<code>domain, quota_mb, mailboxes</code>).</td></tr>

@@ -26,6 +26,9 @@ def mail_page(request: Request):
     except (RuntimeError, OSError) as e:
         return render(request, "mail.html", u, ms={}, domains=[], suggest=[], err=str(e))
     have = {x["domain"] for x in domains}
+    # normal müşteri: tek e-posta alan adı varsa doğrudan yönetim sayfası açılır
+    if u["role"] == "customer" and len(domains) == 1 and not request.query_params.get("err"):
+        return redirect(f"/mail/{mdom(domains[0]['domain'])}")
     pkg = A.summary(A.get(u["admin_id"])) if not A.is_admin(u) else None
     return render(request, "mail.html", u, ms=status, domains=domains, pkg=pkg,
                   suggest=[s for s in sites if s not in have])

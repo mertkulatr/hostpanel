@@ -2,7 +2,7 @@
 {% from "_macros.html" import icon, jobstate, pkg_card, meter %}
 {% block title %}Genel bakış{% endblock %}
 {% block crumb %}Genel bakış{% endblock %}
-{% block actions %}<a class="btn primary sm" href="/sites#yeni">{{ icon("plus") }} Yeni site</a>{% endblock %}
+{% block actions %}{% if role != "customer" %}<a class="btn primary sm" href="/sites#yeni">{{ icon("plus") }} Yeni site</a>{% endif %}{% endblock %}
 {% block body %}
 <div class="site-head"><div><h1>Merhaba{% if acc.name %} {{ acc.name }}{% endif %}</h1>
   <p class="muted">{{ "Bayi hesabı" if acc.role == "reseller" else "Barındırma hesabın" }}: web siteleri, veritabanları ve e-posta adreslerin.</p></div></div>
@@ -17,7 +17,7 @@
     {% for x in sites %}<tr><td><a class="strong" href="/sites/{{ x.name }}">{{ x.name }}</a>{% if x.suspended %} <span class="badge danger">askıda</span>{% endif %}</td>
       <td class="w40">{{ meter((x.used / 1048576)|round(0)|int, x.quota_mb) }}</td></tr>{% endfor %}
     </tbody></table>
-    {% else %}<div class="empty">Henüz site yok. <a href="/sites#yeni">İlk siteni oluştur</a>.</div>{% endif %}
+    {% else %}<div class="empty">Henüz site yok.{% if role != "customer" %} <a href="/sites#yeni">İlk siteni oluştur</a>.{% endif %}</div>{% endif %}
   </section>
   <section class="card">
     <div class="card-h"><h3>{{ icon("mail") }} E-posta alan adlarım</h3><a class="btn ghost sm" href="/mail">Tümü</a></div>

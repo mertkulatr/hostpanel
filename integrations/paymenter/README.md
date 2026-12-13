@@ -56,4 +56,16 @@ verileriyle silinir. Müşteri Paymenter'daki hizmet sayfasında **Hostpanel'e g
 - Hostpanel kullanıcı adı alan adından üretilir: `ornek.com` + hizmet 12 → `ornek12`.
 - Normal müşteride site kotası otomatiktir: disk − e-posta kotası.
 - Paymenter'ın yapılandırma seçenekleri (config options) ürün ayarlarıyla aynı anahtarları kullanırsa
-  (`disk_mb`, `max_sites`, `max_mailboxes`, `mail`, `mail_quota_mb`, `php`) siparişteki seçim ürün ayarının yerine geçer.
+  (`disk_mb`, `max_sites`, `max_mailboxes`, `mail`, `mail_disk_mb`, `php`) siparişteki seçim ürün ayarının yerine geçer.
+
+## Ayrı web / e-posta disk alanı
+Üründe **Web disk alanı** (`disk_mb`) ve **E-posta disk alanı** (`mail_disk_mb`) ayrı girilir. Hostpanel'de
+hesabın `mail_mb` değeri olur: site kotası web diskinin tamamıdır, e-posta alanı ayrı havuzdan düşer.
+`mail_disk_mb = 0` ise eski ortak disk davranışı sürer.
+
+## Türkçe yönetim + yönetici girişi (Others/Yonetim)
+- Yönetim panelindeki sabit İngilizce metinler `Others/Yonetim/dict.php` sözlüğüyle Türkçeleşir
+  (Paymenter kaynak koduna dokunulmaz; güncellemeden sonra `install.sh` yeniden çalıştırılır).
+- Yöneticiye özel giriş sayfası: `/yonetim`. Oturumsuz `/admin` istekleri buraya yönlenir; yalnızca
+  yönetici rolü olan hesaplar girebilir, 5 hatalı denemeden sonra 5 dakika bekletilir.
+- `lang/apply-mail-tr.php` e-posta ve panel bildirim şablonlarını Türkçeye çevirir.

@@ -30,8 +30,9 @@
     <td><progress value="{{ x.quota_used|pct(x.quota) }}" max="100" class="mini"></progress> <span class="muted">{{ x.quota_used|size }} / {{ x.quota|size }}</span></td>
     <td>{% if x.active %}<span class="badge ok">etkin</span>{% else %}<span class="badge muted">pasif</span>{% endif %}</td></tr>{% endfor %}
   </tbody></table></div>
-  {% else %}<div class="empty">Henüz e-posta alan adı yok.</div>{% endif %}
+  {% else %}<div class="empty">{% if role == "customer" %}Paketinizde e-posta hizmeti yok.{% else %}Henüz e-posta alan adı yok.{% endif %}</div>{% endif %}
 </section>
+{% if role != "customer" %}
 <section class="card">
   <div class="card-h"><h3>{{ icon("plus") }} E-posta alan adı ekle</h3></div>
   <form method="post" action="/mail/domains" class="form-grid"><input type="hidden" name="csrf" value="{{ csrf }}">
@@ -48,5 +49,6 @@
       <p class="hint">Eklendikten sonra 2048 bit DKIM anahtarı otomatik oluşturulur. Gerekli DNS kayıtları (MX, SPF, DKIM, DMARC) alan adı sayfasında gösterilir.</p></div>
   </form>
 </section>
+{% endif %}
 {% endif %}
 {% endblock %}

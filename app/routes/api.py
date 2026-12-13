@@ -58,7 +58,8 @@ def _view(t):
     sm = A.summary(t)
     return {"username": t["username"], "role": t["role"], "email": t["email"] or "", "name": t["name"] or "",
             "suspended": bool(t["suspended"]), "created": t["created"],
-            "package": {"disk_mb": t["disk_mb"], "max_sites": t["max_sites"], "max_mailboxes": t["max_mailboxes"]},
+            "package": {"disk_mb": t["disk_mb"], "mail_mb": t["mail_mb"] or 0, "max_sites": t["max_sites"],
+                        "max_mailboxes": t["max_mailboxes"]},
             "allocated": sm["alloc"], "used_bytes": sm["used"],
             "resources": [{"type": "site" if x["kind"] == "site" else "mail", "domain": x["name"],
                            "quota_mb": x["quota_mb"], "used_bytes": x["used"],
@@ -112,7 +113,7 @@ def create_account(request, actor, b):
                     b.get("role", "customer"), b.get("disk_mb", 0), b.get("max_sites", 1),
                     b.get("max_mailboxes", 10), str(b.get("domain") or ""), str(b.get("php") or "8.3"),
                     b.get("site_quota_mb"), bool(b.get("mail", False)), b.get("mail_quota_mb"),
-                    b.get("mailboxes"), note=str(b.get("note", "")))
+                    b.get("mailboxes"), note=str(b.get("note", "")), mail_mb=b.get("mail_mb", 0))
     t = r["account"]
     _log(actor, request, "account_create", f"{t['username']} {r['site'] or ''}")
     tok = A.sso_create(f"api:{actor['key_name']}", t)
@@ -134,7 +135,7 @@ def get_account(request, actor, b, username: str):
 def update_account(request, actor, b, username: str):
     t = _acc(actor, username)
     t = A.update(actor, t, b.get("disk_mb"), b.get("max_sites"), b.get("max_mailboxes"), b.get("email"),
-                 b.get("name"), b.get("note"))
+                 b.get("name"), b.get("note"), b.get("mail_mb"))
     if b.get("password"):
         A.set_password(actor, t, b["password"])
     _log(actor, request, "account_update", t["username"])

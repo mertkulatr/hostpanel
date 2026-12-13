@@ -72,13 +72,19 @@
   <div class="card-h"><h3>{{ icon("archive") }} {{ title }}</h3>
     <div class="row">{% if a.role == "reseller" %}<span class="badge info">bayi</span>{% endif %}{% if a.suspended %}<span class="badge danger">askıda</span>{% endif %}</div></div>
   <div class="donuts">
+    {% if a.mail_mb %}
+    <div class="donut-tile">{{ donut([(web_used, "c1", "Web"), (kids_used, "c3", "Müşteriler" if sm.children else "")], a.disk_mb, "Web disk") }}</div>
+    <div class="donut-tile">{{ donut([(mail_used, "c2", "Kullanılan"), (0, "c3", "")], a.mail_mb, "E-posta disk") }}</div>
+    {% else %}
     <div class="donut-tile">{{ donut([(web_used, "c1", "Web"), (mail_used, "c2", "E-posta"), (kids_used, "c3", "Müşteriler" if sm.children else "")], a.disk_mb, "Disk kullanımı") }}</div>
     <div class="donut-tile">{{ donut([(web_q, "c1", "Web"), (mail_q, "c2", "E-posta"), (kids_q, "c3", "Müşteriler" if sm.children else "")], a.disk_mb, "Disk paylaşımı", alloc=True) }}</div>
+    {% endif %}
     <div class="donut-tile">{{ donut([(sm.alloc.sites, "c1", "")], a.max_sites, "Web siteleri", "", alloc=True) }}</div>
     <div class="donut-tile">{{ donut([(sm.alloc.boxes, "c2", "")], a.max_mailboxes, "Posta kutusu hakkı", "", alloc=True) }}</div>
   </div>
   {% if a.disk_mb %}<p class="pkg-foot muted sm">
-    {% if a.role == "customer" %}Site kotası paketten otomatik ayarlanır: {{ a.disk_mb }} MB'tan e-postaya ayrılan düşülür, kalanı sitelere verilir. Yedekler de site kotasından düşer.
+    {% if a.role == "customer" and a.mail_mb %}Web ve e-posta alanı ayrı hesaplanır: sitelerin {{ a.disk_mb }} MB web diskini (dosyalar, veritabanları, yedekler), e-posta hesapların {{ a.mail_mb }} MB e-posta diskini kullanır.
+    {% elif a.role == "customer" %}Site kotası paketten otomatik ayarlanır: {{ a.disk_mb }} MB'tan e-postaya ayrılan düşülür, kalanı sitelere verilir. Yedekler de site kotasından düşer.
     {% else %}Boş pay: <b>{{ [a.disk_mb - sm.alloc.disk, 0]|max }} MB</b>. Yeni site, e-posta alan adı veya müşteri oluştururken bu paydan kota ayırırsın.{% endif %}</p>{% endif %}
 </section>
 {%- endmacro %}

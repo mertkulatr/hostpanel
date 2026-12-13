@@ -101,7 +101,8 @@ class Hostpanel extends Server
             [
                 'name' => 'disk_mb',
                 'type' => 'number',
-                'label' => 'Disk kotası (MB)',
+                'label' => 'Web disk alanı (MB)',
+                'description' => 'Siteler, veritabanları ve yedekler için.',
                 'default' => 5120,
                 'required' => true,
                 'validation' => 'integer|min:100',
@@ -130,11 +131,13 @@ class Hostpanel extends Server
                 'default' => true,
             ],
             [
-                'name' => 'mail_quota_mb',
+                'name' => 'mail_disk_mb',
                 'type' => 'number',
-                'label' => 'E-posta kotası (MB)',
-                'description' => 'Boş bırakılırsa diskin %30\'u. Normal müşteride kalan alan siteye verilir.',
+                'label' => 'E-posta disk alanı (MB)',
+                'description' => 'Web alanından ayrı hesaplanır. 0 = web ile ortak disk.',
+                'default' => 1024,
                 'required' => false,
+                'validation' => 'nullable|integer|min:0',
             ],
             [
                 'name' => 'php',
@@ -180,6 +183,10 @@ class Hostpanel extends Server
             'disk_mb' => (int) $this->opt('disk_mb', $settings, $properties, 0),
             'max_sites' => (int) $this->opt('max_sites', $settings, $properties, 1),
             'max_mailboxes' => (int) $this->opt('max_mailboxes', $settings, $properties, 10),
+            // eski ürünlerdeki mail_quota_mb de ayrı e-posta alanı sayılır
+            'mail_mb' => (bool) $this->opt('mail', $settings, $properties, false)
+                ? (int) $this->opt('mail_disk_mb', $settings, $properties, $this->opt('mail_quota_mb', $settings, $properties, 0))
+                : 0,
         ];
     }
 
@@ -222,10 +229,6 @@ class Hostpanel extends Server
         if ($domain !== '') {
             $body['domain'] = $domain;
             $body['mail'] = (bool) $this->opt('mail', $settings, $properties, false);
-            $mq = $this->opt('mail_quota_mb', $settings, $properties);
-            if ($body['mail'] && $mq) {
-                $body['mail_quota_mb'] = (int) $mq;
-            }
         }
         $r = $this->request('post', '/accounts', $body);
 

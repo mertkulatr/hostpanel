@@ -17,7 +17,7 @@ from fastapi.templating import Jinja2Templates
 
 import helper_client as helper
 
-VERSION = "2.8.0"
+VERSION = "2.9.0"
 BASE = Path(__file__).resolve().parent
 DB = os.environ.get("HP_DB", "/opt/hostpanel/data/panel.db")
 SPOOL = Path(os.environ.get("HP_SPOOL", "/opt/hostpanel/data/spool"))
@@ -167,6 +167,9 @@ _ALLOW = [re.compile(x) for x in (
     r"/databases", r"/jobs", r"/jobs/[^/]+", r"/account(/.*)?", r"/logout", r"/impersonate/return")]
 _RESELLER = [re.compile(x) for x in (r"/customers(/.*)?",)]
 _SITE_ADMIN_ONLY = re.compile(r"/sites/[^/]+/(nginx|hardening|pool|clone|suspend|cron)(/.*)?")
+# Normal müşteri hizmeti paketle gelir: yeni site / e-posta alan adı açamaz, alan adını silemez,
+# alan adı ayarlarını (toplam kota, kutu sayısı) değiştiremez. Bayi ve yönetici yapabilir.
+_CUSTOMER_DENY = re.compile(r"/sites|/mail/domains|/mail/[^/]+/(edit|delete)")
 _QUOTA_WRITE = re.compile(r"/sites/[^/]+/(files/(upload|save)|databases/[^/]+/import|apps/.*|backups/[^/]+/restore)")
 
 
@@ -177,6 +180,9 @@ def authorize(request, u):
     path = request.url.path
     if _SITE_ADMIN_ONLY.fullmatch(path):
         raise HTTPException(status_code=403, detail="Bu ayar yalnızca sunucu yöneticisine açık.")
+    if u["role"] == "customer" and request.method == "POST" and _CUSTOMER_DENY.fullmatch(path):
+        raise HTTPException(status_code=403, detail="Bu işlem paketinizde yok. Yeni site veya e-posta alan adı "
+                            "için hizmet sağlayıcınızla görüşün.")
     allowed = any(r.fullmatch(path) for r in _ALLOW) or \
         (u["role"] == "reseller" and any(r.fullmatch(path) for r in _RESELLER))
     if not allowed:
