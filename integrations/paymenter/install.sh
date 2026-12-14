@@ -5,7 +5,7 @@ set -euo pipefail
 P=${1:-/var/www/paymenter}
 H=$(cd "$(dirname "$0")" && pwd)
 ts=$(date +%Y%m%d%H%M)
-tar czf "/root/paymenter-pre-hp-$ts.tgz" -C "$P" extensions themes lang 2>/dev/null || true
+tar czf "/root/paymenter-pre-hp-$ts.tgz" -C "$P" extensions themes lang app/Models/Service.php 2>/dev/null || true
 
 rm -rf "$P/extensions/Servers/Hostpanel"; cp -r "$H/Hostpanel" "$P/extensions/Servers/"
 for g in HavaleEFT Iyzico PayTR; do rm -rf "$P/extensions/Gateways/$g"; cp -r "$H/Gateways/$g" "$P/extensions/Gateways/"; done
@@ -15,13 +15,19 @@ for o in SiteEditor Yonetim; do rm -rf "$P/extensions/Others/$o"; cp -r "$H/Othe
 rm -rf "$P/themes/hostpanel"; cp -r "$P/themes/default" "$P/themes/hostpanel"; cp -r "$H/theme/hostpanel/." "$P/themes/hostpanel/"
 # tarihler Türkçe ay adlarıyla (13 Ara 2026)
 grep -rlE "format\('(d M Y|M d, Y)" "$P/themes/hostpanel/views" | xargs -r sed -i -E "s/->format\('(d M Y( H:i)?|M d, Y)'\)/->translatedFormat('d M Y\2')/g"
+# vergi oranı Türkçe biçimde: "KDV (%20)"
+grep -rlE "rate \}\}%\)" "$P/themes/hostpanel/views" | xargs -r sed -i -E 's/\(\{\{ ?(\\App\\Classes\\Settings::tax\(\)->rate|\$invoice->tax->rate) ?\}\}%\)/(%{{ +\1 }})/g'
 
 php "$H/lang/apply-tr.php" "$P"
-sudo -u www-data php "$H/lang/apply-mail-tr.php" "$P" >/dev/null
+# www-data /root altını okuyamaz: betik geçici kopyadan çalıştırılır
+t=$(mktemp --suffix=.php); cp "$H/lang/apply-mail-tr.php" "$t"; chmod 644 "$t"
+sudo -u www-data php "$t" "$P" >/dev/null; rm -f "$t"
+# hizmet faturası kalem tarihleri Türkçe (çekirdek: app/Models/Service.php, güncellemeden sonra yeniden uygulanır)
+sed -i "s/->format('M d, Y')/->translatedFormat('d M Y')/g" "$P/app/Models/Service.php"
 chown -R www-data:www-data "$P/extensions" "$P/themes" "$P/lang"
 cd "$P"
 npm run build hostpanel >/dev/null
 chown -R www-data:www-data public/hostpanel
 sudo -u www-data php artisan optimize:clear >/dev/null
 systemctl restart paymenter php8.3-fpm 2>/dev/null || true
-echo "Tamam. Yönetim > Ayarlar > Tema bölümünden 'Hostpanel' temasını, Extensions bölümünden 'Site düzenleyici' ve 'Türkçe yönetim' eklentilerini etkinleştirin. Yönetici girişi: /yonetim"
+echo "Tamam. Yönetim > Ayarlar > Tema bölümünden 'Hostpanel' temasını, Extensions bölümünden 'Site düzenleyici' ve 'Türkçe yönetim' eklentilerini etkinleştirin. Yönetici girişi: /yonetim. İlk kurulumda bir kez: lang/setup-hosting.php (departmanlar, KDV, proforma; www-data ile, okunabilir bir kopyadan)"

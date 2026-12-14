@@ -37,10 +37,21 @@
                     @endif
                     <h3 class="text-lg font-bold">{{ $product->name }}</h3>
                 </div>
+                @php
+                    // KDV: "hariç" ayarında liste fiyatı + "+ KDV" ve KDV'li tutar, "dahil" ayarında "KDV dahildir"
+                    $taxObj = config('settings.tax_enabled') ? \App\Classes\Settings::tax() : null;
+                    $rate = $taxObj ? (float) $taxObj->rate : 0;
+                    $taxName = $taxObj->name ?? 'KDV';
+                    $excl = $rate > 0 && config('settings.tax_type', 'inclusive') === 'exclusive';
+                @endphp
                 <div class="mt-5 flex items-end gap-1">
                     <span class="text-4xl font-extrabold tracking-tight">{{ $price->formatted->price }}</span>
+                    @if ($excl)<span class="mb-1 text-sm font-semibold text-base/60">+ {{ $taxName }}</span>@endif
                     @if ($per)<span class="mb-1 text-sm text-base/50">/ {{ $per }}</span>@endif
                 </div>
+                @if ($rate > 0)
+                <div class="mt-1 text-xs text-base/50">{{ $excl ? $taxName . ' dahil ' . $price->format(round($price->price * (1 + $rate / 100), 2)) : $taxName . ' dahildir' }}</div>
+                @endif
                 @if ($price->has_setup_fee ?? false)
                 <div class="mt-1 text-xs text-base/50">+ {{ $price->formatted->setup_fee }} kurulum</div>
                 @endif

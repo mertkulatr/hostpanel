@@ -4,6 +4,8 @@ namespace Paymenter\Extensions\Others\Yonetim;
 
 use App\Attributes\ExtensionMeta;
 use App\Classes\Extension\Extension;
+use Filament\Support\Facades\FilamentView;
+use Filament\View\PanelsRenderHook;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\View;
@@ -36,6 +38,9 @@ class Yonetim extends Extension
     public function boot()
     {
         View::addNamespace('yonetim', __DIR__ . '/resources/views');
+        // Türkçe fatura PDF'i (resources/override/pdf/invoice.blade.php) çekirdeğin görünümünün önüne geçer
+        View::prependLocation(__DIR__ . '/resources/override');
+        FilamentView::registerRenderHook(PanelsRenderHook::HEAD_END, fn () => view('yonetim::admin-style')->render());
         Livewire::component('yonetim.login', Login::class);
         Route::middleware('web')->group(function () {
             Route::get('/yonetim', Login::class)->name('yonetim.login');

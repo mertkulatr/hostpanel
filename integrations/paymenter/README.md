@@ -69,3 +69,16 @@ hesabın `mail_mb` değeri olur: site kotası web diskinin tamamıdır, e-posta 
 - Yöneticiye özel giriş sayfası: `/yonetim`. Oturumsuz `/admin` istekleri buraya yönlenir; yalnızca
   yönetici rolü olan hesaplar girebilir, 5 hatalı denemeden sonra 5 dakika bekletilir.
 - `lang/apply-mail-tr.php` e-posta ve panel bildirim şablonlarını Türkçeye çevirir.
+
+## Hosting firması ayarları (2026-12)
+- **Destek departmanları**: Hosting Satış, Web Destek, Mail Destek, Öneri - Teşekkür. Aynı adlı roller (Hosting Satış,
+  Web Destek, Mail Destek) yalnızca destek talepleri ve müşteri/hizmet/fatura görüntüleme yetkisiyle açılır.
+  Yönetim > **Departman talepleri** sayfasında personel, rolüyle aynı adlı departmanın taleplerini en üstte görür;
+  "Departmanım" filtresiyle yalnızca kendininkileri veya diğerlerini seçebilir.
+- **KDV**: %20, fiyata eklenir (vitrinde "99 ₺ + KDV", ödemede KDV satırı). Ayarlar > Vergi bölümünden değiştirilir.
+- **Proforma fatura**: yenileme faturası bitişten 30 gün önce proforma olarak kesilir, ödenince resmî numara alır
+  ve hizmet süresi otomatik uzar. Hatırlatma 7 gün kala.
+- **Fatura PDF'i**: `Others/Yonetim/resources/override/pdf/invoice.blade.php` — logo üstünde ÖDENDİ/ÖDENMEDİ damgası,
+  KDV dökümü, ödemeler. Logo Ayarlar > Genel > Logo'dan yüklenir.
+- `lang/setup-hosting.php` bu varsayılanları bir kez uygular (yalnızca Paymenter varsayılanı duruyorsa değiştirir).
+- Hostpanel'e giriş düğmesi müşteri sayfasında ayrı sekmede açılır (`/hizmet/{id}/hostpanel`).

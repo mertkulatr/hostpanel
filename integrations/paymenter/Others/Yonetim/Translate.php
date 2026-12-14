@@ -22,6 +22,7 @@ class Translate
         'Oauth clients' => 'OAuth istemcileri', 'Oauth client' => 'OAuth istemcisi', 'Api keys' => 'API anahtarları', 'Api key' => 'API anahtarı',
         'Email logs' => 'E-posta kayıtları', 'Email log' => 'E-posta kaydı', 'Debug logs' => 'Hata kayıtları', 'Debug log' => 'Hata kaydı',
         'Failed jobs' => 'Başarısız işler', 'Failed job' => 'Başarısız iş', 'Tax rates' => 'Vergi oranları', 'Tax rate' => 'Vergi oranı',
+        'Invoice transactions' => 'Fatura ödemeleri', 'Invoice transaction' => 'Fatura ödemesi', 'Transactions' => 'Ödemeler', 'Transaction' => 'Ödeme',
         'Invoices' => 'Faturalar', 'Invoice' => 'Fatura', 'Orders' => 'Siparişler', 'Order' => 'Sipariş', 'Products' => 'Ürünler', 'Product' => 'Ürün',
         'Services' => 'Hizmetler', 'Service' => 'Hizmet', 'Users' => 'Kullanıcılar', 'User' => 'Kullanıcı', 'Tickets' => 'Destek talepleri', 'Ticket' => 'Destek talebi',
         'Categories' => 'Kategoriler', 'Category' => 'Kategori', 'Coupons' => 'Kuponlar', 'Coupon' => 'Kupon', 'Currencies' => 'Para birimleri', 'Currency' => 'Para birimi',
