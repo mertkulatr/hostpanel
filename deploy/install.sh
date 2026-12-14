@@ -127,7 +127,7 @@ for v in $PHPS; do
   systemctl enable --now "php$v-fpm" >/dev/null 2>&1
   echo "   PHP $v kuruldu"
 done
-# Panel (Adminer) için: dağıtımın kendi sürümü kuruluysa o, değilse en yenisi
+# Panel (phpMyAdmin) için: dağıtımın kendi sürümü kuruluysa o, değilse en yenisi
 PANEL_PHP=$(for v in $PHPS; do echo "$v"; done | sort -V | tail -1)
 for v in $PHPS; do [ "$v" = "$NATIVE" ] && PANEL_PHP=$NATIVE; done
 
@@ -179,7 +179,7 @@ systemctl enable hostpanel-helper hostpanel hostpanel-backup.timer >/dev/null 2>
 systemctl restart hostpanel-helper; sleep 1; systemctl restart hostpanel
 systemctl start hostpanel-backup.timer
 
-say "6/8 nginx, Adminer, fail2ban"
+say "6/8 nginx, phpMyAdmin, fail2ban"
 bash "$SRC/deploy/system-setup.sh"
 if [ $SSL = 1 ]; then bash "$SRC/deploy/system-setup.sh" --panel-ssl
 else warn "--no-ssl: kendinden imzalı sertifika kullanılıyor"; fi

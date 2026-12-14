@@ -176,7 +176,9 @@ check("musteri sifresiz 2FA ile girer", Client().login("hpcust1", C1PW) == 303)
 
 # ---------------- yalıtım ----------------
 foreign = next((s["domain"] for s in helper("site_list") if not s["domain"].startswith(("hpcust", "hpres"))), None)
-_, _, text = c1.get("/sites")
+code, h, text = c1.get("/sites")
+check("tek siteli musteri /sites -> dogrudan sitesine", code == 303 and h.get("location", "").endswith(f"/sites/{C1}"), code)
+_, _, text = c1.get("/sites?err=x")
 check("musteri yalnizca kendi sitesini gorur", C1 in text and (foreign is None or foreign not in text))
 if foreign:
     check("baskasinin sitesi 404", c1.get(f"/sites/{foreign}")[0] == 404)
@@ -202,9 +204,12 @@ check("normal musteri alan adi silemez / ayar degistiremez -> 403",
 code, loc, _ = c1.post(f"/sites/{C1}/quota", {"quota_mb": "50"})
 check("normal musteri site kotasini degistiremez", "err=" in loc and "otomatik" in loc, loc)
 check("csrf'siz musteri islemi 403", c1.req("POST", f"/sites/{C1}/quota", {"csrf": "x", "quota_mb": "60"})[0] == 403)
-code, _, text = c1.get("/sites")
+code, _, text = c1.get("/sites?err=x")
 check("musteri site listesinde yeni site formu yok", 'action="/sites"' not in text and "Yeni site" not in text and C1 in text)
+check("musteri siteyi silemez -> 403", c1.post(f"/sites/{C1}/delete", {"confirm": C1})[0] == 403
+      and any(x["domain"] == C1 for x in helper("site_list")))
 code, _, text = c1.get(f"/sites/{C1}")
+check("musteri site sayfasinda sil ve guvenlik bolumu yok", f'action="/sites/{C1}/delete"' not in text and "Güvenlik</h3>" not in text)
 check("site sayfasinda otomatik kota", "paketten otomatik" in text and f'action="/sites/{C1}/quota"' not in text)
 check("musteri sitesinde otomatik yedek kapali", helper("site_get", domain=C1)["backup"]["auto"] is False)
 
@@ -347,6 +352,28 @@ code, _, text = res.get("/")
 check("musteri olarak goruntuleniyor", "olarak görüntülüyorsun" in text and C2 in text)
 code, loc, _ = res.post("/impersonate/return")
 check("kendi hesabina dondu", code == 303 and res.get("/customers")[0] == 200)
+
+# ---------------- müşteri oturumu ----------------
+import sqlite3
+code, loc, _ = admin.post("/customers/session", {"portal_url": "javascript:alert(1)", "total_min": "60", "idle_min": "10"})
+check("gecersiz musteri paneli adresi reddedildi", "err=" in loc, loc)
+code, loc, _ = admin.post("/customers/session", {"portal_url": "https://portal.invalid/musteri", "total_min": "60", "idle_min": "10"})
+check("musteri oturumu ayarlari kaydedildi", code == 303 and "ok=" in loc, loc)
+check("bayi musteri oturumu ayarini degistiremez",
+      "err=" in res.post("/customers/session", {"portal_url": "", "total_min": "60", "idle_min": "10"})[1])
+cx = Client()
+check("musteri girisi (oturum testi)", cx.login("hpcust1", C1PW) == 303)
+code, loc, _ = cx.post("/logout")
+check("musteri cikista musteri paneline doner", code == 303 and loc == "https://portal.invalid/musteri", loc)
+check("giris sayfasinda musteri paneline don", "Müşteri paneline dön" in Client().get("/login")[2])
+cy = Client()
+cy.login("hpcust1", C1PW)
+_db = sqlite3.connect("/opt/hostpanel/data/panel-test.db")
+_db.execute("UPDATE sessions SET last_seen = last_seen - 660 WHERE admin_id = (SELECT id FROM admins WHERE username = 'hpcust1')")
+_db.commit(); _db.close()
+code, h, _ = cy.get("/")
+check("hareketsiz musteri oturumu kapandi", code in (303, 307) and "/login" in h.get("location", ""), code)
+check("yonetici oturumu etkilenmedi", admin.get("/customers")[0] == 200)
 
 # ---------------- paket, askı, silme (API) ----------------
 code, r = api("PATCH", "/accounts/hpcust1", {"disk_mb": 10}, KEY)

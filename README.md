@@ -73,7 +73,7 @@ nginx :443 ─► uvicorn 127.0.0.1:8000  (app/, kullanıcı: hostpanel, yetkisi
   indirme, kod editörü (Ctrl+S), yeni dosya/klasör, yeniden adlandırma, izin, taşıma, kopyalama, zip
   oluşturma, zip/tar açma (zip-slip korumalı).
 - **Veritabanları**: site başına MariaDB veritabanı + kullanıcı, şifre değiştirme, .sql/.sql.gz içe/dışa
-  aktarma, sahipsiz veritabanlarını siteye bağlama, **Adminer** (`/adminer/`, yalnızca panel oturumuyla).
+  aktarma, sahipsiz veritabanlarını siteye bağlama, **phpMyAdmin** (`/veritabani/`, yalnızca panel oturumuyla).
 - **Yedekler**: dosyalar + veritabanları tek arşivde, indirme, geri yükleme (önce otomatik güvenlik yedeği),
   her gece 03:30 otomatik yedek (`hostpanel-backup.timer`), saklama sayısı, panel yapılandırma yedeği.
 - **E-posta**: mailcow üzerinden alan adı, posta kutusu, yönlendirme (catch-all dahil), kota, DKIM,
@@ -132,7 +132,7 @@ Kaynak: `/opt/hostpanel-src` (git deposu). Canlı kopya: `/opt/hostpanel` (root'
 sudo bash /opt/hostpanel-src/update.sh                        # GitHub'dan çek + yayınla
 sudo bash /opt/hostpanel-src/deploy/deploy.sh                 # yerel kaynağı yayınla (yedek + sağlık kontrolü)
 sudo bash /opt/hostpanel-src/deploy/deploy.sh --rollback /var/backups/hostpanel/_deploy/<zaman>
-sudo bash /opt/hostpanel-src/deploy/system-setup.sh           # Adminer, panel nginx, fail2ban (idempotent)
+sudo bash /opt/hostpanel-src/deploy/system-setup.sh           # phpMyAdmin, panel nginx, fail2ban (idempotent)
 sudo bash /opt/hostpanel-src/deploy/system-setup.sh --panel-ssl  # panel sertifikasını (yeniden) al
 ```
 
@@ -160,7 +160,7 @@ panel veritabanını yedekler, kopyalar, servisleri yeniden başlatır; sağlık
 | Panel yapılandırma yedekleri | `/var/backups/hostpanel/_panel/` |
 | Yayın / sistem yedekleri | `/var/backups/hostpanel/_deploy/`, `/var/backups/hostpanel/_system/` |
 | Silinen sitelerin dosyaları | `/var/backups/hostpanel/_deleted/` |
-| Adminer | `/usr/share/hostpanel-adminer/`, havuz `/etc/php/8.3/fpm/pool.d/hpadminer.conf` |
+| phpMyAdmin | `/usr/share/hostpanel-pma/` (yapılandırma `config.inc.php` üretilir, anahtar `/etc/hostpanel/pma/secret`), havuz `/etc/php/8.3/fpm/pool.d/hppma.conf` |
 | Komut satırı | `sudo python3 /opt/hostpanel/helper/hpctl.py <işlem> '<json>'` |
 
 ## Sorun giderme

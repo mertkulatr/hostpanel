@@ -7,12 +7,12 @@ import time
 
 import pyotp
 from fastapi import APIRouter, Form, Request
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import PlainTextResponse, RedirectResponse
 
 from fastapi.responses import HTMLResponse
 
 from core import (
-    COOKIE, DUMMY, TTL, audit, call, current, ip_of, need, open_session, ph, q, redirect, render,
+    COOKIE, DUMMY, TTL, audit, call, current, ip_of, need, open_session, ph, portal_url, q, redirect, render,
     set_cookie, token_hash, _safe_next,
 )
 
@@ -177,7 +177,9 @@ def logout(request: Request, csrf: str = Form("")):
     u = need(request, csrf)
     q("DELETE FROM sessions WHERE token_hash = ?", (u["token_hash"],))
     audit(u["username"], request, "logout")
-    resp = redirect("/login")
+    # müşteri, hizmeti aldığı sayfaya (müşteri paneline) geri döner
+    back = portal_url() if u["role"] == "customer" and not u["impersonator"] else ""
+    resp = RedirectResponse(back, status_code=303) if back else redirect("/login")
     resp.delete_cookie(COOKIE, path="/")
     return resp
 

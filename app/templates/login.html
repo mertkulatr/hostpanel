@@ -9,6 +9,8 @@
     <label class="field"><span>Şifre</span><input name="password" type="password" autocomplete="current-password" required></label>
     <label class="field"><span>2FA kodu <small class="muted">(etkinse)</small></span><input name="otp" maxlength="12" autocomplete="one-time-code" placeholder="123456 veya kurtarma kodu"></label>
     <button class="btn primary block">Giriş yap</button>
+    {% if portal %}<a class="btn ghost block mt" href="{{ portal }}">Müşteri paneline dön</a>
+    <p class="hint center">Müşteriysen panele müşteri sayfandaki "Panele giriş" düğmesiyle gir. Güvenlik için oturumun bir süre işlem yapılmazsa kapanır.</p>{% endif %}
   </form>
 </div>
 {% endblock %}

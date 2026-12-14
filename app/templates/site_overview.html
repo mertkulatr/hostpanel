@@ -31,8 +31,8 @@
   </section>
 </div>
 
-<div class="grid two">
-  <section class="card">
+<div class="grid {% if role != "customer" %}two{% endif %}">
+  {% if role != "customer" %}<section class="card">
     <div class="card-h"><h3>{{ icon("shield") }} Güvenlik</h3></div>
     {% if role == "admin" %}
     <form method="post" action="/sites/{{ d }}/hardening"><input type="hidden" name="csrf" value="{{ csrf }}">
@@ -43,7 +43,7 @@
     <dl class="kv mt"><dt>İzolasyon</dt><dd>Ayrı Linux kullanıcısı ({{ s.user }}), open_basedir</dd>
       <dt>Web kökü</dt><dd><code>/var/www/{{ d }}/public_html</code></dd>
       <dt>Oluşturulma</dt><dd>{{ s.created|dt }}</dd></dl>
-  </section>
+  </section>{% endif %}
 
   <section class="card">
     <div class="card-h"><h3>{{ icon("activity") }} Hızlı erişim</h3></div>
@@ -71,7 +71,7 @@
       <p class="hint">Dosyalar, veritabanları ve yedekler birlikte sayılır; ölçüm saatte bir yenilenir. Kota %90'ı geçince ve dolunca e-posta ile haber verilir.{% if s.over_quota %} Kota dolduğu için yeni dosya yazılamaz, panelden yükleme ve yedek alma kapalı; dosya veya eski yedek silerek yer açabilirsin.{% endif %}</p></div>
     {% if auto_quota %}
     <div class="quota-side"><span class="badge info">paketten otomatik</span>
-      <p class="hint">Paketin diskinden e-postaya ayrılan düşülür, kalanı sitelere verilir. E-posta kotanı küçültürsen site kotan büyür.</p></div>
+      <p class="hint">{% if acct and acct.mail_mb %}Paketindeki web disk alanının tamamı sitelere verilir; e-posta alanı ayrı hesaplanır.{% else %}Paketin diskinden e-postaya ayrılan düşülür, kalanı sitelere verilir. E-posta kotanı küçültürsen site kotan büyür.{% endif %}</p></div>
     {% else %}
     <form method="post" action="/sites/{{ d }}/quota" class="quota-side row"><input type="hidden" name="csrf" value="{{ csrf }}">
       <label class="field"><span>Kota (MB{% if role == "admin" %}, 0 = sınırsız{% endif %})</span><input type="number" name="quota_mb" min="0" value="{{ s.quota_mb or 0 }}"></label>
@@ -106,7 +106,7 @@
 </section>
 {% endif %}
 
-<section class="card danger-zone">
+{% if role != "customer" %}<section class="card danger-zone">
   <div class="card-h"><h3>{{ icon("trash") }} Siteyi sil</h3></div>
   <form method="post" action="/sites/{{ d }}/delete" class="form-grid" data-confirm="{{ d }} kalıcı olarak silinsin mi?">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -117,5 +117,5 @@
     </div>
     <div class="span3"><button class="btn danger">{{ icon("trash") }} Siteyi sil</button></div>
   </form>
-</section>
+</section>{% endif %}
 {% endblock %}

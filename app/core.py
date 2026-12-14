@@ -17,7 +17,7 @@ from fastapi.templating import Jinja2Templates
 
 import helper_client as helper
 
-VERSION = "2.9.0"
+VERSION = "2.10.0"
 BASE = Path(__file__).resolve().parent
 DB = os.environ.get("HP_DB", "/opt/hostpanel/data/panel.db")
 SPOOL = Path(os.environ.get("HP_SPOOL", "/opt/hostpanel/data/spool"))
@@ -27,7 +27,7 @@ IDLE = 2 * 3600
 ph = PasswordHasher()
 DUMMY = ph.hash("dummy-password")
 DOMAIN_RE = re.compile(r"[a-z0-9.-]{4,253}")
-ADMINER = Path("/usr/share/hostpanel-adminer/index.php")
+PMA = Path("/usr/share/hostpanel-pma/index.php")
 
 
 def _panel_conf():
@@ -123,19 +123,64 @@ def token_hash(tok):
     return hashlib.sha256(tok.encode()).hexdigest()
 
 
+# Müşteri oturumları daha kısa: toplam süre ve hareketsizlik sınırı Müşteriler > API sayfasından ayarlanır.
+CUST_SESSION_MIN = 120
+CUST_IDLE_MIN = 30
+
+
+def pref(key, default=""):
+    r = q("SELECT value FROM settings WHERE key = ?", (key,), one=True)
+    return r["value"] if r and r["value"] is not None else default
+
+
+def pref_set(key, value):
+    q("INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      (key, str(value)))
+
+
+def portal_url():
+    """Müşterinin hizmeti satın aldığı sayfa (ör. Paymenter); çıkışta oraya döner."""
+    return pref("portal_url", "")
+
+
+_portal_cache = [0.0, ""]
+
+
+def portal_origin():
+    """CSP form-action için müşteri paneli kökeni (çıkış formu oraya yönlenir); 60 sn önbellekli."""
+    now = time.time()
+    if now - _portal_cache[0] > 60:
+        m = re.match(r"https://[A-Za-z0-9.-]+(:\d+)?", portal_url())
+        _portal_cache[:] = [now, m.group(0) if m else ""]
+    return _portal_cache[1]
+
+
+def _cust_limits():
+    try:
+        return (max(10, int(pref("cust_session_min", CUST_SESSION_MIN))) * 60,
+                max(5, int(pref("cust_idle_min", CUST_IDLE_MIN))) * 60)
+    except ValueError:
+        return CUST_SESSION_MIN * 60, CUST_IDLE_MIN * 60
+
+
 def current(request):
     tok = request.cookies.get(COOKIE)
     if not tok:
         return None
     th = token_hash(tok)
-    row = q("SELECT s.token_hash, s.csrf, s.expires, s.last_seen, s.impersonator, a.id AS admin_id, a.username, "
+    row = q("SELECT s.token_hash, s.csrf, s.expires, s.last_seen, s.created, s.impersonator, a.id AS admin_id, a.username, "
             "a.theme, COALESCE(a.role, 'admin') AS role, a.parent_id, a.suspended, a.name, a.email, "
-            "a.disk_mb, a.max_sites, a.max_mailboxes, a.totp_on "
+            "a.disk_mb, a.mail_mb, a.max_sites, a.max_mailboxes, a.totp_on "
             "FROM sessions s JOIN admins a ON a.id = s.admin_id WHERE s.token_hash = ?",
             (th,), one=True)
     now = int(time.time())
-    if not row or row["expires"] < now or (row["last_seen"] and now - row["last_seen"] > IDLE) \
-            or row["suspended"]:
+    expired = not row or row["expires"] < now or (row["last_seen"] and now - row["last_seen"] > IDLE) \
+        or row["suspended"]
+    if row and not expired and row["role"] == "customer" and not row["impersonator"]:
+        total, idle = _cust_limits()
+        expired = (row["created"] and now - row["created"] > total) or \
+            (row["last_seen"] and now - row["last_seen"] > idle)
+    if expired:
         if row:
             q("DELETE FROM sessions WHERE token_hash = ?", (th,))
         return None
@@ -168,8 +213,8 @@ _ALLOW = [re.compile(x) for x in (
 _RESELLER = [re.compile(x) for x in (r"/customers(/.*)?",)]
 _SITE_ADMIN_ONLY = re.compile(r"/sites/[^/]+/(nginx|hardening|pool|clone|suspend|cron)(/.*)?")
 # Normal müşteri hizmeti paketle gelir: yeni site / e-posta alan adı açamaz, alan adını silemez,
-# alan adı ayarlarını (toplam kota, kutu sayısı) değiştiremez. Bayi ve yönetici yapabilir.
-_CUSTOMER_DENY = re.compile(r"/sites|/mail/domains|/mail/[^/]+/(edit|delete)")
+# alan adı ayarlarını (toplam kota, kutu sayısı) değiştiremez, siteyi silemez. Bayi ve yönetici yapabilir.
+_CUSTOMER_DENY = re.compile(r"/sites(/[^/]+/delete)?|/mail/domains|/mail/[^/]+/(edit|delete)")
 _QUOTA_WRITE = re.compile(r"/sites/[^/]+/(files/(upload|save)|databases/[^/]+/import|apps/.*|backups/[^/]+/restore)")
 
 
@@ -295,7 +340,8 @@ def render(request, _name, u=None, _status=200, **ctx):
     ctx["csrf"] = u["csrf"] if u else ""
     ctx["path"] = request.url.path
     ctx["version"] = VERSION
-    ctx["adminer"] = ADMINER.exists()
+    ctx["pma"] = PMA.exists()
+    ctx.setdefault("portal", portal_url())
     ctx["theme"] = (u["theme"] if u and "theme" in u.keys() else None) or "auto"
     ctx.setdefault("ok", request.query_params.get("ok", "")[:400])
     ctx.setdefault("err", request.query_params.get("err", "")[:400])

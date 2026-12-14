@@ -1,9 +1,11 @@
 """Müşteri / bayi yönetimi (yönetici ve bayiler için)."""
+import re
 from fastapi import APIRouter, Form, Request
 from fastapi.exceptions import HTTPException
 
 import accounts as A
-from core import COOKIE, audit, call, need, open_session, put_secret, redirect, render, set_cookie
+from core import (COOKIE, CUST_IDLE_MIN, CUST_SESSION_MIN, audit, call, need, open_session, pref, pref_set, put_secret,
+                  redirect, render, set_cookie)
 
 router = APIRouter()
 
@@ -32,7 +34,8 @@ def _panel_url(request):
 @router.get("/customers/api")
 def api_page(request: Request):
     u = need(request)
-    return render(request, "customers_api.html", u, keys=A.api_keys(u), base=_panel_url(request))
+    return render(request, "customers_api.html", u, keys=A.api_keys(u), base=_panel_url(request),
+                  cust_total=pref("cust_session_min", CUST_SESSION_MIN), cust_idle=pref("cust_idle_min", CUST_IDLE_MIN))
 
 
 @router.post("/customers/api")
@@ -46,6 +49,28 @@ def api_create(request: Request, csrf: str = Form(""), name: str = Form(""), ips
     sid = put_secret(u, {"title": "API anahtarı oluşturuldu", "items": [
         ("Anahtar", key), ("Not", "Bu anahtar bir daha gösterilmez; müşteri sitenin sunucusunda gizli tut.")]})
     return redirect("/customers/api", ok="API anahtarı oluşturuldu", secret=sid)
+
+
+@router.post("/customers/session")
+def session_settings(request: Request, csrf: str = Form(""), portal_url: str = Form(""),
+                     total_min: str = Form("120"), idle_min: str = Form("30")):
+    u = need(request, csrf)
+    if u["role"] != "admin":
+        return redirect("/customers/api", err="Bu ayar yalnızca yöneticiye açık.")
+    url = portal_url.strip()
+    if url and not re.fullmatch(r"https://[A-Za-z0-9.-]+(:\d+)?(/[^\s\"'<>]*)?", url):
+        return redirect("/customers/api", err="Müşteri paneli adresi https:// ile başlayan geçerli bir adres olmalı.")
+    try:
+        t, i = int(total_min), int(idle_min)
+    except ValueError:
+        return redirect("/customers/api", err="Süreler dakika olarak sayı olmalı.")
+    if not (10 <= t <= 1440 and 5 <= i <= t):
+        return redirect("/customers/api", err="Toplam süre 10–1440 dk, hareketsizlik 5 dk ile toplam süre arasında olmalı.")
+    pref_set("portal_url", url); pref_set("cust_session_min", t); pref_set("cust_idle_min", i)
+    import core
+    core._portal_cache[0] = 0
+    audit(u["username"], request, "customer_session_settings", f"{url} {t}/{i} dk")
+    return redirect("/customers/api", ok="Müşteri oturumu ayarları kaydedildi.")
 
 
 @router.post("/customers/api/{kid}/delete")

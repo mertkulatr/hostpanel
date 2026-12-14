@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Idempotent sistem kurulumu: Adminer, panel nginx vhost (+SSL), fail2ban.
+# Idempotent sistem kurulumu: phpMyAdmin, panel nginx vhost (+SSL), fail2ban.
 # Ayarlar /etc/hostpanel/hostpanel.conf dosyasından okunur (install.sh oluşturur).
 # Değiştirilen her dosyanın önce yedeği alınır: /var/backups/hostpanel/_system/<zaman>/
 #   sudo bash deploy/system-setup.sh               # hepsini uygula
@@ -9,7 +9,8 @@ SRC=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 CONF=/etc/hostpanel/hostpanel.conf
 TS=$(date +%Y%m%d-%H%M%S)
 B=/var/backups/hostpanel/_system/$TS
-ADMINER_VER=5.4.1
+PMA_VER=5.2.2
+PMA_SHA256=f881819a3b11e653b0212afaf0cc105db85c767715cb3f5852670f7fc36c9669
 say()  { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 warn() { printf '\033[1;33m!! %s\033[0m\n' "$*"; }
 [ "$(id -u)" = 0 ] || { echo "root olarak çalıştır"; exit 1; }
@@ -107,26 +108,64 @@ if [ "${1:-}" = "--panel-ssl" ]; then
   ssl_support_files; render_vhost; panel_ssl; exit 0
 fi
 
-say "1/3 Adminer $ADMINER_VER (PHP $PANEL_PHP)"
-id hpadminer >/dev/null 2>&1 || useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin hpadminer
-install -d -o root -g root -m 755 /usr/share/hostpanel-adminer
-install -d -o hpadminer -g hpadminer -m 700 /var/lib/hostpanel-adminer /var/lib/hostpanel-adminer/sessions /var/lib/hostpanel-adminer/tmp
-if [ ! -s /usr/share/hostpanel-adminer/index.php ] || ! grep -q "$ADMINER_VER" /usr/share/hostpanel-adminer/.version 2>/dev/null; then
-  tmp=$(mktemp)
-  curl -fsSL -m 60 -o "$tmp" "https://github.com/vrana/adminer/releases/download/v${ADMINER_VER}/adminer-${ADMINER_VER}-mysql.php"
-  head -c 5 "$tmp" | grep -q '<?php' || { warn "Adminer indirmesi geçersiz"; exit 1; }
-  install -o root -g root -m 644 "$tmp" /usr/share/hostpanel-adminer/index.php; rm -f "$tmp"
-  echo "$ADMINER_VER" > /usr/share/hostpanel-adminer/.version
+say "1/3 phpMyAdmin $PMA_VER (PHP $PANEL_PHP)"
+id hppma >/dev/null 2>&1 || useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin hppma
+install -d -o hppma -g hppma -m 700 /var/lib/hostpanel-pma /var/lib/hostpanel-pma/sessions /var/lib/hostpanel-pma/tmp
+install -d -o root -g hppma -m 750 /etc/hostpanel/pma
+if [ ! -s /usr/share/hostpanel-pma/index.php ] || ! grep -qx "$PMA_VER" /usr/share/hostpanel-pma/.hp-version 2>/dev/null; then
+  tmp=$(mktemp -d)
+  curl -fsSL -m 180 -o "$tmp/pma.tar.xz" "https://files.phpmyadmin.net/phpMyAdmin/${PMA_VER}/phpMyAdmin-${PMA_VER}-all-languages.tar.xz"
+  echo "$PMA_SHA256  $tmp/pma.tar.xz" | sha256sum -c --quiet - || { warn "phpMyAdmin indirmesi doğrulanamadı"; rm -rf "$tmp"; exit 1; }
+  tar xJf "$tmp/pma.tar.xz" -C "$tmp"
+  rm -rf "$tmp/phpMyAdmin-${PMA_VER}-all-languages/setup"   # web kurulum sihirbazı gerekmez
+  [ -d /usr/share/hostpanel-pma ] && { bk /usr/share/hostpanel-pma/.hp-version; rm -rf /usr/share/hostpanel-pma.old; mv /usr/share/hostpanel-pma /usr/share/hostpanel-pma.old; }
+  mv "$tmp/phpMyAdmin-${PMA_VER}-all-languages" /usr/share/hostpanel-pma
+  chown -R root:root /usr/share/hostpanel-pma; chmod -R u=rwX,go=rX /usr/share/hostpanel-pma
+  echo "$PMA_VER" > /usr/share/hostpanel-pma/.hp-version
+  rm -rf "$tmp" /usr/share/hostpanel-pma.old
 fi
-P=/etc/php/$PANEL_PHP/fpm/pool.d/hpadminer.conf
-for other in /etc/php/*/fpm/pool.d/hpadminer.conf; do   # sürüm değiştiyse eski havuzu kaldır
+# yapılandırma: çerez şifreleme anahtarı bir kez üretilir, güncellemede korunur
+[ -s /etc/hostpanel/pma/secret ] || { head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > /etc/hostpanel/pma/secret; }
+chown root:hppma /etc/hostpanel/pma/secret; chmod 640 /etc/hostpanel/pma/secret
+cat > /usr/share/hostpanel-pma/config.inc.php <<'PHP'
+<?php
+// Hostpanel tarafından üretilir (deploy/system-setup.sh); elle değiştirme.
+declare(strict_types=1);
+$cfg['blowfish_secret'] = sodium_hex2bin(trim(file_get_contents('/etc/hostpanel/pma/secret')));
+$cfg['Servers'][1]['auth_type'] = 'cookie';
+$cfg['Servers'][1]['host'] = 'localhost';
+$cfg['Servers'][1]['compress'] = false;
+$cfg['Servers'][1]['AllowNoPassword'] = false;
+$cfg['Servers'][1]['AllowRoot'] = false;
+$cfg['AllowArbitraryServer'] = false;
+$cfg['DefaultLang'] = 'tr';
+$cfg['TempDir'] = '/var/lib/hostpanel-pma/tmp';
+$cfg['UploadDir'] = '';
+$cfg['SaveDir'] = '';
+$cfg['VersionCheck'] = false;
+$cfg['SendErrorReports'] = 'never';
+$cfg['ShowServerInfo'] = false;
+$cfg['ShowPhpInfo'] = false;
+$cfg['LoginCookieValidity'] = 3600;
+$cfg['PmaAbsoluteUri'] = '';
+$cfg['ThemeDefault'] = 'pmahomme';
+PHP
+chmod 644 /usr/share/hostpanel-pma/config.inc.php
+# eski Adminer kurulumunu kaldır
+for other in /etc/php/*/fpm/pool.d/hpadminer.conf; do
+  [ -e "$other" ] && { bk "$other"; rm -f "$other"; systemctl reload "php$(echo "$other" | cut -d/ -f4)-fpm" || true; }
+done
+rm -rf /usr/share/hostpanel-adminer /var/lib/hostpanel-adminer
+id hpadminer >/dev/null 2>&1 && userdel hpadminer 2>/dev/null || true
+P=/etc/php/$PANEL_PHP/fpm/pool.d/hppma.conf
+for other in /etc/php/*/fpm/pool.d/hppma.conf; do   # sürüm değiştiyse eski havuzu kaldır
   [ -e "$other" ] && [ "$other" != "$P" ] && { bk "$other"; rm -f "$other"; systemctl reload "php$(echo "$other" | cut -d/ -f4)-fpm" || true; }
 done
 bk "$P"
-sed "s|__PHP__|$PANEL_PHP|g" "$SRC/php/hpadminer.conf.tmpl" > "$P"; chmod 644 "$P"
+sed "s|__PHP__|$PANEL_PHP|g" "$SRC/php/hppma.conf.tmpl" > "$P"; chmod 644 "$P"
 "php-fpm$PANEL_PHP" -t 2>/dev/null
 systemctl reload "php$PANEL_PHP-fpm"
-echo "   Adminer hazır (/adminer/, yalnızca panel oturumuyla)"
+echo "   phpMyAdmin hazır (/veritabani/, yalnızca panel oturumuyla)"
 
 say "2/3 Panel nginx yapılandırması ($PANEL_DOMAIN)"
 ssl_support_files

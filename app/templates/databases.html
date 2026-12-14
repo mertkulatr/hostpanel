@@ -2,7 +2,7 @@
 {% from "_macros.html" import icon %}
 {% block title %}Veritabanları{% endblock %}
 {% block crumb %}Veritabanları{% endblock %}
-{% block actions %}{% if adminer %}<a class="btn ghost sm" href="/adminer/" target="_blank" rel="noopener">{{ icon("external") }} Adminer</a>{% endif %}{% endblock %}
+{% block actions %}{% if pma %}<a class="btn ghost sm" href="/veritabani/" target="_blank" rel="noopener">{{ icon("external") }} phpMyAdmin</a>{% endif %}{% endblock %}
 {% block body %}
 <section class="card">
   <div class="card-h"><h3>{{ icon("db") }} Tüm veritabanları <span class="count">{{ dbs|length }}</span></h3></div>

@@ -22,7 +22,7 @@ server {
     client_max_body_size 1024m;
     client_body_timeout 300s;
 
-    # Adminer: yalnizca gecerli panel oturumu ile
+    # phpMyAdmin (/veritabani/): yalnizca gecerli panel oturumu ile
     location = /_hp_auth {
         internal;
         proxy_pass http://127.0.0.1:8000/auth/check;
@@ -35,19 +35,32 @@ server {
     location @hp_login {
         return 302 /login?next=/;
     }
-    location = /adminer {
-        return 301 /adminer/;
+    # eski Adminer adresleri
+    location ^~ /adminer {
+        return 301 /veritabani/;
     }
-    location ^~ /adminer/ {
+    location = /veritabani {
+        return 301 /veritabani/;
+    }
+    location ^~ /veritabani/ {
         auth_request /_hp_auth;
         error_page 401 = @hp_login;
+        alias /usr/share/hostpanel-pma/;
+        index index.php;
         client_max_body_size 512m;
-        include fastcgi_params;
-        fastcgi_param SCRIPT_FILENAME /usr/share/hostpanel-adminer/index.php;
-        fastcgi_param SCRIPT_NAME /adminer/index.php;
-        fastcgi_param HTTPS on;
-        fastcgi_read_timeout 600;
-        fastcgi_pass unix:/run/php/php__PHP__-fpm-hpadminer.sock;
+        add_header X-Robots-Tag "noindex, nofollow" always;
+        location ~ ^/veritabani/(?:libraries|templates|vendor|src|sql|setup|config\.inc\.php|composer\.|package\.json|yarn\.lock|\.hp-version) {
+            return 404;
+        }
+        location ~ ^/veritabani/(.+\.php)$ {
+            alias /usr/share/hostpanel-pma/$1;
+            include fastcgi_params;
+            fastcgi_param SCRIPT_FILENAME /usr/share/hostpanel-pma/$1;
+            fastcgi_param SCRIPT_NAME /veritabani/$1;
+            fastcgi_param HTTPS on;
+            fastcgi_read_timeout 600;
+            fastcgi_pass unix:/run/php/php__PHP__-fpm-hppma.sock;
+        }
     }
 
     location / {

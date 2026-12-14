@@ -16,9 +16,10 @@ app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
 @app.middleware("http")
 async def security_headers(request, call_next):
     r = await call_next(request)
+    portal = core.portal_origin()
     r.headers["Content-Security-Policy"] = (
         "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; "
-        "form-action 'self'; base-uri 'none'; object-src 'none'")
+        f"form-action 'self'{' ' + portal if portal else ''}; base-uri 'none'; object-src 'none'")
     r.headers["X-Frame-Options"] = "DENY"
     r.headers["X-Content-Type-Options"] = "nosniff"
     r.headers["Referrer-Policy"] = "same-origin"

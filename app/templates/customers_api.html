@@ -21,6 +21,16 @@
       <p class="hint">{% if role == "admin" %}Yönetici anahtarı tüm müşteri ve bayi hesaplarını yönetir.{% else %}Bu anahtar yalnızca senin müşterilerini yönetir ve paketinin sınırları içinde kalır.{% endif %}</p></div>
   </form>
 </section>
+{% if role == "admin" %}<section class="card">
+  <div class="card-h"><h3>{{ icon("clock") }} Müşteri oturumu</h3></div>
+  <form method="post" action="/customers/session" class="form-grid tight"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="field span3"><span>Müşteri paneli adresi</span><input name="portal_url" value="{{ portal }}" placeholder="https://musteri.ornek.com" inputmode="url"></label>
+    <label class="field"><span>En uzun oturum (dk)</span><input name="total_min" type="number" min="10" max="1440" value="{{ cust_total }}"></label>
+    <label class="field"><span>Hareketsizlik (dk)</span><input name="idle_min" type="number" min="5" max="1440" value="{{ cust_idle }}"></label>
+    <div class="field"><span>&nbsp;</span><button class="btn primary sm">Kaydet</button></div>
+    <p class="hint span3">Müşteri çıkış yapınca bu adrese döner; giriş sayfasında da "Müşteri paneline dön" düğmesi çıkar. Müşteri oturumu en uzun süre dolunca veya belirtilen süre işlem yapılmazsa kapanır (yönetici ve bayi oturumları etkilenmez).</p>
+  </form>
+</section>{% endif %}
 <section class="card">
   <div class="card-h"><h3>{{ icon("link") }} Müşteri sayfasına "Panele giriş" düğmesi</h3></div>
   <p>Müşteri kendi sitende oturum açmışken düğmeye bastığında sunucun API'den tek kullanımlık bağlantı ister ve müşteriyi oraya yönlendirir. Bağlantı <b>120 saniye</b> geçerlidir ve bir kez çalışır; API anahtarı tarayıcıya hiç gitmez.</p>

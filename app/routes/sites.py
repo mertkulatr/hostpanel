@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Form, Request
+from fastapi.responses import RedirectResponse
 
 import accounts as A
 from core import act, audit, call, chk, need, put_secret, redirect, render
@@ -47,6 +48,9 @@ def sites_page(request: Request):
     except (RuntimeError, OSError) as e:
         return render(request, "sites.html", u, sites=[], versions=[], info={},
                       err=f"Helper hatası: {e}")
+    # tek siteli normal müşteri doğrudan sitesinin yönetimine gider (E-posta'daki gibi)
+    if u["role"] == "customer" and len(sites) == 1 and "err" not in request.query_params:
+        return RedirectResponse(f"/sites/{sites[0]['domain']}", status_code=303)
     pkg = A.summary(A.get(u["admin_id"])) if not A.is_admin(u) else None
     return render(request, "sites.html", u, sites=sites, versions=versions, info=info, pkg=pkg)
 

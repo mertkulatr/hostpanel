@@ -4,10 +4,12 @@ namespace Paymenter\Extensions\Servers\Hostpanel;
 
 use App\Attributes\ExtensionMeta;
 use App\Classes\Extension\Server;
+use App\Helpers\ExtensionHelper;
 use App\Models\Service;
 use App\Rules\Domain;
 use Exception;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Route;
 
 /**
  * Hostpanel sunucu eklentisi (Paymenter 1.x).
@@ -284,6 +286,21 @@ class Hostpanel extends Server
         return true;
     }
 
+    public function boot()
+    {
+        Route::middleware(['web', 'auth'])->get('/hizmet/{service}/hostpanel', function (Service $service) {
+            // yalnızca hizmetin sahibi, hizmet aktifken
+            abort_unless($service->user_id === auth()->id() && $service->status === Service::STATUS_ACTIVE, 403);
+            try {
+                return redirect()->away(ExtensionHelper::callService($service, 'getLoginUrl', mayFail: true));
+            } catch (\Throwable $e) {
+                report($e);
+
+                abort(502, 'Hostpanel bağlantısı şu an alınamadı, biraz sonra tekrar deneyin.');
+            }
+        })->name('hostpanel.sso');
+    }
+
     public function getLoginUrl(Service $service, $settings, $properties): string
     {
         $r = $this->request('post', '/accounts/' . rawurlencode($this->user($properties)) . '/sso');
@@ -301,9 +318,11 @@ class Hostpanel extends Server
         }
         $out = [
             [
+                // ayrı sekmede açılır; müşteri sayfası bu sekmede kalır
                 'label' => 'Hostpanel\'e giriş',
                 'type' => 'button',
-                'function' => 'getLoginUrl',
+                'url' => route('hostpanel.sso', $service),
+                'target' => '_blank',
             ],
             ['type' => 'text', 'label' => 'Kullanıcı adı', 'text' => $properties['hostpanel_username']],
         ];
