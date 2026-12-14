@@ -30,4 +30,4 @@ npm run build hostpanel >/dev/null
 chown -R www-data:www-data public/hostpanel
 sudo -u www-data php artisan optimize:clear >/dev/null
 systemctl restart paymenter php8.3-fpm 2>/dev/null || true
-echo "Tamam. Yönetim > Ayarlar > Tema bölümünden 'Hostpanel' temasını, Extensions bölümünden 'Site düzenleyici' ve 'Türkçe yönetim' eklentilerini etkinleştirin. Yönetici girişi: /yonetim. İlk kurulumda bir kez: lang/setup-hosting.php (departmanlar, KDV, proforma; www-data ile, okunabilir bir kopyadan)"
+echo "Tamam: eklentiler, tema ve Türkçe güncellendi. (Boş sunucuya tam kurulum için kur.sh; ilk kurulumda bir kez lang/kur-ayarlar.php ve lang/setup-hosting.php çalışır.)"

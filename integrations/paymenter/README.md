@@ -1,6 +1,22 @@
 # Paymenter entegrasyonu
 
-Bu klasörde Paymenter için Hostpanel sunucu eklentisi, Türkiye'ye uygun ödeme yöntemleri, kod yazmadan düzenlenebilen site düzenleyici ve Hostpanel teması bulunur. Hepsini kurmak/güncellemek için Paymenter sunucusunda `sudo bash install.sh` çalıştırın.
+Bu klasörde Paymenter için Hostpanel sunucu eklentisi, Türkiye'ye uygun ödeme yöntemleri, kod yazmadan düzenlenebilen site düzenleyici ve Hostpanel teması bulunur.
+
+## Tek komutla kurulum (boş sunucu)
+
+Ubuntu 22.04 veya 24.04 yüklü boş bir sunucuda (alan adının DNS kaydı sunucuyu göstermeli):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mertkulatr/hostpanel/main/integrations/paymenter/kur.sh | sudo bash -s -- --alan-adi musteri.ornek.com --eposta yonetici@ornek.com --firma "Firma Adı"
+```
+
+Kurulan: nginx, PHP 8.3, MariaDB 10.11, Redis, Node 22, Paymenter 1.6.1, kuyruk servisi, zamanlanmış görev, güvenlik duvarı (22/80/443), Let's Encrypt; bu klasördeki tüm eklentiler, Hostpanel teması, Türkçe çeviriler ve hosting varsayılanları (Türkçe, TL, Europe/Istanbul, KDV %20, departmanlar, proforma, 3 gün talep kapanması, bitişte askı). Sonunda yönetici e-posta/şifresi ekrana ve `/root/paymenter-kurulum.txt` dosyasına yazılır.
+
+İsteğe bağlı: `--hostpanel-url https://panel.ornek.com --hostpanel-anahtar hp_...` (Hostpanel bağlantısını da kurar; anahtarın IP kısıtına bu sunucunun IP'si yazılmalı), `--sifre` (yönetici şifresi), `--ssl-yok`.
+
+Aynı komut var olan bir kurulumda tekrar çalıştırılırsa yalnızca eklentileri, temayı ve çevirileri günceller; veriye dokunmaz. Yalnızca eklentileri güncellemek için depo kopyasından `sudo bash install.sh` de yeterlidir.
+
+Kurulumdan sonra yönetimde yapılacaklar: ödeme yöntemleri (Havale/EFT banka bilgileri, iyzico/PayTR anahtarları), SMTP (Ayarlar > E-posta), ürünler ve Yapılandırma > Hesap türleri.
 
 | Klasör | Ne işe yarar |
 |---|---|

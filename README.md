@@ -30,6 +30,16 @@ Güncelleme: panelde **Ayarlar > Güncelleme** (tek tık) veya `sudo bash /opt/h
 Sunucuya özel ayarlar: `/etc/hostpanel/hostpanel.conf`. E-posta isteniyorsa mailcow ayrıca
 (`/opt/mailcow-dockerized`) kurulur; panel onu otomatik tanır.
 
+### Müşteri paneli ve faturalama (Paymenter) — ayrı sunucuya tek komut
+
+Satış sitesi, faturalama, destek talepleri ve Hostpanel'de otomatik hesap açma için (Ubuntu 22.04 / 24.04):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mertkulatr/hostpanel/main/integrations/paymenter/kur.sh | sudo bash -s -- --alan-adi musteri.ornek.com --eposta sen@ornek.com --firma "Firma Adı"
+```
+
+Ayrıntılar ve seçenekler: [`integrations/paymenter/README.md`](integrations/paymenter/README.md).
+
 ## Mimari (korunuyor)
 
 ```
