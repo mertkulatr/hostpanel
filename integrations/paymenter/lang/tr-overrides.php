@@ -71,5 +71,20 @@ return [
         'select_priority' => 'Öncelik seçin', 'low' => 'Düşük', 'medium' => 'Orta', 'high' => 'Yüksek', 'last_activity' => 'Son işlem', 'service' => 'Hizmet',
         'select_service' => 'Hizmet seçin', 'create' => 'Oluştur', 'initial_message' => 'Mesajınız', 'ticket_header' => 'Talep #:id - :subject',
         'message_sent' => 'Mesajınız gönderildi', 'closing_disabled' => 'Talep kapatma kapalı.',
-        'rate_limit_create' => 'Çok fazla talep oluşturdunuz. :seconds saniye sonra tekrar deneyin.', 'rate_limit_message' => 'Çok fazla mesaj gönderdiniz. :seconds saniye sonra tekrar deneyin.'],
+        'rate_limit_create' => 'Çok fazla talep oluşturdunuz. :seconds saniye sonra tekrar deneyin.', 'rate_limit_message' => 'Çok fazla mesaj gönderdiniz. :seconds saniye sonra tekrar deneyin.',
+        'open' => 'Açık', 'replied' => 'Yanıtlandı', 'closed' => 'Kapalı', 'initial_message' => 'Mesajınız'],
+    // form uyarıları: "Konu alanı zorunludur." yerine ne yapılacağını söyleyen kısa metinler
+    'validation' => [
+        'attributes' => ['subject' => 'Konu', 'message' => 'Mesaj', 'department' => 'Departman', 'priority' => 'Öncelik', 'service' => 'Hizmet',
+            'attachments' => 'Ekler', 'attachments.*' => 'Ek dosya', 'first_name' => 'Ad', 'last_name' => 'Soyad', 'email' => 'E-posta', 'password' => 'Şifre',
+            'phone' => 'Telefon', 'address' => 'Adres', 'city' => 'Şehir', 'zip' => 'Posta kodu', 'country' => 'Ülke', 'state' => 'İl'],
+        'custom' => [
+            'subject' => ['required' => 'Lütfen konu alanını doldurun.'],
+            'message' => ['required' => 'Lütfen mesajınızı yazın.'],
+            'department' => ['required' => 'Lütfen bir departman seçin.', 'in' => 'Lütfen listeden bir departman seçin.'],
+            'priority' => ['required' => 'Lütfen bir öncelik seçin.', 'in' => 'Lütfen listeden bir öncelik seçin.'],
+            'attachments.*' => ['max' => 'Her dosya en fazla 10 MB olabilir.', 'uploaded' => 'Dosya yüklenemedi (en fazla 10 MB).'],
+            'attachments' => ['max' => 'En fazla 10 dosya ekleyebilirsiniz.'],
+        ],
+    ],
 ];

@@ -38,4 +38,6 @@ if (cur('tax_enabled') !== '1' && !TaxRate::exists()) {
 if (cur('invoice_proforma') !== '1') { put('invoice_proforma', '1', 'boolean'); }
 if ((int) cur('cronjob_invoice') <= 7) { put('cronjob_invoice', '30', 'integer'); }
 if ((int) cur('cronjob_invoice_reminder') <= 3) { put('cronjob_invoice_reminder', '7', 'integer'); }
+// yanıtlanan talep müşteriden 3 gün ses gelmezse kapanır (müşteri yazınca yeniden açılır)
+if ((int) cur('cronjob_close_ticket') === 0 || (int) cur('cronjob_close_ticket') === 7) { put('cronjob_close_ticket', '3', 'integer'); }
 Illuminate\Support\Facades\Cache::flush();

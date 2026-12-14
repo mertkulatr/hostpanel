@@ -175,7 +175,7 @@
                                 x-cloak
                                 class="relative">
 
-                                <button @click="userPanelOpen = true" aria-label="Open user menu" class="flex gap-4 items-center justify-start">
+                                <button @click="userPanelOpen = true" aria-label="Kullanıcı menüsünü aç" class="flex gap-4 items-center justify-start">
                                     <img src="{{ auth()->user()->avatar }}" class="size-10 rounded-full border border-neutral bg-background" alt="avatar" />
                                     <div class="flex flex-col items-start gap-0.5">
                                         <span class="font-bold text-md">{{ auth()->user()->name }}</span>

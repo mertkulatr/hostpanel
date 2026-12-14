@@ -82,3 +82,18 @@ hesabın `mail_mb` değeri olur: site kotası web diskinin tamamıdır, e-posta 
   KDV dökümü, ödemeler. Logo Ayarlar > Genel > Logo'dan yüklenir.
 - `lang/setup-hosting.php` bu varsayılanları bir kez uygular (yalnızca Paymenter varsayılanı duruyorsa değiştirir).
 - Hostpanel'e giriş düğmesi müşteri sayfasında ayrı sekmede açılır (`/hizmet/{id}/hostpanel`).
+
+## Destek talepleri ve personel (Others/Yonetim, 2026-12-14)
+- **Ekler:** Yalnızca izin listesindeki türler kabul edilir: resim (JPG/PNG/GIF/WEBP), PDF, metin (TXT/LOG/CSV), video (MP4/WEBM/MOV), ses (MP3/WAV/OGG), DOCX/XLSX/ODT/ODS. En fazla 10 dosya, her biri en fazla 10 MB.
+  - Uzantının yanında dosyanın gerçek içeriği de denetlenir. Şunlar reddedilir: içinde betik olan resimler, JavaScript/Launch/gömülü dosya içeren PDF'ler, makrolu belgeler (vbaProject, Basic/), belge kılığında arşivler.
+  - SVG, HTML, EXE, PHP ve arşiv dosyaları yüklenemez.
+  - Müşteri tarafı Livewire `call` kancasıyla denetlenir (`Destek::kaydet`); çekirdek koda dokunulmaz. Yönetimdeki yanıt ekleri `FileUpload::configureUsing` ile sınırlanır.
+- **Önizleme:** Eke tıklanınca ekranda açılır (`yonetim::ek-onizleme`); indirme düğmesi pencerenin içindedir.
+  - Resim, PDF, metin, video ve ses dosyaları `/destek/ek/{uuid}` adresinden `inline` sunulur. Yanıtta `nosniff` ve (PDF dışında) `CSP sandbox` başlıkları vardır.
+  - Diğer türler için yalnızca indirme seçeneği gösterilir.
+- **Ek erişimi:** Çekirdek politika var olmayan `admin.tickets.view` yetkisini arıyordu. `EkPolitikasi` ile `admin.tickets.viewAny` yetkisi olan personel de ekleri açabilir. Müşteri yalnızca kendi talebinin eklerini açabilir.
+- **Otomatik kapanma:** Personelin yanıtladığı talep, müşteriden `cronjob_close_ticket` gün (3) yanıt gelmezse kapanır. Müşteri kapalı talebe yazdığında talep yeniden açılır (çekirdek davranışı); talep sayfasında bu durum açıklanır.
+- **Müşteriler / Kullanıcılar:** Yönetimdeki "Müşteriler" (çekirdeğin Users listesi) yalnızca rolü olmayan hesapları gösterir. "Kullanıcılar" (Yapılandırma) personeli listeler. Buradan yeni personel eklenir, bir müşteri personel yapılır, rol değiştirilir ya da hesap personellikten çıkarılır.
+- **Tema:** `tickets/create|show|index` ve `components/ek-yukle` dosyaları eklendi.
+  - Boş alanlar için form üstünde bir özet kutusu çıkar ve ilgili alan kırmızı çerçeveyle işaretlenir.
+  - Durum ve öncelik Türkçe gösterilir; sayfalar mobil uyumludur.

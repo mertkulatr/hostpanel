@@ -4,9 +4,13 @@ namespace Paymenter\Extensions\Others\Yonetim;
 
 use App\Attributes\ExtensionMeta;
 use App\Classes\Extension\Extension;
+use App\Admin\Resources\UserResource\Pages\ListUsers;
+use Filament\Forms\Components\FileUpload;
 use Filament\Support\Facades\FilamentView;
+use Filament\Tables\Table;
 use Filament\View\PanelsRenderHook;
 use Illuminate\Contracts\Http\Kernel;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\HtmlString;
@@ -14,7 +18,8 @@ use Livewire\Livewire;
 use Paymenter\Extensions\Others\Yonetim\Livewire\Login;
 
 /**
- * Yönetim paneli Türkçeleştirme + yöneticiye özel giriş sayfası (/yonetim).
+ * Yönetim paneli Türkçeleştirme + yöneticiye özel giriş sayfası (/yonetim), destek eki önizleme/denetimi,
+ * Müşteriler (rolsüz) / Kullanıcılar (personel) ayrımı.
  * Paymenter'ın kaynak koduna dokunmaz: yönetim sayfalarının yanıtındaki sabit İngilizce metinler
  * dict.php sözlüğüyle Türkçeye çevrilir; /admin'e oturumsuz gelen yönetici /yonetim girişine yönlenir.
  */
@@ -46,5 +51,27 @@ class Yonetim extends Extension
             Route::get('/yonetim', Login::class)->name('yonetim.login');
         });
         app(Kernel::class)->pushMiddleware(Translate::class);
+
+        // Destek ekleri: güvenli türler + ekranda önizleme (Destek.php)
+        Destek::kaydet();
+        Gate::policy(\App\Models\TicketMessageAttachment::class, EkPolitikasi::class);
+        Route::middleware(['web', 'auth'])->group(function () {
+            Route::get('/destek/ek/{attachment:uuid}', [Destek::class, 'goster'])
+                ->name('yonetim.ek')->middleware('can:view,attachment');
+        });
+        // Yönetimdeki talep yanıtı ekleri de aynı izin listesiyle sınırlanır
+        FileUpload::configureUsing(function (FileUpload $c) {
+            if ($c->getName() === 'attachments') {
+                $c->acceptedFileTypes(array_values(array_unique(array_diff(array_merge(...array_values(Destek::TURLER)), ["application/zip"]))))
+                    ->maxSize(Destek::MAKS_KB)->maxFiles(Destek::MAKS_ADET)
+                    ->helperText('İzin verilen türler: ' . Destek::kabulMetni() . '. Dosya başına en fazla 10 MB.');
+            }
+        });
+        // "Müşteriler" (çekirdeğin Users listesi) yalnızca rolü olmayan hesapları gösterir; personel "Kullanıcılar"da
+        Table::configureUsing(function (Table $table) {
+            if ($table->getLivewire() instanceof ListUsers) {
+                $table->modifyQueryUsing(fn ($query) => $query->whereNull('role_id'));
+            }
+        });
     }
 }
