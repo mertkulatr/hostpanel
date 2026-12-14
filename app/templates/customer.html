@@ -8,7 +8,7 @@
 {% endblock %}
 {% block body %}
 <div class="site-head"><div><h1>{{ t.username }} {% if t.suspended %}<span class="badge danger">askıda</span>{% endif %}</h1>
-  <p class="muted">{{ roles[t.role] }}{% if t.name %} · {{ t.name }}{% endif %}{% if t.email %} · {{ t.email }}{% endif %}{% if parent %} · bayi: <a href="/customers/{{ parent.id }}">{{ parent.username }}</a>{% endif %}
+  <p class="muted">{{ roles[t.role] }}{% if t.services and t.services != "mail,web" %} · {{ "yalnızca web" if t.services == "web" else "yalnızca e-posta" }}{% endif %}{% if t.name %} · {{ t.name }}{% endif %}{% if t.email %} · {{ t.email }}{% endif %}{% if parent %} · bayi: <a href="/customers/{{ parent.id }}">{{ parent.username }}</a>{% endif %}
    · açılış {{ t.created|dt }} · son giriş {{ t.last_login|ago }}</p></div></div>
 
 {{ pkg_card(sm, "Paket ve kullanım") }}
@@ -73,6 +73,8 @@
     <label class="field"><span>Ad / firma</span><input name="name" value="{{ t.name or '' }}" maxlength="120"></label>
     <label class="field"><span>E-posta</span><input name="email" type="email" value="{{ t.email or '' }}"></label>
     <label class="field"><span>Not</span><input name="note" value="{{ t.note or '' }}" maxlength="500"></label>
+    {% set sv = (t.services or "web,mail").split(",") %}
+    <div class="field checks"><span>Hizmetler</span><input type="hidden" name="services_form" value="1"><label class="check"><input type="checkbox" name="services" value="web" {% if "web" in sv %}checked{% endif %}> Web barındırma</label><label class="check"><input type="checkbox" name="services" value="mail" {% if "mail" in sv %}checked{% endif %}> E-posta</label></div>
     <div class="span3"><button class="btn primary sm">Kaydet</button>
       <p class="hint">{% if role == "admin" %}0 = sınırsız. {% endif %}Paket, hesabın zaten dağıttığı paydan küçük olamaz.</p></div>
   </form>

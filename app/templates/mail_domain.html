@@ -6,7 +6,17 @@
 {% block body %}
 <section class="card">
   <div class="card-h"><h3>{{ icon("user") }} Posta kutuları <span class="count">{{ boxes|length }} / {{ dom.max_mailboxes }}</span></h3>
-    <div class="quota-inline"><span class="muted sm">E-posta alanı</span> <progress class="mini" value="{{ dom.quota_used|pct(dom.quota) }}" max="100"></progress> <b class="sm">{{ dom.quota_used|size }} / {{ dom.quota|size }}</b></div></div>
+    <div class="quota-inline"><span class="muted sm">E-posta alanı</span> <progress class="mini" value="{{ dom.quota_used|pct(dom.quota) }}" max="100"></progress> <b class="sm">{{ dom.quota_used|size }} / {{ dom.quota|size }}</b></div>
+    {% if boxes|length < dom.max_mailboxes %}
+    <details class="pop right" data-title="Yeni posta kutusu · @{{ d }}"><summary class="btn primary sm">{{ icon("plus") }} Yeni posta kutusu oluştur</summary>
+    <form method="post" action="/mail/{{ d }}/mailboxes" class="pop-body col"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="field"><span>Adres</span><div class="prefixed"><input name="local_part" required pattern="[A-Za-z0-9._+\-]{1,64}" placeholder="info" autocomplete="off"><span>@{{ d }}</span></div></label>
+      <label class="field"><span>Ad Soyad</span><input name="name" maxlength="100"></label>
+      <label class="field"><span>Şifre (boş = otomatik)</span><div class="prefixed"><input name="password" type="text" minlength="8" autocomplete="new-password" data-pw><button type="button" class="btn ghost xs" data-genpw title="Şifre üret">{{ icon("refresh") }}</button></div></label>
+      <label class="field"><span>Kota (MB)</span><input name="quota_mb" type="number" value="{{ (dom.def_quota / 1048576)|int or 2048 }}" min="0"></label>
+      <button class="btn primary">{{ icon("plus") }} Oluştur</button>
+    </form></details>
+    {% else %}<span class="badge warn" title="Paketinizdeki posta kutusu hakkı doldu">Hak doldu</span>{% endif %}</div>
   {% if boxes %}
   <div class="table-wrap"><table class="table"><thead><tr><th>Adres</th><th>Ad</th><th>Kota</th><th>İleti</th><th>Durum</th><th></th></tr></thead><tbody>
   {% for b in boxes %}<tr>
@@ -26,14 +36,7 @@
         <button class="btn danger-ghost sm">{{ icon("trash") }} Sil</button></form>
     </div></details></td></tr>{% endfor %}
   </tbody></table></div>
-  {% else %}<div class="empty">Henüz posta kutusu yok.</div>{% endif %}
-  <form method="post" action="/mail/{{ d }}/mailboxes" class="form-grid mt"><input type="hidden" name="csrf" value="{{ csrf }}">
-    <label class="field"><span>Adres</span><div class="prefixed"><input name="local_part" required pattern="[A-Za-z0-9._+\-]{1,64}" placeholder="info"><span>@{{ d }}</span></div></label>
-    <label class="field"><span>Ad Soyad</span><input name="name" maxlength="100"></label>
-    <label class="field"><span>Şifre (boş = otomatik)</span><div class="prefixed"><input name="password" type="text" minlength="8" autocomplete="new-password" data-pw><button type="button" class="btn ghost xs" data-genpw>{{ icon("refresh") }}</button></div></label>
-    <label class="field"><span>Kota (MB)</span><input name="quota_mb" type="number" value="{{ (dom.def_quota / 1048576)|int or 2048 }}" min="0"></label>
-    <div class="field"><span>&nbsp;</span><button class="btn primary">{{ icon("plus") }} Posta kutusu oluştur</button></div>
-  </form>
+  {% else %}<div class="empty">Henüz posta kutusu yok. Sağ üstteki <b>Yeni posta kutusu oluştur</b> düğmesiyle ekleyin.</div>{% endif %}
 </section>
 
 <section class="card">

@@ -124,6 +124,11 @@ nginx :443 ─► uvicorn 127.0.0.1:8000  (app/, kullanıcı: hostpanel, yetkisi
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.11 (2026-12-15)
+- Hesap hizmet kapsamı `admins.services`: `web,mail` (varsayılan), yalnızca `web` ya da yalnızca `mail`. Kapsam dışı site/e-posta alan adı açılamaz, menüde gizlenir; bayinin müşterileri bayinin kapsamını aşamaz; kaynağı olan hizmet kapsamdan çıkarılamaz. API: `services` alanı (POST/PATCH /accounts), GET yanıtında `services` ve `mailboxes_used`.
+- Yalnızca e-posta hesabında alan adı doğrudan e-postaya açılır, kotası paketin diskini izler.
+- E-posta alan adı sayfasında posta kutusu listesi ile oluşturma ayrıldı: "Yeni posta kutusu oluştur" düğmesi pencere açar.
+
 ## Geliştirme ve yayın
 
 Kaynak: `/opt/hostpanel-src` (git deposu). Canlı kopya: `/opt/hostpanel` (root'a ait, salt okunur).

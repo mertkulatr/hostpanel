@@ -97,3 +97,10 @@ hesabın `mail_mb` değeri olur: site kotası web diskinin tamamıdır, e-posta 
 - **Tema:** `tickets/create|show|index` ve `components/ek-yukle` dosyaları eklendi.
   - Boş alanlar için form üstünde bir özet kutusu çıkar ve ilgili alan kırmızı çerçeveyle işaretlenir.
   - Durum ve öncelik Türkçe gösterilir; sayfalar mobil uyumludur.
+
+## Hesap türleri, paket değiştirme, otomatik askı (2026-12-15)
+- **Hesap türleri** (Yapılandırma > Hesap türleri, `Hostpanel/Admin/Pages/HesapTurleri.php`): Müşteri/Bayi × web / e-posta / ikisi. Varsayılan 6 tür; yenileri eklenip düzenlenebilir. Liste `settings` tablosunda `hostpanel_hesap_turleri` (JSON). Ürünün "Hesap türü" seçeneği buradan gelir; ürünlerde kullanılan tür silinemez. Hostpanel'e `services` (web/mail) olarak gider (Hostpanel 2.11+).
+- **Paket değiştirme** (yükseltme/düşürme, veri korunur): müşteri hizmet sayfasındaki "Paketi değiştir" (çekirdek yükseltme ekranı + `theme/hostpanel/views/services/upgrade.blade.php`), yönetici Hizmetler > Düzenle > "Paketi değiştir" (`Hostpanel/Livewire/PaketDegistir.php`). İkisi de `Hostpanel::paketKontrol()` ile Hostpanel'deki gerçek kullanımı hedef paketle karşılaştırır; sığmıyorsa geçiş yapılmaz ve ne kadar yer açılması gerektiği yazılır. Yönetici tarafında Hostpanel reddederse Paymenter kaydı da geri alınır. Geçilebilecek paketler ürünün "upgrades" listesidir; Hesap türleri sayfasındaki "Tüm paketler arasında geçişi aç" hepsini birbirine bağlar.
+- **Otomatik askı**: `cronjob_order_suspend` = 0 (bitiş tarihi geçince askıya alınır, ödeme gelince açılır; `lang/setup-hosting.php`).
+- Yönetimde Livewire yanıtlarının **partials** alanı da çevrilir (Filament 5 pencereleri ve form parçaları burada gelir; "Eklenti işlemini tetikle" ve "Fiyatı yeniden hesapla" sonrası İngilizceye dönme bundandı).
+- Personel oluşturma hatası: Filament closure parametreleri adıyla enjekte edilir (`$state`, `$data`, `$search`, `$value`).

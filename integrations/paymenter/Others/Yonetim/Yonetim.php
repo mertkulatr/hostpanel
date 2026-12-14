@@ -69,8 +69,21 @@ class Yonetim extends Extension
         });
         // "Müşteriler" (çekirdeğin Users listesi) yalnızca rolü olmayan hesapları gösterir; personel "Kullanıcılar"da
         Table::configureUsing(function (Table $table) {
-            if ($table->getLivewire() instanceof ListUsers) {
+            $lw = $table->getLivewire();
+            if ($lw instanceof ListUsers) {
                 $table->modifyQueryUsing(fn ($query) => $query->whereNull('role_id'));
+            }
+            // Hizmet düzenleme sayfasındaki "Özellikler" ve "Seçenekler" tablolarının ne işe yaradığı
+            if ($lw instanceof \App\Admin\Resources\Common\RelationManagers\PropertiesRelationManager
+                && $lw->getOwnerRecord() instanceof \App\Models\Service) {
+                $table->description('Hizmete bağlı teknik bilgiler (anahtar = değer). Sunucu eklentisi hizmeti açarken bunları yazar '
+                    . '(ör. hostpanel_username = Hostpanel kullanıcı adı, domain = alan adı) ve askıya alma, paket değiştirme, panele giriş gibi '
+                    . 'işlemlerde buradan okur. Değiştirmek hizmetin sunucudaki hesapla bağını koparabilir; emin değilseniz dokunmayın.');
+            }
+            if ($lw instanceof \App\Admin\Resources\ServiceResource\RelationManagers\ConfigOptionsRelationManager) {
+                $table->description('Müşterinin sipariş sırasında seçtiği yapılandırma seçenekleri (ör. ek disk, PHP sürümü). Hizmet fiyatını ve '
+                    . 'sunucuya gönderilen paket değerlerini belirler; aynı adlı ürün ayarının önüne geçer. Değiştirdikten sonra sunucuya uygulamak için '
+                    . '"Eklenti işlemini tetikle > Paketi sunucuya uygula" kullanın, fiyat için "Fiyatı yeniden hesapla"ya basın.');
             }
         });
     }

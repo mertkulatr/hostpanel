@@ -40,4 +40,6 @@ if ((int) cur('cronjob_invoice') <= 7) { put('cronjob_invoice', '30', 'integer')
 if ((int) cur('cronjob_invoice_reminder') <= 3) { put('cronjob_invoice_reminder', '7', 'integer'); }
 // yanıtlanan talep müşteriden 3 gün ses gelmezse kapanır (müşteri yazınca yeniden açılır)
 if ((int) cur('cronjob_close_ticket') === 0 || (int) cur('cronjob_close_ticket') === 7) { put('cronjob_close_ticket', '3', 'integer'); }
+// süresi biten hizmet hemen askıya alınır (varsayılan 2 gün gecikme), ödeme gelince otomatik açılır
+if (cur('cronjob_order_suspend') === null || (int) cur('cronjob_order_suspend') === 2) { put('cronjob_order_suspend', '0', 'integer'); }
 Illuminate\Support\Facades\Cache::flush();

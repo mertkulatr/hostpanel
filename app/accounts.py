@@ -12,6 +12,10 @@ Site ve posta kutusu sayısı (max_sites, max_mailboxes) aynı biçimde paylaşt
 Ayrı e-posta alanı: hesapta mail_mb > 0 ise web ve e-posta ayrı hesaplanır. disk_mb yalnızca web
 (siteler + yedekler + veritabanları) içindir, e-posta alan adlarının kotaları mail_mb'den ayrılır;
 biri diğerinden yer çalmaz. mail_mb = 0 ise eski davranış: ikisi aynı disk_mb havuzunu paylaşır.
+
+Hizmet kapsamı (services): hesabın hangi hizmetleri kullanabileceği: "web,mail" (varsayılan), yalnızca "web"
+(site, e-posta alan adı yok) ya da yalnızca "mail" (e-posta alan adı, site yok). Bayinin müşterileri bayinin
+kapsamı dışına çıkamaz.
 """
 import hashlib
 import re
@@ -45,7 +49,41 @@ CREATE TABLE IF NOT EXISTS sso_tokens(token_hash TEXT PRIMARY KEY, account_id IN
 ADMIN_COLS = [("role", "TEXT DEFAULT 'admin'"), ("parent_id", "INTEGER"), ("email", "TEXT"),
               ("name", "TEXT"), ("disk_mb", "INTEGER DEFAULT 0"), ("max_sites", "INTEGER DEFAULT 0"),
               ("max_mailboxes", "INTEGER DEFAULT 0"), ("suspended", "INTEGER DEFAULT 0"), ("mail_mb", "INTEGER DEFAULT 0"),
-              ("totp_on", "INTEGER DEFAULT 1"), ("note", "TEXT")]
+              ("totp_on", "INTEGER DEFAULT 1"), ("note", "TEXT"),
+              ("services", "TEXT DEFAULT 'web,mail'")]
+SERVICES = {"web": "Web barındırma", "mail": "E-posta"}
+
+
+def services_of(acc):
+    """Hesabın (ve üst hesaplarının) izin verdiği hizmetler. Yönetici/sahipsiz: hepsi."""
+    out = set(SERVICES)
+    seen = 0
+    while acc is not None and (acc["role"] or "admin") != "admin" and seen < 10:
+        v = acc["services"] if "services" in acc.keys() else None
+        out &= set((v or "web,mail").split(","))
+        acc = get(acc["parent_id"]) if acc["parent_id"] else None
+        seen += 1
+    return out
+
+
+def has_service(acc, kind):
+    return acc is None or kind in services_of(acc)
+
+
+def norm_services(v, parent=None):
+    """'web,mail' / ['web'] -> 'mail,web' biçiminde doğrulanmış metin."""
+    if v is None or v == "" or v == []:
+        items = services_of(parent) if parent is not None else set(SERVICES)
+    elif isinstance(v, (list, tuple, set)):
+        items = {str(x).strip().lower() for x in v}
+    else:
+        items = {x.strip().lower() for x in str(v).split(",")}
+    items.discard("")
+    if not items or not items <= set(SERVICES):
+        raise AccountError("hizmet kapsamı web, mail ya da ikisi olmalı")
+    if parent is not None and not items <= services_of(parent):
+        raise AccountError("bayinin kapsamı dışındaki bir hizmet verilemez")
+    return ",".join(sorted(items))
 
 
 # ---------------- temel sorgular ----------------
@@ -366,7 +404,7 @@ def _mail_mb(v):
 
 
 def create(actor, username, email="", name="", password=None, role_="customer", disk_mb=0,
-           max_sites=0, max_mailboxes=0, note="", mail_mb=0):
+           max_sites=0, max_mailboxes=0, note="", mail_mb=0, services=None):
     username = (username or "").strip().lower()
     if not USER_RE.fullmatch(username):
         raise AccountError("kullanıcı adı 3-32 karakter: küçük harfle başlar, harf/rakam . _ -")
@@ -386,6 +424,7 @@ def create(actor, username, email="", name="", password=None, role_="customer", 
     if mail_mb and not disk_mb:
         raise AccountError("ayrı e-posta alanı için web disk kotası da belirtilmeli")
     parent = None if is_admin(actor) else get(uid(actor))
+    services = norm_services(services, parent)
     fits(parent, disk_mb, max_sites, max_mailboxes, mail=mail_mb)
     gen = None
     if not password:
@@ -394,16 +433,28 @@ def create(actor, username, email="", name="", password=None, role_="customer", 
         raise AccountError("şifre en az 12 karakter olmalı, harf ve rakam içermeli")
     now = int(time.time())
     q("INSERT INTO admins(username, pw_hash, totp_secret, created, totp_last, role, parent_id, email, name, "
-      "disk_mb, max_sites, max_mailboxes, suspended, totp_on, note, mail_mb) VALUES(?,?,?,?,0,?,?,?,?,?,?,?,0,0,?,?)",
+      "disk_mb, max_sites, max_mailboxes, suspended, totp_on, note, mail_mb, services) "
+      "VALUES(?,?,?,?,0,?,?,?,?,?,?,?,0,0,?,?,?)",
       (username, ph.hash(password), pyotp.random_base32(), now, role_, parent["id"] if parent else None,
-       email, (name or "")[:120], disk_mb, max_sites, max_mailboxes, (note or "")[:500], mail_mb))
+       email, (name or "")[:120], disk_mb, max_sites, max_mailboxes, (note or "")[:500], mail_mb, services))
     return by_name(username), gen
 
 
 def update(actor, target, disk_mb=None, max_sites=None, max_mailboxes=None, email=None, name=None,
-           note=None, mail_mb=None):
+           note=None, mail_mb=None, services=None):
     if not manageable(actor, target):
         raise AccountError("bu hesabı yönetme yetkin yok")
+    cur_sv = (target["services"] if "services" in target.keys() else None) or "web,mail"
+    sv = cur_sv if services is None else norm_services(services, get(target["parent_id"]) if target["parent_id"] else None)
+    if sv != cur_sv:
+        # kapsamdan çıkarılan hizmette kaynak varsa (veri kaybı olmasın diye) değiştirilmez
+        res_k = {r["kind"] for r in resources(target["id"])}
+        for c in children(target["id"]):
+            res_k |= {r["kind"] for r in resources(c["id"])}
+        if "web" not in sv and "site" in res_k:
+            raise AccountError("hesapta site varken yalnızca e-posta kapsamına geçilemez: önce siteleri kaldırın")
+        if "mail" not in sv and "maildomain" in res_k:
+            raise AccountError("hesapta e-posta alan adı varken yalnızca web kapsamına geçilemez: önce e-posta alan adlarını kaldırın")
     d = target["disk_mb"] if disk_mb is None else disk_mb
     s = target["max_sites"] if max_sites is None else max_sites
     b = target["max_mailboxes"] if max_mailboxes is None else max_mailboxes
@@ -417,14 +468,17 @@ def update(actor, target, disk_mb=None, max_sites=None, max_mailboxes=None, emai
     flex = target["role"] == "customer" and bool(d)
     # normal müşteride tek e-posta alan adı varsa onun kotası paketteki e-posta diskini izler
     mds = [r for r in res if r["kind"] == "maildomain"]
-    auto_md = mds[0] if flex and m and len(mds) == 1 else None
+    # yalnızca e-posta hesabında (ortak disk) tek alan adının kotası paketin diskini izler
+    mail_only = "web" not in sv
+    auto_md = mds[0] if flex and (m or mail_only) and len(mds) == 1 else None
+    md_q = m or d
     mail_used = sum(r["quota_mb"] or 0 for r in mds if r is not auto_md) + sum(c["mail_mb"] or 0 for c in kids)
     web_used = sum(r["quota_mb"] or 0 for r in res if r["kind"] == "site") + sum(c["disk_mb"] or 0 for c in kids)
     a = {"disk": web_used if m else web_used + mail_used, "sites": allocated(target["id"])["sites"],
          "boxes": allocated(target["id"])["boxes"]}
     if m and mail_used > m:
         raise AccountError(f"e-posta disk kotası {m} MB olamaz: e-posta alan adlarına şu an {mail_used} MB ayrılmış")
-    pl = plan(target, disk=d, mail_mb=m, mail_change=(auto_md["name"], m) if auto_md else None) if flex else None
+    pl = plan(target, disk=d, mail_mb=m, mail_change=(auto_md["name"], md_q) if auto_md else None) if flex else None
     for want, have, label in ((d, a["disk"], "disk kotası"), (s, a["sites"], "site sayısı"),
                               (b, a["boxes"], "posta kutusu sayısı")):
         if flex and label == "disk kotası":
@@ -436,20 +490,20 @@ def update(actor, target, disk_mb=None, max_sites=None, max_mailboxes=None, emai
     email = target["email"] if email is None else email.strip().lower()[:190]
     if email and not EMAIL_RE.fullmatch(email):
         raise AccountError("geçersiz e-posta adresi")
-    if auto_md and (auto_md["quota_mb"] != m or (b and auto_md["count"] != b)):
+    if auto_md and (auto_md["quota_mb"] != md_q or (b and auto_md["count"] != b)):
         cnt = b or auto_md["count"] or 0
-        params = {"domain": auto_md["name"], "quota_mb": m}
+        params = {"domain": auto_md["name"], "quota_mb": md_q}
         if cnt:
             params["mailboxes"] = cnt
         try:
             call("mail_domain_edit", **params)
         except (RuntimeError, OSError) as e:
-            raise AccountError(f"e-posta alanı {m} MB yapılamadı: {e}")
-        q("UPDATE owned SET quota_mb = ?, count = ? WHERE kind = 'maildomain' AND name = ?", (m, cnt, auto_md["name"]))
+            raise AccountError(f"e-posta alanı {md_q} MB yapılamadı: {e}")
+        q("UPDATE owned SET quota_mb = ?, count = ? WHERE kind = 'maildomain' AND name = ?", (md_q, cnt, auto_md["name"]))
     name_v = target["name"] if name is None else name
     note_v = target["note"] if note is None else note
-    q("UPDATE admins SET disk_mb=?, max_sites=?, max_mailboxes=?, email=?, name=?, note=?, mail_mb=? WHERE id=?",
-      (d, s, b, email, (name_v or "")[:120], (note_v or "")[:500], m, target["id"]))
+    q("UPDATE admins SET disk_mb=?, max_sites=?, max_mailboxes=?, email=?, name=?, note=?, mail_mb=?, services=? "
+      "WHERE id=?", (d, s, b, email, (name_v or "")[:120], (note_v or "")[:500], m, sv, target["id"]))
     acc = get(target["id"])
     if pl is not None:
         apply_plan(acc, pl)
@@ -597,6 +651,8 @@ def add_site(actor, acc, domain, php="8.3", quota_mb=0):
     d = norm_domain(domain)
     if acc is not None and acc["suspended"]:
         raise AccountError("hesap askıda")
+    if not has_service(acc, "web"):
+        raise AccountError("bu pakette web barındırma yok (yalnızca e-posta)")
     flex = flexible(acc)
     quota_mb = 0 if flex else _quota(quota_mb, acc is not None and bool(acc["disk_mb"]))
     claimable(actor, acc, d, "site")
@@ -626,6 +682,8 @@ def add_maildomain(actor, acc, domain, quota_mb=1024, mailboxes=5, def_quota_mb=
     d = norm_domain(domain)
     if acc is not None and acc["suspended"]:
         raise AccountError("hesap askıda")
+    if not has_service(acc, "mail"):
+        raise AccountError("bu pakette e-posta hizmeti yok (yalnızca web)")
     quota_mb = _quota(quota_mb, True)
     try:
         mailboxes = int(mailboxes)
@@ -748,15 +806,29 @@ def forget(kind, name):
 
 def provision(actor, username, email="", name="", password=None, role_="customer", disk_mb=0,
               max_sites=0, max_mailboxes=0, domain="", php="8.3", site_quota_mb=None, mail=False,
-              mail_quota_mb=None, mailboxes=None, note="", mail_mb=0):
+              mail_quota_mb=None, mailboxes=None, note="", mail_mb=0, services=None):
     """Hizmet satın alındığında: hesap + (isteğe bağlı) web alanı + e-posta alan adı.
     Site açılamazsa hesap geri alınır; e-posta açılamazsa hesap ve site kalır, uyarı döner."""
     acc, gen = create(actor, username, email, name, password, role_, disk_mb, max_sites, max_mailboxes, note,
-                      mail_mb=mail_mb)
+                      mail_mb=mail_mb, services=services)
     out = {"account": acc, "password": gen, "site": None, "maildomain": None, "warnings": []}
     if not domain:
         return out
     disk = acc["disk_mb"] or 0
+    sv = services_of(acc)
+    if "web" not in sv:
+        # yalnızca e-posta: site açılmaz, alan adı doğrudan e-postaya açılır (açılamazsa hesap geri alınır)
+        if "mail" not in sv:
+            return out
+        mq = mail_quota_mb or (acc["mail_mb"] if separate(acc) else disk) or 1024
+        try:
+            out["maildomain"] = add_maildomain(actor, acc, domain, mq, mailboxes or acc["max_mailboxes"] or 10)
+        except (AccountError, RuntimeError, OSError) as e:
+            q("DELETE FROM admins WHERE id = ?", (acc["id"],))
+            raise AccountError(f"e-posta alan adı oluşturulamadı, hesap açılmadı: {e}")
+        return out
+    if "mail" not in sv:
+        mail = False
     if site_quota_mb is None:
         site_quota_mb = (disk * 7 // 10 if mail and not separate(acc) else disk) if disk else 0
     try:

@@ -17,7 +17,7 @@ from fastapi.templating import Jinja2Templates
 
 import helper_client as helper
 
-VERSION = "2.10.0"
+VERSION = "2.11.0"
 BASE = Path(__file__).resolve().parent
 DB = os.environ.get("HP_DB", "/opt/hostpanel/data/panel.db")
 SPOOL = Path(os.environ.get("HP_SPOOL", "/opt/hostpanel/data/spool"))
@@ -170,7 +170,7 @@ def current(request):
     th = token_hash(tok)
     row = q("SELECT s.token_hash, s.csrf, s.expires, s.last_seen, s.created, s.impersonator, a.id AS admin_id, a.username, "
             "a.theme, COALESCE(a.role, 'admin') AS role, a.parent_id, a.suspended, a.name, a.email, "
-            "a.disk_mb, a.mail_mb, a.max_sites, a.max_mailboxes, a.totp_on "
+            "a.disk_mb, a.mail_mb, a.max_sites, a.max_mailboxes, a.totp_on, a.services "
             "FROM sessions s JOIN admins a ON a.id = s.admin_id WHERE s.token_hash = ?",
             (th,), one=True)
     now = int(time.time())
@@ -337,6 +337,11 @@ def render(request, _name, u=None, _status=200, **ctx):
     ctx["role"] = (u["role"] if u and "role" in u.keys() else "admin") or "admin"
     ctx["impersonator"] = u["impersonator"] if u and "impersonator" in u.keys() else None
     ctx["acct"] = u
+    try:
+        import accounts
+        ctx["services"] = accounts.services_of(u) if u and ctx["role"] != "admin" else set(accounts.SERVICES)
+    except Exception:  # noqa: BLE001 - menü için; hata sayfayı bozmasın
+        ctx["services"] = {"web", "mail"}
     ctx["csrf"] = u["csrf"] if u else ""
     ctx["path"] = request.url.path
     ctx["version"] = VERSION

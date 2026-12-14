@@ -17,9 +17,9 @@
   <a class="brand" href="/"><span class="logo">H</span><span>Hostpanel</span></a>
   <nav>
     {{ nav("/", "home", "Genel bakış") }}
-    {{ nav("/sites", "globe", "Siteler") }}
-    {{ nav("/databases", "db", "Veritabanları") }}
-    {{ nav("/mail", "mail", "E-posta") }}
+    {% if "web" in services %}{{ nav("/sites", "globe", "Siteler") }}
+    {{ nav("/databases", "db", "Veritabanları") }}{% endif %}
+    {% if "mail" in services %}{{ nav("/mail", "mail", "E-posta") }}{% endif %}
     {% if role == "admin" %}
     {{ nav("/backups", "archive", "Yedekler") }}
     <div class="nav-h">Sunucu</div>

@@ -375,6 +375,34 @@ code, h, _ = cy.get("/")
 check("hareketsiz musteri oturumu kapandi", code in (303, 307) and "/login" in h.get("location", ""), code)
 check("yonetici oturumu etkilenmedi", admin.get("/customers")[0] == 200)
 
+# ---------------- hizmet kapsamı (yalnızca web / yalnızca e-posta) ----------------
+WPW = "WebSifre12345x"
+code, r = api("POST", "/accounts", {"username": "hpweb1", "password": WPW, "disk_mb": 300, "max_sites": 1,
+                                     "max_mailboxes": 1, "domain": "hpw1." + C1, "mail": True,
+                                     "services": ["web"]}, KEY)
+check("yalnizca web hesap acildi", code == 200 and r["account"]["services"] == ["web"]
+      and [x["type"] for x in r["account"]["resources"]] == ["site"], r)
+code, r = api("POST", "/accounts/hpweb1/mail", {"domain": "hpw1." + C1, "quota_mb": 100, "mailboxes": 1}, KEY)
+check("yalnizca web hesaba e-posta alan adi eklenemez", code == 422 and "e-posta" in r.get("error", ""), r)
+code, r = api("PATCH", "/accounts/hpweb1", {"services": ["mail"]}, KEY)
+check("sitesi olan hesap yalnizca e-postaya gecemez", code == 422, r)
+cw = Client()
+check("yalnizca web musteri girisi", cw.login("hpweb1", WPW) == 303)
+code, _, text = cw.get("/sites/hpw1." + C1)
+check("yalnizca web menude e-posta yok", 'href="/mail"' not in text and 'href="/sites"' in text,
+      f"{code} {re.findall(r'href=\"/(?:mail|sites)[^\"]*\"', text)[:6]}")
+code, r = api("POST", "/accounts", {"username": "hpmail1", "disk_mb": 300, "max_sites": 1, "max_mailboxes": 3,
+                                     "services": "mail"}, KEY)
+check("yalnizca e-posta hesap acildi", code == 200 and r["account"]["services"] == ["mail"], r)
+code, r = api("POST", "/accounts/hpmail1/sites", {"domain": "hpm1." + C1}, KEY)
+check("yalnizca e-posta hesaba site eklenemez", code == 422 and "web" in r.get("error", ""), r)
+code, r = api("PATCH", "/accounts/hpmail1", {"services": ["web", "mail"]}, KEY)
+check("kapsam genisletildi (api)", code == 200 and r["account"]["services"] == ["mail", "web"], r)
+check("gecersiz kapsam reddedildi", api("PATCH", "/accounts/hpmail1", {"services": ["ftp"]}, KEY)[0] == 422)
+for n in ("hpweb1", "hpmail1"):
+    code, r = api("DELETE", f"/accounts/{n}", key=KEY)
+    check(f"{n} silindi", code == 200, r)
+
 # ---------------- paket, askı, silme (API) ----------------
 code, r = api("PATCH", "/accounts/hpcust1", {"disk_mb": 10}, KEY)
 check("kullanimdan kucuk paket reddedildi (api)", code == 422, r)

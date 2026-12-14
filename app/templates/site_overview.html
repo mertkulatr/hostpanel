@@ -53,7 +53,7 @@
       <a href="/sites/{{ d }}/backups">{{ icon("archive") }}<span>Yedekler</span></a>
       <a href="/sites/{{ d }}/stats">{{ icon("activity") }}<span>İstatistik</span></a>
       <a href="/sites/{{ d }}/apps">{{ icon("wp") }}<span>WordPress kur</span></a>
-      <a href="/mail">{{ icon("mail") }}<span>E-posta</span></a>
+      {% if "mail" in services %}<a href="/mail">{{ icon("mail") }}<span>E-posta</span></a>{% endif %}
     </div>
   </section>
 </div>

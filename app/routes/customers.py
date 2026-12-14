@@ -104,14 +104,16 @@ def customer_create(request: Request, csrf: str = Form(""), username: str = Form
                     disk_mb: str = Form("0"), max_sites: str = Form("1"), max_mailboxes: str = Form("10"),
                     domain: str = Form(""), php: str = Form("8.3"), site_quota_mb: str = Form(""),
                     mail: str = Form(""), mail_quota_mb: str = Form(""), note: str = Form(""),
-                    mail_mb: str = Form("0")):
+                    mail_mb: str = Form("0"), services: list[str] = Form([]), services_form: str = Form("")):
     u = need(request, csrf)
+    if services_form and not services:
+        return redirect("/customers", err="En az bir hizmet (web ya da e-posta) seçilmeli")
     try:
         r = A.provision(u, username, email, name, password or None, role, _int(disk_mb), _int(max_sites),
                         _int(max_mailboxes), domain.strip(), php,
                         _int(site_quota_mb) if site_quota_mb.strip() else None, mail == "1",
                         _int(mail_quota_mb) if mail_quota_mb.strip() else None, note=note,
-                        mail_mb=_int(mail_mb))
+                        mail_mb=_int(mail_mb), services=services or None)
     except (A.AccountError, RuntimeError, OSError) as e:
         audit(u["username"], request, "customer_create:HATA", f"{username} {e}")
         return redirect("/customers", err=str(e))
@@ -164,11 +166,17 @@ def _do(request, u, t, fn, ok, action):
 @router.post("/customers/{aid}/edit")
 def customer_edit(request: Request, aid: int, csrf: str = Form(""), disk_mb: str = Form("0"),
                   max_sites: str = Form("0"), max_mailboxes: str = Form("0"), email: str = Form(""),
-                  name: str = Form(""), note: str = Form(""), mail_mb: str = Form("0")):
+                  name: str = Form(""), note: str = Form(""), mail_mb: str = Form("0"),
+                  services: list[str] = Form([]), services_form: str = Form("")):
     u = need(request, csrf)
     t = _target(u, aid)
+    if not services_form:
+        services = None  # hizmet seçimi olmayan eski form: kapsam değişmez
+    elif not services:
+        return redirect(f"/customers/{t['id']}", err="En az bir hizmet (web ya da e-posta) seçilmeli")
     return _do(request, u, t, lambda: A.update(u, t, _int(disk_mb), _int(max_sites), _int(max_mailboxes),
-                                               email, name, note, _int(mail_mb)), "Paket güncellendi", "customer_edit")[0]
+                                               email, name, note, _int(mail_mb), services), "Paket güncellendi",
+               "customer_edit")[0]
 
 
 @router.post("/customers/{aid}/password")

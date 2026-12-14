@@ -39,7 +39,9 @@ class Translate
         $response = $next($request);
         $path = $request->path();
         $admin = str_starts_with($path, 'admin');
-        $lw = $path === 'paymenter/update' && str_contains((string) $request->headers->get('referer'), '/admin');
+        // Livewire güncellemesi (yolu ne olursa olsun): yönetim sayfasından geldiği yönlendirenden ya da bileşen anlık görüntüsündeki yoldan anlaşılır
+        $lw = $request->isMethod('post') && ($path === 'paymenter/update' || $request->hasHeader('X-Livewire'))
+            && (str_contains((string) $request->headers->get('referer'), '/admin') || $this->yonetimBileseni($request));
 
         // /admin'e oturumsuz gelen kişi müşteri girişine değil yönetici girişine gitsin
         if ($admin && $response instanceof RedirectResponse && preg_match('#/login/?$#', $response->getTargetUrl())) {
@@ -56,19 +58,26 @@ class Translate
                 $data = json_decode($response->getContent(), true);
                 if (is_array($data) && isset($data['components'])) {
                     foreach ($data['components'] as &$c) {
-                        if (isset($c['effects']['html'])) {
-                            $c['effects']['html'] = $this->html($c['effects']['html']);
+                        if (!isset($c['effects']) || !is_array($c['effects'])) {
+                            continue;
                         }
-                        if (isset($c['effects']['dispatches'])) {
-                            array_walk_recursive($c['effects']['dispatches'], function (&$v, $k) {
-                                if (is_string($v) && in_array($k, ['title', 'body', 'label'], true)) {
-                                    $v = $this->exact($v) ?? $v;
-                                }
-                            });
-                        }
+                        // html, adacık/parça (islands, partials) ve gönderilen olaylar: HTML içeren her metin çevrilir
+                        array_walk_recursive($c['effects'], function (&$v, $k) {
+                            if (!is_string($v) || $v === '') {
+                                return;
+                            }
+                            if (str_contains($v, '<') && str_contains($v, '>')) {
+                                $v = $this->html($v);
+                            } elseif (in_array($k, ['title', 'body', 'label', 'message', 'heading', 'description'], true)) {
+                                $v = $this->exact($v) ?? $v;
+                            }
+                        });
                     }
                     unset($c);
-                    $response->setContent(json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+                    $json = json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+                    if ($json !== false) {
+                        $response->setContent($json);
+                    }
                 }
             } elseif ($admin && str_contains($type, 'text/html')) {
                 $response->setContent($this->html($response->getContent()));
@@ -78,6 +87,21 @@ class Translate
         }
 
         return $response;
+    }
+
+    /** Livewire isteğindeki bileşenlerden biri yönetim sayfasına mı ait (snapshot memo.path "admin..." ile başlar)? */
+    private function yonetimBileseni(Request $request): bool
+    {
+        foreach ((array) $request->input('components', []) as $c) {
+            $snap = is_array($c) ? ($c['snapshot'] ?? null) : null;
+            $snap = is_string($snap) ? json_decode($snap, true) : $snap;
+            $yol = (string) ($snap['memo']['path'] ?? '');
+            if ($yol === 'admin' || str_starts_with($yol, 'admin/')) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function dict(): array

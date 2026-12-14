@@ -39,7 +39,7 @@
     {% if role == "admin" %}<label class="field"><span>Hesap türü</span><select name="role"><option value="customer">Müşteri</option><option value="reseller">Bayi (kendi müşterilerini açar)</option></select></label>
     {% else %}<input type="hidden" name="role" value="customer">{% endif %}
     <label class="field"><span>Şifre <small class="muted">(boşsa üretilir)</small></span><input name="password" type="password" autocomplete="new-password" minlength="12"></label>
-    <div></div>
+    <div class="field checks"><span>Hizmetler</span><input type="hidden" name="services_form" value="1"><label class="check"><input type="checkbox" name="services" value="web" checked> Web barındırma</label><label class="check"><input type="checkbox" name="services" value="mail" checked> E-posta</label></div>
     <div class="field span3 sub-h">Paket</div>
     {% set free = (mine.acc.disk_mb - mine.alloc.disk) if mine else 0 %}
     <label class="field"><span>Web disk (MB){% if mine %} · boş {{ [free, 0]|max }}{% else %} · 0 = sınırsız{% endif %}</span><input name="disk_mb" type="number" min="{{ 1 if mine else 0 }}" value="{{ [[free, 0]|max, 5120]|min if mine else 5120 }}" required></label>

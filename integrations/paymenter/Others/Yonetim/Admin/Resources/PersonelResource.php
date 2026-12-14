@@ -127,10 +127,10 @@ class PersonelResource extends Resource
                 ->visible(fn () => self::rolYetkisi())
                 ->schema([
                     Select::make('user_id')->label('Kullanıcı')->required()->searchable()
-                        ->getSearchResultsUsing(fn (string $q) => User::whereNull('role_id')
-                            ->where(fn ($w) => $w->where('email', 'like', "%{$q}%")->orWhere('first_name', 'like', "%{$q}%")->orWhere('last_name', 'like', "%{$q}%"))
+                        ->getSearchResultsUsing(fn (string $search) => User::whereNull('role_id')
+                            ->where(fn ($w) => $w->where('email', 'like', "%{$search}%")->orWhere('first_name', 'like', "%{$search}%")->orWhere('last_name', 'like', "%{$search}%"))
                             ->limit(20)->get()->mapWithKeys(fn ($u) => [$u->id => "{$u->name} ({$u->email})"]))
-                        ->getOptionLabelUsing(fn ($v) => ($u = User::find($v)) ? "{$u->name} ({$u->email})" : null),
+                        ->getOptionLabelUsing(fn ($value) => ($u = User::find($value)) ? "{$u->name} ({$u->email})" : null),
                     self::rolSecimi(),
                 ])
                 ->action(function (array $data) {
@@ -146,10 +146,10 @@ class PersonelResource extends Resource
                     TextInput::make('last_name')->label('Soyad')->required()->maxLength(255),
                     TextInput::make('email')->label('E-posta')->email()->required()->unique('users', 'email'),
                     TextInput::make('password')->label('Şifre')->password()->revealable()->required()->minLength(10)
-                        ->dehydrateStateUsing(fn (string $s) => Hash::make($s)),
+                        ->dehydrateStateUsing(fn (string $state) => Hash::make($state)),
                     self::rolSecimi(),
                 ])
-                ->mutateDataUsing(fn (array $d) => $d + ['email_verified_at' => now()])
+                ->mutateDataUsing(fn (array $data) => $data + ['email_verified_at' => now()])
                 ->successNotificationTitle('Personel eklendi'),
         ];
     }
