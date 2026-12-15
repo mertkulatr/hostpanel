@@ -15,7 +15,10 @@
             @endif
         </div>
     </section>
+    @if (!count($products))
+    {{-- Ürün varsa şerit ürün bloğunun içinde zaten çıkıyor; burada yalnızca alt kategori sayfaları için --}}
     <div class="container mt-8"><x-kur-seridi /></div>
+    @endif
 
     @if (count($childCategories) >= 1)
     <div class="container mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
