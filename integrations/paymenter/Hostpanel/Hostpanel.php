@@ -334,8 +334,85 @@ class Hostpanel extends Server
                 ['name' => 'Alan adı', 'value' => $domain]
             );
         }
+        try {
+            self::dnsBileti($service, fn () => $this->request('post', '/accounts/' . rawurlencode($r['account']['username'] ?? $username) . '/dns'));
+        } catch (\Throwable $e) {
+            report($e); // DNS bileti açılamasa da hizmet açılmış sayılır
+        }
 
         return true;
+    }
+
+    /**
+     * Hizmet açılınca müşteriye "DNS kayıtları" destek talebi açar (bir hizmete bir kez).
+     * Kayıtlar Hostpanel'den alınır: site için A, e-posta için MX / SPF / DMARC / DKIM / autodiscover.
+     */
+    public static function dnsBileti(Service $service, callable $dnsGetir): ?\App\Models\Ticket
+    {
+        if ($service->properties()->where('key', 'hp_dns_bileti')->exists()) {
+            return null;
+        }
+        $dns = $dnsGetir();
+        $alanlar = array_values(array_filter($dns['domains'] ?? [], fn ($d) => !empty($d['records'])));
+        if (!$alanlar) {
+            return null;
+        }
+        $yetkili = \App\Models\User::whereNotNull('role_id')->orderBy('id')->first();
+        if (!$yetkili) {
+            return null;
+        }
+        $mailVar = collect($alanlar)->contains(fn ($d) => $d['kind'] === 'mail');
+        $webVar = collect($alanlar)->contains(fn ($d) => $d['kind'] === 'site');
+        $bolumler = config('settings.ticket_departments', []);
+        $bolumler = is_string($bolumler) ? (json_decode($bolumler, true) ?: []) : (array) $bolumler;
+        $bolum = collect([$webVar ? 'Web Destek' : null, $mailVar ? 'Mail Destek' : null])->filter()
+            ->first(fn ($b) => in_array($b, $bolumler, true)) ?? ($bolumler[0] ?? null);
+
+        $ad = $service->user->first_name ?: $service->user->name;
+        $satir = ['Merhaba ' . $ad . ',', '',
+            '**' . $service->product->name . '** hizmetiniz açıldı. Hizmetin çalışması için alan adınızın DNS yönetim panelinde '
+            . '(alan adını aldığınız firmanın panelinde) aşağıdaki kayıtları oluşturmanız gerekir.', ''];
+        $tur = ['A' => 'A kaydı', 'MX' => 'MX kaydı', 'TXT' => 'TXT kaydı', 'CNAME' => 'CNAME kaydı', 'SRV' => 'SRV kaydı'];
+        foreach ($alanlar as $d) {
+            $satir[] = '### ' . $d['domain'] . ' — ' . ($d['kind'] === 'site' ? 'Web sitesi' : 'E-posta');
+            $satir[] = '';
+            foreach ($d['records'] as $k) {
+                $not = match (true) {
+                    $k['type'] === 'MX' => ' (öncelik: ' . strtok($k['value'], ' ') . ')',
+                    $k['type'] === 'SRV' && count($srv = explode(' ', $k['value'])) === 4
+                        => ' (öncelik: ' . $srv[0] . ', ağırlık: ' . $srv[1] . ', port: ' . $srv[2] . ', hedef: ' . $srv[3] . ')',
+                    str_contains($k['name'], '._domainkey.') => ' (DKIM imzası)',
+                    str_starts_with($k['name'], '_dmarc.') => ' (DMARC)',
+                    str_starts_with($k['value'], 'v=spf1') => ' (SPF)',
+                    default => '',
+                };
+                $deger = $k['type'] === 'MX' ? (string) substr($k['value'], strpos($k['value'], ' ') + 1) : $k['value'];
+                $satir[] = '- **' . ($tur[$k['type']] ?? $k['type']) . '**' . $not;
+                $satir[] = '  - Ad / Host: `' . $k['name'] . '`';
+                $satir[] = '  - Değer: `' . $deger . '`';
+            }
+            $satir[] = '';
+        }
+        $satir[] = 'Bazı paneller "Ad" alanına alan adının kendisini değil yalnızca ön eki ister (ör. `www`, `_dmarc`, `dkim._domainkey`); '
+            . 'alan adının kendisi için `@` yazılır.';
+        $satir[] = '';
+        $satir[] = 'DNS değişikliklerinin yayılması birkaç dakika ile 24 saat sürebilir. Takıldığınız bir yer olursa bu talebe yanıt yazmanız yeterli.';
+
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($service, $alanlar, $yetkili, $bolum, $satir) {
+            $t = \App\Models\Ticket::create([
+                'subject' => 'DNS kayıtları: ' . implode(', ', array_unique(array_column($alanlar, 'domain'))),
+                'status' => 'replied',
+                'priority' => 'low',
+                'department' => $bolum,
+                'user_id' => $service->user_id,
+                'service_id' => $service->id,
+            ]);
+            $t->messages()->create(['user_id' => $yetkili->id, 'message' => implode("\n", $satir)]);
+            $service->properties()->updateOrCreate(['key' => 'hp_dns_bileti'],
+                ['name' => 'DNS destek talebi', 'value' => (string) $t->id]);
+
+            return $t;
+        });
     }
 
     public function suspendServer(Service $service, $settings, $properties)

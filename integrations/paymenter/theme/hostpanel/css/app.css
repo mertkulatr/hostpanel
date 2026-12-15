@@ -161,3 +161,6 @@ color utility to any element that depends on these defaults.
 details.hp-faq > summary { list-style: none; }
 details.hp-faq > summary::-webkit-details-marker { display: none; }
 details.hp-faq[open] .hp-faq-icon { transform: rotate(45deg); }
+/* satır içi kodda (DNS kayıtları vb.) Tailwind prose'un eklediği ters tırnakları gösterme */
+.prose :where(code):not(:where(pre *))::before, .prose :where(code):not(:where(pre *))::after { content: none; }
+.prose :where(code):not(:where(pre *)) { overflow-wrap: anywhere; }

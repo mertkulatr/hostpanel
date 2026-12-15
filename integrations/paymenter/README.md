@@ -147,3 +147,8 @@ hesabın `mail_mb` değeri olur: site kotası web diskinin tamamıdır, e-posta 
   e-posta alanı kota × posta kutusu hakkı olarak hesaplanır (web varsa web disk alanına eklenir). "Posta kutusu sayısı"
   seçeneğiyle kutu artınca toplam da artar. Paket değişiminde en dolu kutu yeni kotaya sığmıyorsa geçiş engellenir.
 
+## Sipariş sayfası ve otomatik DNS talebi (2026-12-15)
+- Sipariş sayfası (`theme/hostpanel/views/products/checkout.blade.php`): solda ürün bilgileri, sağda fatura dönemi kartları, alan adı / seçenekler, sipariş özeti, promosyon kodu, "Hemen satın al" (sepete gider) ve "Sepete ekle" (kategoriye döner).
+- Promosyon kodu ve düğmeler `Others/Yonetim/Siparis.php` içinde Livewire `call` kancasıyla çalışır (çekirdeğe dokunmaz). Kod sayfada denenir, indirimli tutar gösterilir ve ürün eklenince sepete uygulanır.
+- Hostpanel ürünü açılınca (`createServer`) Hostpanel'den `/accounts/{u}/dns` alınır ve müşteriye "DNS kayıtları: alan adı" destek talebi açılır. Bölüm web için "Web Destek", yalnızca e-posta için "Mail Destek" olur. Talep ilk yöneticinin adıyla yazılır ve hizmet başına bir kez açılır (`hp_dns_bileti` özelliği).
+

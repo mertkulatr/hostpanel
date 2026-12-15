@@ -155,6 +155,9 @@ SSO1 = r.get("login_url", "")
 C1PW = r.get("password", "")
 check("site helper'da olustu", any(s["domain"] == C1 for s in helper("site_list")))
 check("site kotasi helper'a yazildi", helper("site_get", domain=C1)["quota_mb"] == 500)
+code, r = api("POST", "/accounts/hpcust1/dns", {}, KEY)
+check("dns kayitlari: site A kaydi", code == 200 and any(d["domain"] == C1 and d["kind"] == "site"
+      and {x["name"] for x in d["records"]} == {C1, "www." + C1} for d in r.get("domains", [])), r)
 code, r = api("POST", "/accounts", {"username": "hpcust1", "disk_mb": 100}, KEY)
 check("ayni kullanici adi reddedildi", code == 422, r)
 code, r = api("POST", "/accounts", {"username": "hpcustx", "disk_mb": 100, "domain": "x." + C1}, KEY)
@@ -418,6 +421,11 @@ MB_D = "hpmb." + C1
 code, r = api("POST", "/accounts", {"username": "hpmbox1", "disk_mb": 300, "max_sites": 1, "max_mailboxes": 3,
                                      "mailbox_mb": 100, "services": "mail", "domain": MB_D, "password": WPW}, KEY)
 check("kutu basi kotali hesap acildi", code == 200 and r["account"]["package"]["mailbox_mb"] == 100, r)
+code, r = api("POST", "/accounts/hpmbox1/dns", {}, KEY)
+md = {d["domain"]: d for d in r.get("domains", [])}.get(MB_D, {})
+check("dns kayitlari: posta MX + SPF + DKIM", code == 200 and md.get("kind") == "mail"
+      and any(x["type"] == "MX" for x in md.get("records", []))
+      and any(x["name"].endswith("._domainkey." + MB_D) for x in md.get("records", [])), r)
 dm = {x["domain"]: x for x in helper("mail_domains")}.get(MB_D, {})
 check("mailcow kutu basi sinir 100 MB", dm.get("max_quota_mbox") == 100 * 1048576 and dm.get("quota") == 300 * 1048576, dm)
 cb = Client()

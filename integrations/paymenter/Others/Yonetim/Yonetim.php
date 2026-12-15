@@ -68,6 +68,8 @@ class Yonetim extends Extension
 
         // Destek ekleri: güvenli türler + ekranda önizleme (Destek.php)
         Destek::kaydet();
+        // Sipariş sayfası: promosyon kodu, sepete ekle / hemen al (Siparis.php)
+        Siparis::kaydet();
         Gate::policy(\App\Models\TicketMessageAttachment::class, EkPolitikasi::class);
         Route::middleware(['web', 'auth'])->group(function () {
             Route::get('/destek/ek/{attachment:uuid}', [Destek::class, 'goster'])

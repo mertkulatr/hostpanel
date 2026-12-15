@@ -134,6 +134,11 @@ nginx :443 ─► uvicorn 127.0.0.1:8000  (app/, kullanıcı: hostpanel, yetkisi
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.12.2 (2026-12-15)
+- API: `POST /api/v1/accounts/{kullanıcı}/dns` — hesabın sitelerine (A) ve e-posta alan adlarına (MX, SPF, DMARC, DKIM, autodiscover) girilecek DNS kayıtları; DKIM anahtarı yoksa üretilir.
+- Paymenter: hizmet açılınca müşteriye bu kayıtları içeren "DNS kayıtları" destek talebi otomatik açılır (hizmet başına bir kez).
+- Paymenter sipariş sayfası: fatura dönemi seçimi, promosyon kodu, "Hemen satın al" ve "Sepete ekle".
+
 ### 2.12.1 (2026-12-15)
 - Posta kutusu başına kota (`mailbox_mb`, POST/PATCH `/accounts`): hesabın e-posta alan adlarında her kutu en fazla bu kadar
   yer kullanır (mailcow maxquota). Müşteri kutuya daha büyük ya da sınırsız kota veremez; sınır düşünce kutular yeni sınıra

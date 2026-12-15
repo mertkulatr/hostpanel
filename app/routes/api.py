@@ -219,3 +219,30 @@ def add_mail(request, actor, b, username: str):
     d = A.add_maildomain(actor, t, str(b.get("domain", "")), b.get("quota_mb", 1024), b.get("mailboxes", 5))
     _log(actor, request, "mail_add", f"{t['username']} {d}")
     return {"domain": d}
+
+
+@router.post("/accounts/{username}/dns")
+@endpoint
+def account_dns(request, actor, b, username: str):
+    """Hesabın sitelerine ve e-posta alan adlarına girilmesi gereken DNS kayıtları (eksik DKIM anahtarı üretilir)."""
+    t = _acc(actor, username)
+    info = A.call("server_info")
+    ip = info.get("ip") or ""
+    out = []
+    for x in A.summary(t)["items"]:
+        d = x["name"]
+        if x["kind"] == "site":
+            recs = [{"type": "A", "name": d, "value": ip}, {"type": "A", "name": f"www.{d}", "value": ip}] if ip else []
+            out.append({"domain": d, "kind": "site", "records": recs})
+            continue
+        dns = A.call("mail_dns", domain=d)
+        if not dns.get("dkim"):
+            try:
+                A.call("mail_dkim_generate", domain=d)
+                dns = A.call("mail_dns", domain=d)
+            except (RuntimeError, OSError):
+                pass
+        out.append({"domain": d, "kind": "mail", "hostname": dns.get("hostname", ""),
+                    "records": [{k: r[k] for k in ("type", "name", "value")} for r in dns.get("records", [])]})
+    _log(actor, request, "dns_info", t["username"])
+    return {"server_ip": ip, "domains": out}
