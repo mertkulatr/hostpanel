@@ -212,6 +212,16 @@ def add_site(request, actor, b, username: str):
     return {"domain": d}
 
 
+@router.delete("/accounts/{username}/sites/{domain}")
+@endpoint
+def remove_site(request, actor, b, username: str, domain: str):
+    """Hesabın sitesini kaldırır (dosyalar ve veritabanı dökümleri yönetici için arşivlenir)."""
+    t = _acc(actor, username)
+    r = A.remove_site(actor, t, domain)
+    _log(actor, request, "site_delete", f"{t['username']} {r.get('deleted')} arşiv={r.get('archived_to') or '-'}")
+    return {"deleted": r.get("deleted"), "account": _view(A.get(t["id"]))}
+
+
 @router.post("/accounts/{username}/mail")
 @endpoint
 def add_mail(request, actor, b, username: str):

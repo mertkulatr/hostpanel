@@ -273,6 +273,32 @@ def _boxes_to_cap(acc, old, new):
     return todo
 
 
+def _shrink_boxes(mds, kids, limit):
+    """Posta kutusu hakkı `limit`e düşerken e-posta alan adlarının kutu haklarını yeniden dağıt.
+    Her alan adı en az var olan kutu sayısı kadar (en az 1) hak alır; artan, eski haklarına kadar sırayla
+    geri verilir. Var olan kutular sığmazsa AccountError. {alan adı: yeni kutu hakkı} (değişenler) döner."""
+    kid_boxes = sum(c["max_mailboxes"] or 0 for c in kids)
+    used = {}
+    for r in mds:
+        try:
+            used[r["name"]] = len(call("mail_mailboxes", domain=r["name"]) or [])
+        except (RuntimeError, OSError) as e:
+            raise AccountError(f"{r['name']} posta kutuları okunamadı: {e}")
+    total = sum(used.values())
+    new = {n: max(1, c) for n, c in used.items()}
+    if kid_boxes + sum(new.values()) > limit:
+        extra = f" ve alt hesaplara {kid_boxes} posta kutusu hakkı dağıtılmış" if kid_boxes else ""
+        bos = " (posta kutusu olmayan her e-posta alan adı da 1 hak tutar)" if sum(new.values()) > total else ""
+        raise AccountError(f"posta kutusu sayısı {limit} olamaz: hesapta şu an {total} posta kutusu var{extra}{bos}. "
+                           f"Önce en az {max(1, kid_boxes + sum(new.values()) - limit)} posta kutusunu silin")
+    spare = limit - kid_boxes - sum(new.values())
+    for r in mds:
+        add = min(spare, max(0, (r["count"] or 0) - new[r["name"]]))
+        new[r["name"]] += add
+        spare -= add
+    return {r["name"]: new[r["name"]] for r in mds if new[r["name"]] != (r["count"] or 0)}
+
+
 def fits(acc, disk=0, sites=0, boxes=0, skip=None, mail=0):
     """acc hesabına (yeni/değişen) bir pay sığar mı? Sığmazsa AccountError."""
     if acc is None or (acc["role"] or "admin") == "admin":
@@ -537,8 +563,14 @@ def update(actor, target, disk_mb=None, max_sites=None, max_mailboxes=None, emai
     md_q = m or d
     mail_used = sum(r["quota_mb"] or 0 for r in mds if r is not auto_md) + sum(c["mail_mb"] or 0 for c in kids)
     web_used = sum(r["quota_mb"] or 0 for r in res if r["kind"] == "site") + sum(c["disk_mb"] or 0 for c in kids)
-    a = {"disk": web_used if m else web_used + mail_used, "sites": allocated(target["id"])["sites"],
-         "boxes": allocated(target["id"])["boxes"]}
+    alloc = allocated(target["id"])
+    a = {"disk": web_used if m else web_used + mail_used, "sites": alloc["sites"], "boxes": alloc["boxes"]}
+    # posta kutusu hakkı düşüyorsa: alan adlarına ayrılmış ama kullanılmayan kutu hakları geri alınır,
+    # yalnızca gerçekten var olan posta kutuları sınırı aşarsa reddedilir
+    box_counts = {}
+    if b and a["boxes"] > b:
+        box_counts = _shrink_boxes(mds, kids, b)
+        a["boxes"] = b
     if m and mail_used > m:
         raise AccountError(f"e-posta disk kotası {m} MB olamaz: e-posta alan adlarına şu an {mail_used} MB ayrılmış")
     pl = plan(target, disk=d, mail_mb=m, mail_change=(auto_md["name"], md_q) if auto_md else None) if flex else None
@@ -557,6 +589,11 @@ def update(actor, target, disk_mb=None, max_sites=None, max_mailboxes=None, emai
     shrink = [x for x in box_todo if not old_cap or x[2] < old_cap]
     for dom_, user_, qmb_ in shrink:
         call("mail_mailbox_edit", username=user_, domain=dom_, quota_mb=qmb_)
+    for dom_, cnt_ in box_counts.items():
+        if auto_md and dom_ == auto_md["name"]:
+            continue  # aşağıda paketle birlikte ayarlanır
+        call("mail_domain_edit", domain=dom_, mailboxes=cnt_)
+        q("UPDATE owned SET count = ? WHERE kind = 'maildomain' AND name = ?", (cnt_, dom_))
     if auto_md and (auto_md["quota_mb"] != md_q or (b and auto_md["count"] != b) or cap != old_cap):
         cnt = b or auto_md["count"] or 0
         params = _capped({"domain": auto_md["name"], "quota_mb": md_q}, cap)
@@ -896,6 +933,19 @@ def unassign(actor, kind, name):
             pass
     if acc is not None:
         rebalance(acc)
+
+
+def remove_site(actor, acc, domain):
+    """Hesabın sitesini kaldır (faturalama sisteminden, paket düşürmeden önce). Dosyalar ve veritabanı
+    dökümleri yönetici için arşive taşınır (yedek klasöründe _deleted), site ve veritabanları kaldırılır."""
+    d = norm_domain(domain)
+    if not manageable(actor, acc):
+        raise AccountError("bu hesabı yönetme yetkin yok")
+    if owner("site", d) != acc["id"]:
+        raise AccountError("site bu hesaba ait değil")
+    r = call("site_delete", _timeout=900, domain=d, delete_files=False, delete_dbs=True, archive_dbs=True)
+    forget("site", d)
+    return r
 
 
 def forget(kind, name):

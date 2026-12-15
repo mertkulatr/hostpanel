@@ -6,50 +6,88 @@
         <x-slot name="heading">Paketi değiştir (yükselt / düşür)</x-slot>
         <x-slot name="description">Mevcut paket: <b>{{ $hizmet->product->name }}</b>. Hostpanel'deki siteler, veritabanları ve e-postalar korunur; yalnızca kotalar ve haklar değişir.</x-slot>
 
-        <div class="flex flex-col gap-4">
-            <label class="flex flex-col gap-1 text-sm">
-                <span class="font-medium">Yeni paket</span>
-                <select wire:model.live="hedef" class="fi-select-input block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm dark:border-white/10 dark:bg-white/5">
-                    <option value="">Paket seçin…</option>
-                    @foreach($adaylar as $a)
-                        <option value="{{ $a->id }}">{{ $a->name }}</option>
-                    @endforeach
-                </select>
-                @if($adaylar->isEmpty())<span class="text-xs text-gray-500">Bu sunucuda başka paket yok.</span>@endif
-            </label>
+        {{-- Eklenti görünümleri Filament'in derlenmiş CSS'ine girmez: renkler burada tanımlanır --}}
+        <style>
+            .hp-pd{display:flex;flex-direction:column;gap:1rem;font-size:.875rem}
+            .hp-pd-kart{border:1px solid rgba(127,127,127,.25);border-radius:.75rem;padding:.85rem 1rem}
+            .hp-pd-izgara{display:grid;grid-template-columns:1fr;gap:.25rem 1.5rem}
+            @media (min-width:640px){.hp-pd-izgara{grid-template-columns:1fr 1fr}}
+            .hp-pd-soluk{opacity:.65}
+            .hp-pd-ok,.hp-pd-uyari,.hp-pd-hata{border-radius:.75rem;padding:.75rem 1rem;line-height:1.45}
+            .hp-pd-ok{background:rgba(22,163,74,.10);border:1px solid rgba(22,163,74,.35);color:#15803d}
+            .hp-pd-hata{background:rgba(220,38,38,.08);border:1px solid rgba(220,38,38,.35);color:#b91c1c}
+            .hp-pd-uyari{background:rgba(217,119,6,.08);border:1px solid rgba(217,119,6,.35)}
+            .dark .hp-pd-ok{color:#4ade80}
+            .dark .hp-pd-hata{color:#f87171}
+            .hp-pd-hata ul{list-style:disc;padding-inline-start:1.25rem;margin:.25rem 0 0}
+            .hp-pd-etiket{display:inline-block;margin-inline-start:.35rem;border-radius:.375rem;padding:.1rem .45rem;font-size:.75rem;font-weight:600;vertical-align:middle}
+            .hp-pd-yukari{background:rgba(22,163,74,.15);color:#15803d}
+            .hp-pd-asagi{background:rgba(217,119,6,.15);color:#b45309}
+            .dark .hp-pd-yukari{color:#4ade80}
+            .dark .hp-pd-asagi{color:#fbbf24}
+        </style>
+        <div class="hp-pd">
+            <div style="display:flex;flex-direction:column;gap:.35rem">
+                <span style="font-weight:500">Yeni paket</span>
+                <x-filament::input.wrapper>
+                    <x-filament::input.select wire:model.live="hedef">
+                        <option value="">Paket seçin…</option>
+                        @foreach($adaylar as $a)
+                            <option value="{{ $a->id }}">{{ $a->name }}</option>
+                        @endforeach
+                    </x-filament::input.select>
+                </x-filament::input.wrapper>
+                @if($adaylar->isEmpty())<span class="hp-pd-soluk" style="font-size:.75rem">Bu sunucuda başka paket yok.</span>@endif
+            </div>
 
             @if($kontrol)
                 @php($k = $kontrol['kullanim'])
                 @php($pk = $kontrol['paket'])
                 @if($pk)
-                    <div class="rounded-lg border border-gray-200 p-3 text-sm dark:border-white/10">
-                        <div class="mb-1 font-medium">{{ $secili->name }} @if($kontrol['yon'] === 'yukselt')<span class="ms-1 rounded bg-success-500/15 px-1.5 py-0.5 text-xs text-success-600 dark:text-success-400">yükseltme</span>@elseif($kontrol['yon'] === 'dusur')<span class="ms-1 rounded bg-warning-500/15 px-1.5 py-0.5 text-xs text-warning-600 dark:text-warning-400">düşürme</span>@endif</div>
-                        <div class="grid grid-cols-1 gap-x-6 gap-y-1 sm:grid-cols-2">
+                    @php($hp = \Paymenter\Extensions\Servers\Hostpanel\Hostpanel::class)
+                    @php($webVar = in_array('web', (array) ($pk['services'] ?? ['web', 'mail']), true))
+                    <div class="hp-pd-kart">
+                        <div style="font-weight:600;margin-bottom:.35rem">{{ $secili->name }}@if($kontrol['yon'] === 'yukselt')<span class="hp-pd-etiket hp-pd-yukari">yükseltme</span>@elseif($kontrol['yon'] === 'dusur')<span class="hp-pd-etiket hp-pd-asagi">düşürme</span>@endif</div>
+                        <div class="hp-pd-izgara">
                             <div>Hesap türü: <b>{{ $pk['tur'] }}</b></div>
-                            <div>Web disk: <b>{{ $pk['disk_mb'] ? \Paymenter\Extensions\Servers\Hostpanel\Hostpanel::boyut($pk['disk_mb']) : 'sınırsız' }}</b>@if($k) <span class="text-gray-500">(kullanılan {{ \Paymenter\Extensions\Servers\Hostpanel\Hostpanel::boyut($pk['mail_mb'] ? $k['web_mb'] : $k['web_mb'] + $k['posta_mb']) }})</span>@endif</div>
-                            <div>E-posta disk: <b>{{ $pk['mail_mb'] ? \Paymenter\Extensions\Servers\Hostpanel\Hostpanel::boyut($pk['mail_mb']) : 'web ile ortak' }}</b>@if($k && $pk['mail_mb']) <span class="text-gray-500">(kullanılan {{ \Paymenter\Extensions\Servers\Hostpanel\Hostpanel::boyut($k['posta_mb']) }})</span>@endif</div>
-                            <div>Site hakkı: <b>{{ $pk['max_sites'] ?: 'sınırsız' }}</b>@if($k) <span class="text-gray-500">(var: {{ $k['site'] }})</span>@endif</div>
-                            <div>Posta kutusu: <b>{{ $pk['max_mailboxes'] ?: 'sınırsız' }}</b>@if($k) <span class="text-gray-500">(var: {{ $k['kutu'] }})</span>@endif</div>
+                            @if($webVar)
+                            <div>Web disk: <b>{{ $pk['disk_mb'] ? $hp::boyut($pk['disk_mb']) : 'sınırsız' }}</b>@if($k) <span class="hp-pd-soluk">(kullanılan {{ $hp::boyut($pk['mail_mb'] ? $k['web_mb'] : $k['web_mb'] + $k['posta_mb']) }})</span>@endif</div>
+                            <div>E-posta disk: <b>{{ $pk['mail_mb'] ? $hp::boyut($pk['mail_mb']) : 'web ile ortak' }}</b>@if($k && $pk['mail_mb']) <span class="hp-pd-soluk">(kullanılan {{ $hp::boyut($k['posta_mb']) }})</span>@endif</div>
+                            <div>Site hakkı: <b>{{ $pk['max_sites'] ?: 'sınırsız' }}</b>@if($k) <span class="hp-pd-soluk">(var: {{ $k['site'] }})</span>@endif</div>
+                            @else
+                            <div>E-posta disk: <b>{{ $pk['disk_mb'] ? $hp::boyut($pk['disk_mb']) : 'sınırsız' }}</b>@if($k) <span class="hp-pd-soluk">(kullanılan {{ $hp::boyut($k['posta_mb']) }})</span>@endif</div>
+                            <div>Web sitesi: <b>yok</b> <span class="hp-pd-soluk">(yalnızca e-posta)</span>@if($k && $k['site']) <span class="hp-pd-soluk">(var: {{ $k['site'] }})</span>@endif</div>
+                            @endif
+                            <div>Posta kutusu: <b>{{ $pk['max_mailboxes'] ?: 'sınırsız' }}</b>@if(!empty($pk['mailbox_mb'])) <span class="hp-pd-soluk">(kutu başı {{ $hp::boyut($pk['mailbox_mb']) }})</span>@endif @if($k) <span class="hp-pd-soluk">(var: {{ $k['kutu'] }})</span>@endif</div>
                         </div>
                     </div>
                 @endif
                 @if($kontrol['uygun'])
-                    <div class="rounded-lg bg-success-500/10 p-3 text-sm text-success-700 dark:text-success-400">Mevcut kullanım bu pakete sığıyor; geçiş veri kaybı olmadan yapılabilir.</div>
+                    <div class="hp-pd-ok">Mevcut kullanım bu pakete sığıyor; geçiş veri kaybı olmadan yapılabilir.</div>
                 @else
-                    <div class="rounded-lg bg-danger-500/10 p-3 text-sm text-danger-700 dark:text-danger-400">
-                        <div class="mb-1 font-medium">Bu pakete geçilemez:</div>
-                        <ul class="list-disc ps-5">@foreach($kontrol['sorunlar'] as $m)<li>{{ $m }}</li>@endforeach</ul>
+                    <div class="hp-pd-hata">
+                        <div style="font-weight:600">Bu pakete geçilemez:</div>
+                        <ul>@foreach($kontrol['sorunlar'] as $m)<li>{{ $m }}</li>@endforeach</ul>
                     </div>
+                    @if($kontrol['site_sil'] > 0)
+                    <div class="hp-pd-uyari">
+                        <div style="font-weight:600">{{ $kontrol['site_sil'] >= count($kontrol['siteler']) ? 'Geçiş için bu siteler silinmeli' : 'Geçiş için en az ' . $kontrol['site_sil'] . ' site silinmeli' }}</div>
+                        <div class="hp-pd-soluk" style="font-size:.8125rem">Silinen sitenin dosyaları ve veritabanı dökümleri Hostpanel sunucusunda yedek klasörüne (_deleted) arşivlenir. E-postalar etkilenmez.</div>
+                        @foreach($kontrol['siteler'] as $d)
+                            <livewire:hostpanel.site-sil :service-id="$hizmet->id" :domain="$d" :yonetim="true" :key="'hp-ss-' . $hizmet->id . '-' . $d" />
+                        @endforeach
+                    </div>
+                    @endif
                 @endif
-                @unless($planVar)<div class="text-sm text-danger-600">Seçilen paketin fiyat planı yok.</div>@endunless
+                @unless($planVar)<div class="hp-pd-hata">Seçilen paketin fiyat planı yok.</div>@endunless
             @endif
 
-            <label class="flex items-start gap-2 text-sm">
-                <input type="checkbox" wire:model="fiyat" class="mt-0.5 rounded border-gray-300">
-                <span>Hizmet fiyatını yeni pakete göre güncelle <span class="block text-xs text-gray-500">Bekleyen yenileme faturası varsa o da yeni fiyata çekilir. Kapalıysa mevcut fiyat korunur.</span></span>
+            <label style="display:flex;align-items:flex-start;gap:.5rem">
+                <x-filament::input.checkbox wire:model="fiyat" style="margin-top:.15rem" />
+                <span>Hizmet fiyatını yeni pakete göre güncelle <span class="hp-pd-soluk" style="display:block;font-size:.75rem">Bekleyen yenileme faturası varsa o da yeni fiyata çekilir. Kapalıysa mevcut fiyat korunur.</span></span>
             </label>
 
-            @if($hata)<div class="rounded-lg bg-danger-500/10 p-3 text-sm text-danger-700 dark:text-danger-400">{{ $hata }}</div>@endif
+            @if($hata)<div class="hp-pd-hata">{{ $hata }}</div>@endif
         </div>
 
         <x-slot name="footerActions">

@@ -72,6 +72,7 @@ class Yonetim extends Extension
         Siparis::kaydet();
         // Adres / vergi bilgisi değişince ödenmemiş faturalar güncellenir (Fatura.php)
         Fatura::kaydet();
+        Seo::kaydet();
         Gate::policy(\App\Models\TicketMessageAttachment::class, EkPolitikasi::class);
         Route::middleware(['web', 'auth'])->group(function () {
             Route::get('/destek/ek/{attachment:uuid}', [Destek::class, 'goster'])

@@ -23,10 +23,10 @@
             :class="hasAside ? 'w-full' : 'container'">
 
             <div class="flex flex-row items-center">
-                <a href="{{ route('home') }}" class="flex flex-row items-center h-10 gap-2" wire:navigate>
+                <a href="{{ route('home') }}" class="flex flex-row items-center h-10 gap-2" wire:navigate aria-label="{{ config('app.name') }} ana sayfa">
                     <x-logo class="h-8" />
                     @if(theme('logo_display', 'logo-and-name') != 'logo-only')
-                    <span class="text-xl font-extrabold tracking-tight leading-none flex items-center">{{ config('app.name') }}</span>
+                    <x-marka-adi class="text-xl font-extrabold tracking-tight leading-none flex items-center" />
                     @endif
                 </a>
                 <div class="md:flex hidden flex-row ml-6">
@@ -81,7 +81,7 @@
                 <div class="hidden lg:flex">
                     <x-dropdown :showArrow="false">
                         <x-slot:trigger>
-                            <img src="{{ auth()->user()->avatar }}" class="size-8 rounded-full border border-neutral bg-background" alt="avatar" />
+                            <img src="{{ auth()->user()->avatar }}" class="size-8 rounded-full border border-neutral bg-background" alt="Profil fotoğrafı" />
                         </x-slot:trigger>
                         <x-slot:content>
                             <div class="flex flex-col p-2">
@@ -176,7 +176,7 @@
                                 class="relative">
 
                                 <button @click="userPanelOpen = true" aria-label="Kullanıcı menüsünü aç" class="flex gap-4 items-center justify-start">
-                                    <img src="{{ auth()->user()->avatar }}" class="size-10 rounded-full border border-neutral bg-background" alt="avatar" />
+                                    <img src="{{ auth()->user()->avatar }}" class="size-10 rounded-full border border-neutral bg-background" alt="Profil fotoğrafı" />
                                     <div class="flex flex-col items-start gap-0.5">
                                         <span class="font-bold text-md">{{ auth()->user()->name }}</span>
                                         <span class="text-sm text-base/70">{{ auth()->user()->email }}</span>
@@ -210,7 +210,7 @@
                                     aria-modal="true">
                                     <div class="bg-background-secondary shadow-lg rounded-t-2xl border border-neutral p-6">
                                         <div class="flex gap-4 items-center justify-start">
-                                            <img src="{{ auth()->user()->avatar }}" class="size-12 rounded-full border border-neutral bg-background" alt="avatar" />
+                                            <img src="{{ auth()->user()->avatar }}" class="size-12 rounded-full border border-neutral bg-background" alt="Profil fotoğrafı" />
                                             <div class="flex flex-col gap-0.5">
                                                 <span class="font-bold text-lg">{{ auth()->user()->name }}</span>
                                                 <span class="text-sm text-base/70">{{ auth()->user()->email }}</span>

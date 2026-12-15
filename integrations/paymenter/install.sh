@@ -13,6 +13,11 @@ for o in SiteEditor Yonetim; do rm -rf "$P/extensions/Others/$o"; cp -r "$H/Othe
 
 # Tema: varsayılan temanın kopyası + Hostpanel dosyaları
 rm -rf "$P/themes/hostpanel"; cp -r "$P/themes/default" "$P/themes/hostpanel"; cp -r "$H/theme/hostpanel/." "$P/themes/hostpanel/"
+# SEO: ürün sayfasında ürün adı sayfanın h1 başlığı olur
+sed -i 's|<h2 class="text-3xl font-bold">{{ \$product->name }}</h2>|<h1 class="text-3xl font-bold">{{ $product->name }}</h1>|' "$P/themes/hostpanel/views/products/show.blade.php"
+# HostPanel logosu, favicon ve paylaşım görseli (public/marka); robots.txt artık uygulamadan gelir (Yonetim/Seo.php)
+rm -rf "$P/public/marka"; cp -r "$H/marka" "$P/public/marka"
+if [ -f "$P/public/robots.txt" ]; then mv "$P/public/robots.txt" "/root/paymenter-robots.txt.pre-hp-$ts"; fi
 # tarihler Türkçe ay adlarıyla (13 Ara 2026)
 grep -rlE "format\('(d M Y|M d, Y)" "$P/themes/hostpanel/views" | xargs -r sed -i -E "s/->format\('(d M Y( H:i)?|M d, Y)'\)/->translatedFormat('d M Y\2')/g"
 # vergi oranı Türkçe biçimde: "KDV (%20)"
@@ -29,7 +34,7 @@ sed -i -e "s/return 'Free';/return 'Ücretsiz';/" -e "s/return 'Not available in
 chown -R www-data:www-data "$P/extensions" "$P/themes" "$P/lang"
 cd "$P"
 npm run build hostpanel >/dev/null
-chown -R www-data:www-data public/hostpanel
+chown -R www-data:www-data public/hostpanel public/marka
 sudo -u www-data php artisan optimize:clear >/dev/null
 systemctl restart paymenter php8.3-fpm 2>/dev/null || true
 echo "Tamam: eklentiler, tema ve Türkçe güncellendi. (Boş sunucuya tam kurulum için kur.sh; ilk kurulumda bir kez lang/kur-ayarlar.php ve lang/setup-hosting.php çalışır.)"

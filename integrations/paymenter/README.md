@@ -184,3 +184,11 @@ fiyatını topluca günceller:
 - Paymenter fatura keserken müşteri bilgisinin kopyasını (snapshot) alır. Müşteri adını, adresini veya vergi bilgisini
   değiştirince **ödenmemiş** faturalarının kopyası güncel bilgiyle yenilenir (`Fatura::kaydet`, `bekleyenleriYenile`);
   ödenmemiş faturada Fatura Sahibi her zaman güncel bilgiden çizilir. Ödenmiş faturalar kesildiği andaki bilgiyle kalır.
+
+## Site silme onayı ve SEO (2026-12-15)
+
+- **Web sitesini sil:** Paket değiştirmede (yalnızca e-posta paketine düşürme veya daha az site hakkı) hedef pakete sığmayan siteler listelenir. Hem yönetimdeki "Paketi değiştir" penceresinde hem müşterinin paket değiştirme ekranında "Web sitesini sil" düğmesi vardır; silmek için alan adı aynen yazılır (`Hostpanel/Livewire/SiteSil.php`, Hostpanel `DELETE /accounts/{u}/sites/{alan}`). Dosyalar ve veritabanı dökümleri Hostpanel sunucusunda arşivlenir.
+- Paketi değiştir penceresi Filament bileşenleri ve kendi stilleriyle çizilir (eklenti görünümleri Filament'in derlenmiş CSS'ine girmediği için renkler görünmüyordu). Yalnızca e-posta paketlerinde "Web disk" yerine "E-posta disk" gösterilir.
+- **SEO (`Others/Yonetim/Seo.php`, tema `layouts/app.blade.php`):** sayfa başına başlık ve açıklama (ürün/kategori açıklaması, Site düzenleyici "Arama motoru açıklaması", Tema > SEO ayarları), kanonik adres, robots (yalnızca ana sayfa, kategori, ürün ve site sayfaları dizine girer; panel, sepet, ödeme, yönetim noindex), Open Graph + Twitter kartı, JSON-LD (Organization, WebSite, BreadcrumbList, Product/Offer), Google/Bing/Yandex doğrulama kodları. `/sitemap.xml` ve `/robots.txt` uygulamadan üretilir (kurulumda `public/robots.txt` /root altına taşınır).
+- **Marka:** `marka/` klasörü `public/marka`'ya kopyalanır: HostPanel simgesi (favicon.svg, 32/192/512 PNG, apple-touch-icon), paylaşım görseli `og.png` (1200×630), `site.webmanifest`. Ayarlar'da logo yüklenmemişse menüde ve alt bilgide HostPanel simgesi ve iki renkli "HostPanel" yazısı görünür.
+- Başlık yapısı: ürün sayfasında ürün adı h1; kahraman bloğu olmayan site sayfalarında sayfa başlığı h1; görsellerde alt metni ve geç yükleme; "İçeriğe geç" bağlantısı.

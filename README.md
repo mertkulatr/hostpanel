@@ -135,6 +135,8 @@ nginx :443 ─► uvicorn 127.0.0.1:8000  (app/, kullanıcı: hostpanel, yetkisi
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
 ### 2.12.2 (2026-12-15)
+- API: `DELETE /api/v1/accounts/{kullanıcı}/sites/{alan}` — hesabın sitesini kaldırır (paket düşürmeden önce). Dosyalar ve veritabanı dökümleri `yedek klasörü/_deleted` altına arşivlenir; döküm alınamazsa site silinmez (2.12.3).
+- Posta kutusu hakkı düşürülürken (`PATCH /accounts`, `max_mailboxes`) e-posta alan adlarına ayrılmış ama kullanılmayan kutu hakları geri alınır; yalnızca gerçekten var olan posta kutuları yeni sınırı aşarsa reddedilir (2.12.3).
 - API: `POST /api/v1/accounts/{kullanıcı}/dns` — hesabın sitelerine (A) ve e-posta alan adlarına (MX, SPF, DMARC, DKIM, autodiscover) girilecek DNS kayıtları; DKIM anahtarı yoksa üretilir.
 - Paymenter: hizmet açılınca müşteriye bu kayıtları içeren "DNS kayıtları" destek talebi otomatik açılır (hizmet başına bir kez).
 - Paymenter sipariş sayfası: fatura dönemi seçimi, promosyon kodu, "Hemen satın al" ve "Sepete ekle".

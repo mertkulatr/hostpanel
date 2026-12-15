@@ -24,7 +24,7 @@
     <div class="container mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
         @foreach ($childCategories as $childCategory)
         <a href="{{ route('category.show', ['category' => $childCategory->slug]) }}" wire:navigate class="hp-card p-6 transition hover:border-primary/40 hover:shadow-md">
-            @if ($childCategory->image)<img src="{{ Storage::url($childCategory->image) }}" alt="" class="mb-4 h-32 w-full rounded-lg object-cover">@endif
+            @if ($childCategory->image)<img src="{{ Storage::url($childCategory->image) }}" alt="{{ $childCategory->name }}" loading="lazy" decoding="async" class="mb-4 h-32 w-full rounded-lg object-cover">@endif
             <h2 class="text-xl font-bold">{{ $childCategory->name }}</h2>
             @if(theme('show_category_description', true))<article class="prose prose-sm mt-2 dark:prose-invert">{!! $childCategory->description !!}</article>@endif
             <span class="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-primary">{{ __('common.button.view') }} <x-ri-arrow-right-line class="size-4" /></span>

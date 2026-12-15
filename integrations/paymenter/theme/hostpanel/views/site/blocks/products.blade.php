@@ -34,7 +34,7 @@
                 @endif
                 <div class="flex items-center gap-3">
                     @if ($product->image)
-                    <img src="{{ Storage::url($product->image) }}" alt="" class="size-10 rounded-lg object-cover">
+                    <img src="{{ Storage::url($product->image) }}" alt="{{ $product->name }}" loading="lazy" decoding="async" class="size-10 rounded-lg object-cover">
                     @endif
                     <h3 class="text-lg font-bold">{{ $product->name }}</h3>
                 </div>

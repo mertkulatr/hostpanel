@@ -27,7 +27,7 @@
         @if ($img)
         <div class="relative">
             <div class="absolute -inset-4 rounded-3xl bg-primary/10 blur-2xl"></div>
-            <img src="{{ $img }}" alt="" class="relative w-full rounded-2xl border border-neutral shadow-2xl">
+            <img src="{{ $img }}" alt="{{ $d['title'] ?? config('app.name') }}" fetchpriority="high" class="relative w-full rounded-2xl border border-neutral shadow-2xl">
         </div>
         @endif
     </div>

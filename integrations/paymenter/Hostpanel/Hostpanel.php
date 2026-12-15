@@ -467,6 +467,27 @@ class Hostpanel extends Server
         return true;
     }
 
+    /**
+     * Hesabın bir sitesini kaldırır (DELETE /accounts/{kullanıcı}/sites/{alan}). Hostpanel dosyaları ve
+     * veritabanı dökümlerini yönetici için arşivler; site, veritabanları ve kotadaki payı kaldırılır.
+     */
+    public function siteSil(Service $service, $settings, $properties, string $domain): array
+    {
+        $r = $this->request('delete', '/accounts/' . rawurlencode($this->user($properties)) . '/sites/' . rawurlencode($domain));
+        unset(self::$hesapOnbellek[$service->id]);
+
+        return $r;
+    }
+
+    /** Hizmetin Hostpanel hesabındaki siteler (alan adları); okunamazsa boş. */
+    public static function siteler(Service $service): array
+    {
+        $h = self::hesapBilgisi($service);
+
+        return array_values(array_map(fn ($r) => (string) $r['domain'],
+            array_filter((array) ($h['resources'] ?? []), fn ($r) => ($r['type'] ?? '') === 'site')));
+    }
+
     /** Hostpanel'deki hesabın paketi ve gerçek kullanımı (GET /accounts/{kullanıcı}). */
     public function hesap(Service $service, $settings, $properties): array
     {
@@ -502,7 +523,8 @@ class Hostpanel extends Server
      */
     public static function paketKontrol(Service $service, Product $hedef, array $secim = []): array
     {
-        $out = ['uygun' => true, 'sorunlar' => [], 'kullanim' => null, 'paket' => null, 'yon' => null];
+        // siteler: pakete geçmek için silinmesi gereken siteler (site_sil > 0 ise en az o kadarı silinmeli)
+        $out = ['uygun' => true, 'sorunlar' => [], 'kullanim' => null, 'paket' => null, 'yon' => null, 'siteler' => [], 'site_sil' => 0];
         $server = $hedef->server;
         if (!$server || $server->extension !== 'Hostpanel') {
             return $out;
@@ -551,6 +573,8 @@ class Hostpanel extends Server
         if (!in_array('web', $p['services'], true) && $siteler) {
             $sorun('Hesabınızda ' . count($siteler) . ' web sitesi var (' . implode(', ', array_column($siteler, 'domain'))
                 . '). Seçtiğiniz paket yalnızca e-posta içeriyor; geçmek için önce sitelerinizi kaldırmanız gerekir.');
+            $out['siteler'] = array_column($siteler, 'domain');
+            $out['site_sil'] = count($siteler);
         }
         if (!in_array('mail', $p['services'], true) && $postalar) {
             $sorun('Hesabınızda e-posta alan adı var (' . implode(', ', array_column($postalar, 'domain'))
@@ -573,6 +597,10 @@ class Hostpanel extends Server
         if ($p['max_sites'] > 0 && count($siteler) > $p['max_sites']) {
             $sorun(count($siteler) . ' siteniz var, bu paket ' . $p['max_sites'] . ' site hakkı veriyor. '
                 . 'Bu pakete geçmek için en az ' . (count($siteler) - $p['max_sites']) . ' siteyi kaldırmalısınız.');
+            if (!$out['site_sil']) {
+                $out['siteler'] = array_column($siteler, 'domain');
+                $out['site_sil'] = count($siteler) - $p['max_sites'];
+            }
         }
         $enBuyukKutu = $mb(max(array_map(fn ($r) => $r['mailbox_max_used_bytes'] ?? 0, $postalar) ?: [0]));
         if (($p['mailbox_mb'] ?? 0) > 0 && $enBuyukKutu > $p['mailbox_mb']) {
@@ -732,6 +760,7 @@ class Hostpanel extends Server
     {
         \Illuminate\Support\Facades\View::addNamespace('hostpanel', __DIR__ . '/resources/views');
         \Livewire\Livewire::component('hostpanel.paket-degistir', Livewire\PaketDegistir::class);
+        \Livewire\Livewire::component('hostpanel.site-sil', Livewire\SiteSil::class);
         // Yönetim > Hizmetler > Düzenle: başlıkta "Paketi değiştir" (yalnızca Hostpanel ürünlerinde)
         \Filament\Support\Facades\FilamentView::registerRenderHook(
             \Filament\View\PanelsRenderHook::PAGE_HEADER_ACTIONS_BEFORE,

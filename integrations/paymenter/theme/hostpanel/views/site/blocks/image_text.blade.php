@@ -9,7 +9,7 @@
             @endif
         </div>
         @if ($img)
-        <img src="{{ $img }}" alt="" class="w-full rounded-2xl border border-neutral shadow-xl {{ ($d['side'] ?? 'right') === 'left' ? 'lg:order-1' : '' }}">
+        <img src="{{ $img }}" alt="{{ $d['title'] ?? '' }}" loading="lazy" decoding="async" class="w-full rounded-2xl border border-neutral shadow-xl {{ ($d['side'] ?? 'right') === 'left' ? 'lg:order-1' : '' }}">
         @endif
     </div>
 </section>

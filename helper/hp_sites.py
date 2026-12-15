@@ -505,6 +505,16 @@ def a_site_delete(p):
     u, v = st["user"], st["php"]
     delete_files = p.get("delete_files") is True
     delete_dbs = p.get("delete_dbs") is True
+    stamp = time.strftime('%Y%m%d-%H%M%S')
+    if delete_dbs and p.get("archive_dbs") is True and st.get("dbs"):
+        # veritabanları silinmeden önce arşive dökülür; döküm alınamazsa site hiç silinmez
+        dbdir = BACKUP_DIR / "_deleted" / f"{d}-{stamp}-veritabanlari"
+        dbdir.mkdir(parents=True, exist_ok=True)
+        os.chmod(BACKUP_DIR, 0o700)
+        os.chmod(dbdir, 0o700)
+        for db in st["dbs"]:
+            with open(dbdir / f"{db['name']}.sql.gz", "wb") as fh:
+                hp_db.dump_to(db["name"], fh)
     (NGX_ENABLED / d).unlink(missing_ok=True)
     for f in (NGX_AVAIL / d, CUSTOM_DIR / f"{d}.conf", PHP_DIR / f"{d}.conf",
               pool_path(v, u)):
@@ -536,7 +546,7 @@ def a_site_delete(p):
             arch = BACKUP_DIR / "_deleted"
             arch.mkdir(parents=True, exist_ok=True)
             os.chmod(BACKUP_DIR, 0o700)
-            moved = arch / f"{d}-{time.strftime('%Y%m%d-%H%M%S')}"
+            moved = arch / f"{d}-{stamp}"
             shutil.move(str(base), str(moved))
             run(["chown", "-R", "root:root", str(moved)])
     sp(d).unlink(missing_ok=True)

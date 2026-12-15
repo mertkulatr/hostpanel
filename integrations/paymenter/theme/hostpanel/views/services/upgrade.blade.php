@@ -136,6 +136,7 @@
                     <div class="mt-2 rounded-md border border-red-500/40 bg-red-500/10 p-2 text-sm text-red-700 dark:text-red-300">
                         <p class="font-semibold">Bu pakete şu an geçemezsiniz:</p>
                         <ul class="list-disc ps-5">@foreach($hpK['sorunlar'] as $m)<li>{{ $m }}</li>@endforeach</ul>
+                        @if(($hpK['site_sil'] ?? 0) > 0)<p class="mt-1">Bu paketi seçerseniz özet bölümünden "Web sitesini sil" ile siteyi kaldırıp geçişe devam edebilirsiniz.</p>@endif
                     </div>
                     @elseif($hpK['kullanim'])
                     <p class="mt-2 text-sm text-green-700 dark:text-green-400">Kullanımınız bu pakete sığıyor.</p>
@@ -206,6 +207,15 @@
                 <p class="font-semibold">Bu pakete geçmek için:</p>
                 <ul class="list-disc ps-5">@foreach($hpSecili['sorunlar'] as $m)<li>{{ $m }}</li>@endforeach</ul>
             </div>
+            @if(($hpSecili['site_sil'] ?? 0) > 0 && $service->status === 'active')
+            <div class="rounded-md border border-neutral bg-background p-2 text-sm">
+                <p class="font-semibold">{{ $hpSecili['site_sil'] >= count($hpSecili['siteler']) ? 'Geçiş için bu sitenin silinmesi gerekiyor' : 'Geçiş için en az ' . $hpSecili['site_sil'] . ' site silinmeli' }}</p>
+                <p class="text-base/70">Silmeden önce önemli dosyalarınızı ve veritabanlarınızı Hostpanel'den indirin. Site silinince sayfa yenilenir ve paket değişikliğine devam edebilirsiniz.</p>
+                @foreach($hpSecili['siteler'] as $hpSite)
+                    <livewire:hostpanel.site-sil :service-id="$service->id" :domain="$hpSite" :key="'hp-ss-' . $service->id . '-' . $hpSite" />
+                @endforeach
+            </div>
+            @endif
             @endif
             <div class="flex flex-row justify-end gap-2 mt-2">
                 <x-button.primary class="h-fit" :disabled="$hpSecili && !$hpSecili['uygun']" :wire:click="($upgradeProduct->upgradableConfigOptions()->count() > 0 && $step == 1)? 'nextStep' : 'doUpgrade'">

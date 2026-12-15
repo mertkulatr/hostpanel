@@ -12,7 +12,7 @@
             <a href="{{ route('home') }}" class="flex items-center gap-2" wire:navigate>
                 <x-logo class="h-9" />
                 @if(theme('logo_display', 'logo-and-name') != 'logo-only')
-                <span class="text-xl font-extrabold tracking-tight">{{ config('app.name') }}</span>
+                <x-marka-adi class="text-xl font-extrabold tracking-tight" />
                 @endif
             </a>
             @if (filled(theme('footer_about')))

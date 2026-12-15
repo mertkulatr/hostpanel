@@ -158,6 +158,17 @@ return [
         ['name' => 'social_facebook', 'label' => 'Facebook adresi', 'type' => 'text', 'default' => ''],
         ['name' => 'social_linkedin', 'label' => 'LinkedIn adresi', 'type' => 'text', 'default' => ''],
         ['name' => 'social_youtube', 'label' => 'YouTube adresi', 'type' => 'text', 'default' => ''],
+            // --- Arama motorları (SEO) ---
+        ['name' => 'seo_baslik', 'label' => 'SEO: ana sayfa başlığı', 'type' => 'text', 'default' => '',
+            'description' => 'Google sonuçlarında görünen başlık (en fazla ~60 karakter). Boşsa: "Firma | Hızlı ve Güvenli Web Hosting, Kurumsal E-posta".'],
+        ['name' => 'seo_aciklama', 'label' => 'SEO: varsayılan açıklama', 'type' => 'textarea', 'default' => '',
+            'description' => 'Açıklaması olmayan sayfalarda kullanılır (en fazla ~160 karakter). Sayfaya özel açıklama Site düzenleyici > Sayfalar > "Arama motoru açıklaması" alanındadır.'],
+        ['name' => 'seo_gorsel', 'label' => 'SEO: paylaşım görseli adresi (1200×630)', 'type' => 'text', 'default' => '',
+            'description' => 'Sosyal medyada bağlantı paylaşılınca görünen görsel. Boşsa HostPanel görseli kullanılır.'],
+        ['name' => 'seo_google', 'label' => 'Google Search Console doğrulama kodu', 'type' => 'text', 'default' => '',
+            'description' => 'google-site-verification meta etiketinin content değeri.'],
+        ['name' => 'seo_bing', 'label' => 'Bing Webmaster doğrulama kodu', 'type' => 'text', 'default' => ''],
+        ['name' => 'seo_yandex', 'label' => 'Yandex Webmaster doğrulama kodu', 'type' => 'text', 'default' => ''],
             // --- Onay pencereleri (boş bırakılırsa varsayılan metin) ---
         ['name' => 'onay_iptal_metni', 'label' => 'Hizmet iptali: yasal bilgilendirme metni', 'type' => 'textarea', 'default' => '',
             'description' => 'İptal onay penceresinde gösterilir. Boş bırakılırsa veri silme, yedek ve iade koşullarını anlatan varsayılan metin kullanılır.'],
