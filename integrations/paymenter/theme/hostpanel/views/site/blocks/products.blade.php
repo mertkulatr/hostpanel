@@ -15,6 +15,7 @@
         </div>
         @endif
 
+        <x-kur-seridi />
         @if ($products->isEmpty())
         <p class="text-center text-base/60">Henüz ürün eklenmedi. Yönetim panelinde Mağaza &gt; Ürünler bölümünden ekleyebilirsiniz.</p>
         @else

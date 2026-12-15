@@ -173,6 +173,67 @@ class HesapTurleri extends Page implements HasForms
                     });
                     Notification::make()->title($urunler->count() . ' paket arasında geçiş açıldı')->success()->send();
                 }),
+            Action::make('kaynaklar')->label('Özellik seçeneklerini oluştur')->icon('ri-equalizer-line')
+                ->visible(fn () => self::yazabilir() && (bool) Auth::user()?->hasPermission('admin.config_options.create'))
+                ->requiresConfirmation()
+                ->modalHeading('Değiştirilebilir paket özellikleri')
+                ->modalDescription('Müşterinin "Mevcut paketin özelliklerini değiştir" ekranı için Web disk alanı, E-posta disk alanı ve Posta kutusu sayısı '
+                    . 'seçenekleri oluşturulur ve Hostpanel paketlerine bağlanır (web özelliği yalnızca web içeren, e-posta özellikleri yalnızca e-posta içeren paketlere). '
+                    . 'Seçenekler GİZLİ oluşturulur: Yapılandırma > Yapılandırma seçenekleri sayfasında kademelerin fiyatlarını girip "Gizli" işaretini kaldırınca müşteriye görünür. '
+                    . 'Var olan seçenekler yeniden oluşturulmaz, yalnızca yeni paketlere bağlanır.')
+                ->modalSubmitActionLabel('Oluştur')
+                ->action(function () {
+                    $n = self::ozellikSecenekleri();
+                    Notification::make()->title($n['yeni'] . ' seçenek oluşturuldu, ' . $n['bag'] . ' paket bağlandı')
+                        ->body('Fiyatları girip "Gizli" işaretini kaldırın: Yapılandırma > Yapılandırma seçenekleri.')->success()->send();
+                }),
         ];
+    }
+
+    /** Paket özellik seçenekleri: [anahtar, ad, kapsam, kademeler (değer => etiket)] */
+    public const OZELLIKLER = [
+        ['disk_mb', 'Web disk alanı', 'web', [5120 => '5 GB', 10240 => '10 GB', 20480 => '20 GB', 51200 => '50 GB']],
+        ['mail_disk_mb', 'E-posta disk alanı', 'mail', [1024 => '1 GB', 5120 => '5 GB', 10240 => '10 GB', 25600 => '25 GB']],
+        ['max_mailboxes', 'Posta kutusu sayısı', 'mail', [5 => '5 posta kutusu', 10 => '10 posta kutusu', 25 => '25 posta kutusu', 50 => '50 posta kutusu', 100 => '100 posta kutusu']],
+    ];
+
+    public static function ozellikSecenekleri(): array
+    {
+        $urunler = self::paketler();
+        $donemler = $urunler->flatMap(fn ($u) => $u->plans->where('type', 'recurring')->map(fn ($p) => $p->billing_period . '|' . $p->billing_unit))->unique()->values();
+        $para = config('settings.default_currency', 'TRY');
+        $out = ['yeni' => 0, 'bag' => 0];
+        DB::transaction(function () use ($urunler, $donemler, $para, &$out) {
+            foreach (self::OZELLIKLER as $sira => [$env, $ad, $kapsam, $kademeler]) {
+                $o = \App\Models\ConfigOption::whereNull('parent_id')->where('env_variable', $env)->first();
+                if (!$o) {
+                    $o = \App\Models\ConfigOption::create(['name' => $ad, 'env_variable' => $env, 'type' => 'select', 'sort' => 100 + $sira,
+                        'hidden' => true, 'upgradable' => true,
+                        'description' => 'Paketle gelen miktar yerine farklı bir miktar seçebilirsiniz. Ücret farkı faturanıza eklenir.']);
+                    $cocuklar = ['' => 'Paketle gelen'] + $kademeler;
+                    $i = 0;
+                    foreach ($cocuklar as $deger => $etiket) {
+                        $c = \App\Models\ConfigOption::create(['name' => $etiket, 'env_variable' => (string) $deger, 'type' => 'select',
+                            'parent_id' => $o->id, 'sort' => $i++, 'hidden' => false, 'upgradable' => true]);
+                        if ($deger === '') {
+                            $c->plans()->create(['name' => 'Ücretsiz', 'type' => 'free', 'billing_period' => 0, 'billing_unit' => 'month']);
+                            continue;
+                        }
+                        foreach ($donemler as $j => $d) {
+                            [$per, $unit] = explode('|', $d);
+                            $plan = $c->plans()->create(['name' => $per . ' ' . $unit, 'type' => 'recurring', 'billing_period' => (int) $per, 'billing_unit' => $unit, 'sort' => $j]);
+                            $plan->prices()->create(['currency_code' => $para, 'price' => 0, 'setup_fee' => 0]);
+                        }
+                    }
+                    $out['yeni']++;
+                }
+                $hedef = $urunler->filter(fn ($u) => in_array($kapsam, Hostpanel::tur(\App\Helpers\ExtensionHelper::settingsToArray($u->settings)['role'] ?? 'customer')['services'], true))->pluck('id');
+                $once = $o->products()->pluck('products.id');
+                $o->products()->syncWithoutDetaching($hedef->all());
+                $out['bag'] += $hedef->diff($once)->count();
+            }
+        });
+
+        return $out;
     }
 }

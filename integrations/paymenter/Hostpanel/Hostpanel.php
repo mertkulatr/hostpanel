@@ -136,15 +136,22 @@ class Hostpanel extends Server
 
     public function getProductConfig($values = []): array
     {
+        // seçilen hesap türüne göre kapsam dışı alanlar pasif olur (Hesap türü değişince form yenilenir)
+        $sv = self::tur($values['role'] ?? 'customer')['services'];
+        $web = in_array('web', $sv, true);
+        $mail = in_array('mail', $sv, true);
+        $kapali = fn (string $neden) => ['disabled' => true, 'required' => false, 'hint' => $neden];
+
         return [
             [
                 'name' => 'role',
                 'type' => 'select',
                 'label' => 'Hesap türü',
                 'options' => array_map(fn ($t) => ['value' => $t['key'], 'label' => $t['label']], self::turler()),
-                'description' => 'Hesabın Müşteri mi Bayi mi olacağını ve web, e-posta ya da ikisini birden kapsayıp kapsamayacağını belirler. Yeni türleri Yapılandırma > Hesap türleri sayfasından ekleyebilirsiniz.',
+                'description' => 'Hesabın Müşteri mi Bayi mi olacağını ve web, e-posta ya da ikisini birden kapsayıp kapsamayacağını belirler. Kapsam dışı alanlar pasif olur. Yeni türleri Yapılandırma > Hesap türleri sayfasından ekleyebilirsiniz.',
                 'default' => 'customer',
                 'required' => true,
+                'live' => true,
             ],
             [
                 'name' => 'disk_mb',
@@ -153,40 +160,40 @@ class Hostpanel extends Server
                 'description' => 'Siteler, veritabanları ve yedekler için.',
                 'default' => 5120,
                 'required' => true,
-                'validation' => 'integer|min:100',
-            ],
+                'validation' => 'nullable|integer|min:100',
+            ] + ($web ? [] : $kapali('Bu türde web yok')),
             [
                 'name' => 'max_sites',
                 'type' => 'number',
                 'label' => 'Site hakkı',
                 'default' => 1,
                 'required' => true,
-                'validation' => 'integer|min:1',
-            ],
+                'validation' => 'nullable|integer|min:1',
+            ] + ($web ? [] : $kapali('Bu türde web yok')),
             [
                 'name' => 'max_mailboxes',
                 'type' => 'number',
                 'label' => 'Posta kutusu hakkı',
                 'default' => 10,
                 'required' => true,
-                'validation' => 'integer|min:0',
-            ],
+                'validation' => 'nullable|integer|min:0',
+            ] + ($mail ? [] : $kapali('Bu türde e-posta yok')),
             [
                 'name' => 'mail',
                 'type' => 'checkbox',
                 'label' => 'E-posta alan adını da aç',
-                'description' => 'Siparişteki alan adı için e-posta da açılır. Yalnızca web türlerinde yok sayılır, yalnızca e-posta türlerinde her zaman açılır.',
+                'description' => 'Siparişteki alan adı için e-posta da açılır.',
                 'default' => true,
-            ],
+            ] + ($mail && $web ? [] : $kapali($mail ? 'Yalnızca e-posta türünde her zaman açılır' : 'Bu türde e-posta yok')),
             [
                 'name' => 'mail_disk_mb',
                 'type' => 'number',
                 'label' => 'E-posta disk alanı (MB)',
-                'description' => 'Web alanından ayrı hesaplanır. 0 = web ile ortak disk (yalnızca e-posta türünde web disk alanının tamamı e-postaya verilir).',
+                'description' => $web ? 'Web alanından ayrı hesaplanır. 0 = web ile ortak disk.' : 'Posta kutularının toplam alanı.',
                 'default' => 1024,
-                'required' => false,
-                'validation' => 'nullable|integer|min:0',
-            ],
+                'required' => !$web,
+                'validation' => $web ? 'nullable|integer|min:0' : 'nullable|integer|min:100',
+            ] + ($mail ? [] : $kapali('Bu türde e-posta yok')),
             [
                 'name' => 'php',
                 'type' => 'select',
@@ -225,19 +232,33 @@ class Hostpanel extends Server
         return ($v === null || $v === '') ? $default : $v;
     }
 
+    /** Sayısal ayar: siparişteki seçenek sayı değilse ("Paketle gelen" gibi) ürün ayarı kullanılır. */
+    private static function num(string $key, $settings, $properties, int $default): int
+    {
+        foreach ([$properties[$key] ?? null, $settings[$key] ?? null] as $v) {
+            if ($v !== null && $v !== '' && is_numeric($v)) {
+                return (int) $v;
+            }
+        }
+
+        return $default;
+    }
+
     private static function package($settings, $properties): array
     {
         $sv = self::tur(self::opt('role', $settings, $properties, 'customer'))['services'];
-        $mail = in_array('mail', $sv, true) && (!in_array('web', $sv, true) || (bool) self::opt('mail', $settings, $properties, false));
+        $web = in_array('web', $sv, true);
+        $mail = in_array('mail', $sv, true) && (!$web || (bool) self::opt('mail', $settings, $properties, false));
+        // eski ürünlerdeki mail_quota_mb de ayrı e-posta alanı sayılır
+        $mailMb = self::num('mail_disk_mb', $settings, $properties, self::num('mail_quota_mb', $settings, $properties, 0));
+        $disk = self::num('disk_mb', $settings, $properties, 0);
 
         return [
-            'disk_mb' => (int) self::opt('disk_mb', $settings, $properties, 0),
-            'max_sites' => (int) self::opt('max_sites', $settings, $properties, 1),
-            'max_mailboxes' => (int) self::opt('max_mailboxes', $settings, $properties, 10),
-            // eski ürünlerdeki mail_quota_mb de ayrı e-posta alanı sayılır; yalnızca e-posta türünde web diski e-postaya gider
-            'mail_mb' => $mail && in_array('web', $sv, true)
-                ? (int) self::opt('mail_disk_mb', $settings, $properties, self::opt('mail_quota_mb', $settings, $properties, 0))
-                : 0,
+            // yalnızca e-posta türünde hesabın diski e-posta alanıdır (eski ürünlerde web disk alanı)
+            'disk_mb' => $web ? $disk : ($mailMb ?: $disk),
+            'max_sites' => $web ? max(1, self::num('max_sites', $settings, $properties, 1)) : 1,
+            'max_mailboxes' => $mail ? self::num('max_mailboxes', $settings, $properties, 10) : 0,
+            'mail_mb' => $mail && $web ? $mailMb : 0,
             'services' => $sv,
         ];
     }
@@ -332,8 +353,22 @@ class Hostpanel extends Server
 
     public function upgradeServer(Service $service, $settings, $properties)
     {
-        $this->request('patch', '/accounts/' . rawurlencode($this->user($properties)),
-            self::package($settings, $properties));
+        $pkg = self::package($settings, $properties);
+        $body = $pkg;
+        if (!empty($properties['domain'])) {
+            // pakete yeni gelen hizmet (ör. e-posta paketinden web paketine) alan adı için açılır
+            $sv = $pkg['services'];
+            $body['domain'] = $properties['domain'];
+            $body['php'] = (string) self::opt('php', $settings, $properties, '8.3');
+            $body['ensure'] = array_values(array_filter([
+                in_array('web', $sv, true) ? 'web' : null,
+                in_array('mail', $sv, true) && (!in_array('web', $sv, true) || (bool) self::opt('mail', $settings, $properties, false)) ? 'mail' : null,
+            ]));
+        }
+        $r = $this->request('patch', '/accounts/' . rawurlencode($this->user($properties)), $body);
+        foreach ((array) ($r['warnings'] ?? []) as $w) {
+            report(new Exception('Hostpanel paket değişikliği uyarısı (hizmet #' . $service->id . '): ' . $w));
+        }
 
         return true;
     }
@@ -371,7 +406,7 @@ class Hostpanel extends Server
      * Hizmet, hedef pakete veri kaybı olmadan geçebilir mi? Hostpanel'deki gerçek kullanım hedef paketin
      * sınırlarıyla karşılaştırılır. ['uygun' => bool, 'sorunlar' => [...], 'kullanim' => [...]|null, 'paket' => [...]]
      */
-    public static function paketKontrol(Service $service, Product $hedef): array
+    public static function paketKontrol(Service $service, Product $hedef, array $secim = []): array
     {
         $out = ['uygun' => true, 'sorunlar' => [], 'kullanim' => null, 'paket' => null, 'yon' => null];
         $server = $hedef->server;
@@ -385,6 +420,8 @@ class Hostpanel extends Server
             return $out;
         }
         $props = ExtensionHelper::getServiceProperties($service);
+        $simdiProps = $props;
+        $props = array_merge($props, self::secimOzellikleri($secim));
         $ayar = ExtensionHelper::settingsToArray($hedef->settings);
         $p = self::package($ayar, $props);
         $tur = self::tur(self::opt('role', $ayar, $props, 'customer'));
@@ -447,11 +484,148 @@ class Hostpanel extends Server
             $sorun($kutu . ' posta kutunuz var, bu paket ' . $p['max_mailboxes'] . ' posta kutusu veriyor. '
                 . 'Bu pakete geçmek için en az ' . ($kutu - $p['max_mailboxes']) . ' posta kutusunu silmelisiniz.');
         }
-        $simdi = self::package(ExtensionHelper::settingsToArray($service->product->settings), $props);
-        $top = fn ($x) => $x['disk_mb'] ? $x['disk_mb'] + $x['mail_mb'] : PHP_INT_MAX; // 0 = sınırsız
-        $out['yon'] = $top($p) === $top($simdi) ? 'ayni' : ($top($p) < $top($simdi) ? 'dusur' : 'yukselt');
+        $out['yon'] = self::paketYonu($service, $hedef, $secim);
 
         return $out;
+    }
+
+    /** Hedef paket mevcut pakete göre büyük mü küçük mü (kullanım okunmadan): yukselt | dusur | ayni */
+    public static function paketYonu(Service $service, Product $hedef, array $secim = []): string
+    {
+        $props = ExtensionHelper::getServiceProperties($service);
+        $simdi = self::package(ExtensionHelper::settingsToArray($service->product->settings), $props);
+        $p = self::package(ExtensionHelper::settingsToArray($hedef->settings), array_merge($props, self::secimOzellikleri($secim)));
+        $top = fn ($x) => $x['disk_mb'] ? $x['disk_mb'] + $x['mail_mb'] : PHP_INT_MAX; // 0 = sınırsız
+        if ($top($p) === $top($simdi)) {
+            $fiyat = fn ($u) => (float) ($u->price(null, $service->plan->billing_period, $service->plan->billing_unit, $service->currency_code)->price ?? 0);
+            $a = $fiyat($hedef);
+            $b = $fiyat($service->product);
+
+            return $a == $b ? 'ayni' : ($a < $b ? 'dusur' : 'yukselt');
+        }
+
+        return $top($p) < $top($simdi) ? 'dusur' : 'yukselt';
+    }
+
+    /** Yükseltme ekranında seçilen yapılandırma seçenekleri (seçenek id => değer id) -> özellik anahtarları. */
+    public static function secimOzellikleri(array $secim): array
+    {
+        $out = [];
+        foreach ($secim as $optionId => $valueId) {
+            $o = \App\Models\ConfigOption::with('children')->find($optionId);
+            if (!$o || !$o->env_variable) {
+                continue;
+            }
+            if ($o->type === 'checkbox') {
+                $valueId = $valueId ? $o->children->first()?->id : null;
+            }
+            $v = $valueId ? $o->children->firstWhere('id', (int) $valueId) : null;
+            $out[$o->env_variable] = $v ? ($v->env_variable ?? $v->name) : null;
+        }
+
+        return $out;
+    }
+
+    /** Müşteri yükseltme ekranının modu: yukselt | dusur | ozellik | null (hepsi). */
+    public static function yukseltmeModu(Service $service): ?string
+    {
+        $m = session('hp_yukseltme_modu.' . $service->id);
+
+        return in_array($m, ['yukselt', 'dusur', 'ozellik'], true) ? $m : null;
+    }
+
+    /**
+     * Paket/özellik değişikliğinin ücretini hizmetin ödenmemiş faturasına (proforma) ekler; bekleyen fatura yoksa
+     * false döner ve Paymenter yeni fatura keser. Fatura ödenince değişiklik Hostpanel'e uygulanır.
+     */
+    public static function proformayaEkle(\App\Livewire\Services\Upgrade $c): bool
+    {
+        $service = Service::where('id', $c->service->id)->lockForUpdate()->first();
+        $bekleyen = \App\Models\Invoice::where('status', \App\Models\Invoice::STATUS_PENDING)
+            ->where('user_id', $service->user_id)->where('currency_code', $service->currency_code)
+            ->whereHas('items', fn ($q) => $q->where('reference_type', Service::class)->where('reference_id', $service->id))
+            ->latest('id')->first();
+        if (!$bekleyen || $service->upgrade()->where('status', \App\Models\ServiceUpgrade::STATUS_PENDING)->exists()) {
+            return false;
+        }
+        $plan = $c->upgradeProduct->availablePlans()
+            ->where('billing_period', $service->plan->billing_period)
+            ->where('billing_unit', $service->plan->billing_unit)->first();
+        if (!$plan) {
+            return false;
+        }
+        $secim = [];
+        foreach ($c->upgradeProduct->upgradableConfigOptions as $option) {
+            $v = $c->configOptions[$option->id] ?? null;
+            if ($option->type === 'checkbox') {
+                $v = $v ? $option->children->first()?->id : null;
+            }
+            if ($v !== null && $option->children->contains('id', $v)) {
+                $secim[$option->id] = (int) $v;
+            }
+        }
+        $simdiki = $service->configs->pluck('config_value_id', 'config_option_id')
+            ->filter(fn ($v, $k) => $c->upgradeProduct->upgradableConfigOptions->contains('id', $k))->toArray();
+        if ($c->upgradeProduct->id === $service->product_id && $secim == $simdiki) {
+            return false; // değişiklik yok: Paymenter kendi uyarısını gösterir
+        }
+        $upg = new \App\Models\ServiceUpgrade(['service_id' => $service->id, 'product_id' => $c->upgradeProduct->id, 'plan_id' => $plan->id]);
+        $upg->setRelation('service', $service);
+        $upg->setRelation('product', $c->upgradeProduct);
+        $upg->setRelation('configs', collect(array_map(fn ($v, $k) => new \App\Models\ServiceConfig(['config_option_id' => $k, 'config_value_id' => $v]), $secim, array_keys($secim))));
+        $fark = $upg->calculatePrice();
+        if ($fark->price <= 0) {
+            return false; // ücretsiz/iade: Paymenter hemen uygular
+        }
+        \Illuminate\Support\Facades\DB::transaction(function () use ($upg, $secim, $bekleyen, $service, $c, $fark) {
+            $upg->unsetRelation('configs');
+            $upg->invoice_id = $bekleyen->id;
+            $upg->save();
+            foreach ($secim as $k => $v) {
+                $upg->configs()->create(['config_option_id' => $k, 'config_value_id' => $v]);
+            }
+            $bekleyen->items()->create([
+                'description' => self::degisiklikAciklamasi($upg->fresh(['configs.configOption', 'configs.configValue', 'service.product', 'product'])),
+                'price' => $fark->price,
+                'quantity' => 1,
+                'reference_id' => $upg->id,
+                'reference_type' => \App\Models\ServiceUpgrade::class,
+            ]);
+            // yenileme kalemi yeni paketin fiyatıyla (ödenince sonraki dönem de yeni paketle başlar)
+            $yeni = $service->replicate();
+            $yeni->setRelation('plan', $upg->plan);
+            $yeni->setRelation('currency', $service->currency);
+            $yeni->setRelation('user', $service->user);
+            $yeni->setRelation('coupon', $service->coupon);
+            $yeni->setRelation('configs', $upg->configs()->with('configValue')->get()->concat(
+                $service->configs()->with('configValue')->whereNotIn('config_option_id', array_keys($secim))
+                    ->whereNotIn('config_option_id', $c->upgradeProduct->upgradableConfigOptions->pluck('id'))->get()));
+            $bekleyen->items()->where('reference_type', Service::class)->where('reference_id', $service->id)
+                ->update(['price' => $yeni->calculatePrice()]);
+        });
+        $c->notify('Değişiklik ücreti ödenmemiş faturanıza eklendi. Fatura ödenince paketiniz güncellenir.', 'success', true);
+        $c->redirect(route('invoices.show', $bekleyen), true);
+
+        return true;
+    }
+
+    /** Fatura kalemi için Türkçe açıklama: "Paket değişikliği: A → B (Web disk: 10 GB, ...)" */
+    public static function degisiklikAciklamasi(\App\Models\ServiceUpgrade $u): string
+    {
+        $eski = $u->service?->product?->name;
+        $yeni = $u->product?->name;
+        $t = $eski === $yeni ? 'Paket özellikleri değişikliği: ' . $yeni : 'Paket değişikliği: ' . $eski . ' → ' . $yeni;
+        $oz = [];
+        foreach ($u->configs as $cfg) {
+            $onceki = $u->service?->configs->firstWhere('config_option_id', $cfg->config_option_id)?->config_value_id;
+            // önceden seçilmemiş seçenekte "Paketle gelen" (boş değer) değişiklik sayılmaz
+            $varsayilan = $onceki === null && ($cfg->configValue?->env_variable ?? '') === '';
+            if ($cfg->configOption && $cfg->configValue && $onceki != $cfg->config_value_id && !$varsayilan) {
+                $oz[] = $cfg->configOption->name . ': ' . $cfg->configValue->name;
+            }
+        }
+
+        return $oz ? $t . ' (' . implode(', ', $oz) . ')' : $t;
     }
 
     public function boot()
@@ -476,13 +650,48 @@ class Hostpanel extends Server
         );
         // Müşterinin paket değiştirme ekranı: hedef pakete sığmayan kullanımda ilerlemeyi durdur
         \Livewire\on('call', function ($component, $method, $params, $context, $returnEarly) {
-            if (!$component instanceof \App\Livewire\Services\Upgrade || !in_array($method, ['nextStep', 'doUpgrade'], true)) {
+            if (!$component instanceof \App\Livewire\Services\Upgrade || !in_array($method, ['nextStep', 'doUpgrade'], true)
+                || $component->upgradeProduct?->server?->extension !== 'Hostpanel') {
                 return;
             }
-            $k = self::paketKontrol($component->service, $component->upgradeProduct);
+            $k = self::paketKontrol($component->service, $component->upgradeProduct, $method === 'doUpgrade' ? (array) $component->configOptions : []);
             if (!$k['uygun']) {
                 $component->notify(implode(' ', $k['sorunlar']), 'error');
                 $returnEarly();
+
+                return;
+            }
+            if ($method === 'doUpgrade' && $component->service->upgradable) {
+                $component->validate();
+                try {
+                    if (self::proformayaEkle($component)) {
+                        $returnEarly();
+                    }
+                } catch (\Throwable $e) {
+                    report($e); // proformaya eklenemezse Paymenter ayrı fatura keser
+                }
+            }
+        });
+        // Paket değiştir / yükselt / düşür / özellikleri değiştir: mod bağlantıdan gelir (?tur=...)
+        \Livewire\on('mount', function ($component) {
+            if (!$component instanceof \App\Livewire\Services\Upgrade || request()->header('X-Livewire')) {
+                return;
+            }
+            $m = request()->query('tur');
+            session(['hp_yukseltme_modu.' . $component->service->id => in_array($m, ['yukselt', 'dusur', 'ozellik'], true) ? $m : null]);
+            if ($m === 'ozellik' && $component->step === 1 && $component->service->product->upgradableConfigOptions()->count() > 0) {
+                $component->upgrade = $component->service->product_id;
+                $component->upgradeProduct = $component->service->product;
+                $component->nextStep();
+            }
+        });
+        // Paymenter'ın İngilizce yükseltme kalemi açıklaması
+        \App\Models\InvoiceItem::creating(function ($item) {
+            if ($item->reference_type === \App\Models\ServiceUpgrade::class && str_starts_with((string) $item->description, 'Upgrade ')) {
+                $u = \App\Models\ServiceUpgrade::with(['configs.configOption', 'configs.configValue', 'service.product', 'service.configs', 'product'])->find($item->reference_id);
+                if ($u) {
+                    $item->description = self::degisiklikAciklamasi($u);
+                }
             }
         });
 

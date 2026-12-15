@@ -120,3 +120,23 @@ hesabın `mail_mb` değeri olur: site kotası web diskinin tamamıdır, e-posta 
 - **Otomatik askı**: `cronjob_order_suspend` = 0 (bitiş tarihi geçince askıya alınır, ödeme gelince açılır; `lang/setup-hosting.php`).
 - Yönetimde Livewire yanıtlarının **partials** alanı da çevrilir (Filament 5 pencereleri ve form parçaları burada gelir; "Eklenti işlemini tetikle" ve "Fiyatı yeniden hesapla" sonrası İngilizceye dönme bundandı).
 - Personel oluşturma hatası: Filament closure parametreleri adıyla enjekte edilir (`$state`, `$data`, `$search`, `$value`).
+
+## Hizmet sayfası, paket özellikleri, fatura tasarımı, döviz kurları (2026-12-15)
+
+- **Ürün formu:** Sunucu > Hesap türü seçilince kapsam dışı alanlar pasif olur (yalnızca e-postada web disk alanı ve site hakkı,
+  yalnızca webde posta kutusu ve e-posta disk alanı). Yalnızca e-posta türünde hesabın diski "E-posta disk alanı"dır.
+- **Müşteri hizmet sayfası:** Hizmet detayları / Alan adı (kullanım özetiyle) / İşlemler kutuları. İşlemler: Hostpanel'e giriş,
+  Paket yükseltme, Paket düşürme, Mevcut paketin özelliklerini değiştir, İptal et. Hizmetlerim listesinde alan adı ve fiyat görünür.
+- **Paket özelliklerini değiştir:** Yapılandırma > Hesap türleri > "Özellik seçeneklerini oluştur" Web disk alanı, E-posta disk alanı
+  ve Posta kutusu sayısı seçeneklerini ("Paketle gelen" + kademeler) oluşturup paketlere bağlar. Seçenekler **gizli** oluşur:
+  Yapılandırma seçenekleri sayfasında kademe fiyatlarını girip "Gizli"yi kaldırın. Müşteri değişiklik yaptığında ücret farkı
+  (dönemin kalanına göre) hizmetin ödenmemiş faturasına eklenir ve o faturadaki yenileme kalemi yeni fiyata güncellenir; ödenmemiş
+  fatura yoksa ayrı proforma kesilir. Fatura ödenince değişiklik Hostpanel'e uygulanır. Kullanım yeni değere sığmıyorsa engellenir.
+- **E-posta → web paketi:** yükseltme ödenince alan adının sitesi Hostpanel'de otomatik açılır (Hostpanel 2.12 gerekir).
+- **Fatura tasarımı (Yapılandırma > Fatura tasarımı):** logo, renkler, logo altı yazı, Hizmeti sağlayan, Ödeme koşulları, proforma /
+  fatura başlığı ve alt notu, imza görseli ve adı. PDF ile müşteri panelindeki fatura aynı şablonla çizilir; sayfada son faturayla önizleme.
+- **Döviz kurları (Yapılandırma > Döviz kurları):** TCMB döviz satış kuru her gün 09:05 ve 15:45'te çekilir; USD ve EUR para birimleri
+  oluşturulur ve tüm TL fiyatlardan (ürün + seçenek) USD/EUR fiyatları üretilir (isteğe bağlı kur farkı payı). Ana sayfadaki paketlerin
+  üstünde kur şeridi ve ₺ / $ / € düğmeleri; seçilen para biriminde fiyatlar gösterilir, hizmet ücretlerinin yanında yaklaşık karşılığı yazar.
+- **Bildirimler:** Hesabım > Bildirimler tercih metinleri ve eskiden İngilizce oluşmuş zil bildirimleri Türkçeleştirildi; "Free" → "Ücretsiz".
+

@@ -26,7 +26,7 @@
     {{ nav("/system", "server", "Sistem") }}
     {{ nav("/php", "code", "PHP") }}
     {{ nav("/jobs", "list", "İşler") }}
-    {% if pma %}<a href="/veritabani/" target="_blank" rel="noopener">{{ icon("db") }}<span>phpMyAdmin</span>{{ icon("external", "sm") }}</a>{% endif %}
+    {% if pma and "web" in services %}<a href="/veritabani/" target="_blank" rel="noopener">{{ icon("db") }}<span>phpMyAdmin</span>{{ icon("external", "sm") }}</a>{% endif %}
     <div class="nav-h">Yönetim</div>
     {{ nav("/customers", "users", "Müşteriler") }}
     {{ nav("/security", "shield", "Güvenlik") }}
@@ -34,7 +34,7 @@
     {{ nav("/settings", "settings", "Ayarlar") }}
     {% else %}
     {{ nav("/jobs", "list", "İşler") }}
-    {% if pma %}<a href="/veritabani/" target="_blank" rel="noopener">{{ icon("db") }}<span>phpMyAdmin</span>{{ icon("external", "sm") }}</a>{% endif %}
+    {% if pma and "web" in services %}<a href="/veritabani/" target="_blank" rel="noopener">{{ icon("db") }}<span>phpMyAdmin</span>{{ icon("external", "sm") }}</a>{% endif %}
     {% if role == "reseller" %}<div class="nav-h">Bayi</div>
     {{ nav("/customers", "users", "Müşterilerim") }}{% endif %}
     <div class="nav-h">Hesap</div>

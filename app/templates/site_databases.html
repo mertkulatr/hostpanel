@@ -2,14 +2,14 @@
 {% from "_macros.html" import icon, copy %}
 {% block site %}
 <section class="card">
-  <div class="card-h"><h3>{{ icon("db") }} Veritabanları</h3>{% if pma %}<a class="btn ghost sm" href="/veritabani/" target="_blank" rel="noopener">{{ icon("external") }} phpMyAdmin</a>{% endif %}</div>
+  <div class="card-h"><h3>{{ icon("db") }} Veritabanları</h3>{% if pma and "web" in services %}<a class="btn ghost sm" href="/veritabani/" target="_blank" rel="noopener">{{ icon("external") }} phpMyAdmin</a>{% endif %}</div>
   {% if dbs %}
   <div class="table-wrap"><table class="table"><thead><tr><th>Ad / kullanıcı</th><th>Tablo</th><th class="r">Boyut</th><th></th></tr></thead><tbody>
   {% for x in dbs %}<tr>
     <td><b>{{ x.name }}</b> {{ copy(x.name) }}<div class="muted sm">kullanıcı: {{ x.name }} · sunucu: localhost</div></td>
     <td>{{ x.tables }}</td><td class="r muted">{{ x.size|size }}</td>
     <td class="r nowrap row-actions">
-      {% if pma %}<a class="btn ghost xs" href="/veritabani/index.php?route=/database/structure&db={{ x.name|urlencode }}" target="_blank" rel="noopener" title="phpMyAdmin'de aç">{{ icon("external") }}</a>{% endif %}
+      {% if pma and "web" in services %}<a class="btn ghost xs" href="/veritabani/index.php?route=/database/structure&db={{ x.name|urlencode }}" target="_blank" rel="noopener" title="phpMyAdmin'de aç">{{ icon("external") }}</a>{% endif %}
       <a class="btn ghost xs" href="/sites/{{ d }}/databases/{{ x.name }}/export" title="Dışa aktar (.sql.gz)">{{ icon("download") }}</a>
       <details class="pop right" data-title="{{ x.name }}"><summary class="btn ghost xs" title="Diğer işlemler">⋯</summary><div class="pop-body col">
         <form method="post" action="/sites/{{ d }}/databases/{{ x.name }}/import" enctype="multipart/form-data" data-confirm="İçe aktarma mevcut tabloların üzerine yazabilir. Devam edilsin mi?">

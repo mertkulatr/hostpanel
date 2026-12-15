@@ -31,6 +31,11 @@ use Paymenter\Extensions\Others\Yonetim\Livewire\Login;
 )]
 class Yonetim extends Extension
 {
+    private function app_booted(callable $f): void
+    {
+        app()->booted($f);
+    }
+
     public function getConfig($values = [])
     {
         return [[
@@ -51,6 +56,15 @@ class Yonetim extends Extension
             Route::get('/yonetim', Login::class)->name('yonetim.login');
         });
         app(Kernel::class)->pushMiddleware(Translate::class);
+        // Döviz kurları: TCMB kuru açıklandıktan sonra USD/EUR fiyatları TL fiyatlardan yeniden üretilir (Kur.php)
+        if (app()->runningInConsole()) {
+            $this->app_booted(function () {
+                $s = app(\Illuminate\Console\Scheduling\Schedule::class);
+                foreach (['09:05', '15:45'] as $saat) {
+                    $s->call(fn () => Kur::guncelle(true))->name('yonetim-kur-' . $saat)->dailyAt($saat)->onOneServer();
+                }
+            });
+        }
 
         // Destek ekleri: güvenli türler + ekranda önizleme (Destek.php)
         Destek::kaydet();
@@ -59,6 +73,34 @@ class Yonetim extends Extension
             Route::get('/destek/ek/{attachment:uuid}', [Destek::class, 'goster'])
                 ->name('yonetim.ek')->middleware('can:view,attachment');
         });
+        // Kur şeridindeki TL / USD / EUR düğmeleri (çekirdeğin para birimi seçicisiyle aynı kurallar: sepet doluysa değişmez)
+        Route::middleware('web')->get('/para-birimi/{kod}', function (string $kod) {
+            $kod = strtoupper($kod);
+            abort_unless(\App\Models\Currency::where('code', $kod)->exists(), 404);
+            if (\App\Classes\Cart::items()->count() > 0 && session('currency') !== $kod) {
+                return back()->with('notification', ['message' => __('account.currency_locked_by_cart'), 'type' => 'error']);
+            }
+            session(['currency' => $kod]);
+            $cart = \App\Classes\Cart::get();
+            if ($cart->exists) {
+                $cart->currency_code = $kod;
+                $cart->save();
+            }
+            $geri = url()->previous();
+
+            return redirect(str_starts_with($geri, url('/')) ? $geri : url('/'));
+        })->name('yonetim.para-birimi');
+        // Yönetim > Fatura tasarımı önizlemesi (kaydedilen ayarlarla, seçilen faturayla)
+        Route::middleware(['web', 'auth'])->get('/admin/fatura-onizleme/{invoice}', function (\App\Models\Invoice $invoice) {
+            abort_unless((bool) auth()->user()?->hasPermission('admin.settings.view'), 403);
+            if (request()->boolean('pdf')) {
+                return \App\Classes\PDF::generateInvoice($invoice)->stream('onizleme.pdf');
+            }
+
+            return response('<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Önizleme</title></head>'
+                . '<body style="margin:0;background:#fff"><div style="padding:40px 44px">'
+                . view('yonetim::fatura-belge', ['invoice' => $invoice, 'ortam' => 'web'])->render() . '</div></body></html>');
+        })->name('yonetim.fatura-onizleme');
         // Yönetimdeki talep yanıtı ekleri de aynı izin listesiyle sınırlanır
         FileUpload::configureUsing(function (FileUpload $c) {
             if ($c->getName() === 'attachments') {

@@ -678,6 +678,30 @@ def add_site(actor, acc, domain, php="8.3", quota_mb=0):
     return d
 
 
+def ensure_services(actor, acc, domain, php="8.3", want=("web", "mail")):
+    """Pakete eklenen hizmetin hesabın alan adı için açılması (ör. e-posta paketinden web paketine geçiş):
+    `want` içindeki ve paket kapsamındaki hizmette hesabın hiç kaynağı yoksa alan adının sitesi / e-posta
+    alanı oluşturulur. Var olan kaynaklara dokunmaz. Oluşturulanları döner ("site:alan", "mail:alan")."""
+    d = norm_domain(domain)
+    made = []
+    kinds = {r["kind"] for r in resources(acc["id"])}
+    if "web" in want and has_service(acc, "web") and "site" not in kinds:
+        add_site(actor, acc, d, php)
+        made.append("site:" + d)
+        acc = get(acc["id"])
+    if "mail" in want and has_service(acc, "mail") and "maildomain" not in kinds:
+        disk = acc["disk_mb"] or 0
+        if separate(acc) or "web" not in services_of(acc):
+            mq = (acc["mail_mb"] if separate(acc) else disk) or 1024
+        else:
+            # ortak diskte: sitelere ayrılmamış alan (en az 100 MB)
+            used = sum(r["quota_mb"] or 0 for r in resources(acc["id"]))
+            mq = max(100, disk - used) if disk else 1024
+        add_maildomain(actor, acc, d, mq, acc["max_mailboxes"] or 10)
+        made.append("mail:" + d)
+    return made
+
+
 def add_maildomain(actor, acc, domain, quota_mb=1024, mailboxes=5, def_quota_mb=None, description=""):
     d = norm_domain(domain)
     if acc is not None and acc["suspended"]:

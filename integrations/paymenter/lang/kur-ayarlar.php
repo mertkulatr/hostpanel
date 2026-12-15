@@ -70,4 +70,14 @@ if ($hpUrl !== '' && $hpKey !== '') {
     echo $test === true ? "   Hostpanel bağlantısı çalışıyor ($hpUrl)\n" : "   UYARI: Hostpanel bağlantısı denenemedi: " . (is_string($test) ? $test : 'yanıt yok') . "\n";
 }
 
+// Döviz kurları (USD/EUR fiyatları TL'den): ilk kurulumda bir kez denenir, sonra her gün otomatik
+if (!Currency::where('code', 'USD')->exists() && class_exists(\Paymenter\Extensions\Others\Yonetim\Kur::class)) {
+    try {
+        $r = \Paymenter\Extensions\Others\Yonetim\Kur::guncelle(true);
+        echo "   döviz kurları: 1 USD = {$r['kurlar']['USD']} TL\n";
+    } catch (\Throwable $e) {
+        echo "   UYARI: döviz kurları alınamadı ({$e->getMessage()}); Yönetim > Döviz kurları sayfasından güncelleyin\n";
+    }
+}
+
 Illuminate\Support\Facades\Cache::flush();

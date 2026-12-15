@@ -24,6 +24,8 @@ t=$(mktemp --suffix=.php); cp "$H/lang/apply-mail-tr.php" "$t"; chmod 644 "$t"
 sudo -u www-data php "$t" "$P" >/dev/null; rm -f "$t"
 # hizmet faturası kalem tarihleri Türkçe (çekirdek: app/Models/Service.php, güncellemeden sonra yeniden uygulanır)
 sed -i "s/->format('M d, Y')/->translatedFormat('d M Y')/g" "$P/app/Models/Service.php"
+# fiyat metinleri Türkçe (çekirdek: app/Classes/Price.php)
+sed -i -e "s/return 'Free';/return 'Ücretsiz';/" -e "s/return 'Not available in your currency';/return 'Bu para biriminde fiyat yok';/" "$P/app/Classes/Price.php"
 chown -R www-data:www-data "$P/extensions" "$P/themes" "$P/lang"
 cd "$P"
 npm run build hostpanel >/dev/null

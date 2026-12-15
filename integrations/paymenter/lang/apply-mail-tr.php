@@ -89,3 +89,53 @@ foreach ($t as $key => [$subject, $title, $pairs]) {
     DB::table('notification_templates')->where('id', $row->id)->update($upd);
     echo "$key\n";
 }
+
+// Hesabım > Bildirimler sayfasındaki tercih metinleri (yalnızca İngilizce varsayılan duruyorsa değişir)
+$tercih = [
+    'new_login_detected' => ['Alert me about new login attempts', 'Hesabıma yeni giriş yapıldığında haber ver'],
+    'new_invoice_created' => ['Notify me about new invoices', 'Yeni fatura kesildiğinde haber ver'],
+    'invoice_paid' => ['Notify me about successful payments', 'Ödemem alındığında haber ver'],
+    'invoice_payment_failed' => ['Alert me about payment failures', 'Ödeme başarısız olduğunda haber ver'],
+    'new_order_created' => ['Send me order confirmations', 'Sipariş onaylarını gönder'],
+    'new_server_created' => ['Notify me about new service activations', 'Hizmetim açıldığında haber ver'],
+    'server_suspended' => ['Alert me about service suspensions', 'Hizmetim askıya alındığında haber ver'],
+    'server_terminated' => ['Alert me about service terminations', 'Hizmetim sonlandırıldığında haber ver'],
+    'new_ticket_message' => ['Notify me about ticket replies', 'Destek talebime yanıt geldiğinde haber ver'],
+    'service_cancellation_received' => ['Notify me about service cancellations', 'İptal talebim alındığında haber ver'],
+];
+foreach ($tercih as $key => [$en, $tr]) {
+    $n = DB::table('notification_templates')->where('key', $key)
+        ->where(fn ($q) => $q->whereNull('edit_preference_message')->orWhere('edit_preference_message', $en))
+        ->update(['edit_preference_message' => $tr]);
+    if ($n) echo "tercih: $key\n";
+}
+
+// Çeviriden önce oluşmuş, İngilizce kalmış panel bildirimleri (zil menüsü)
+$eski = [
+    'New login detected' => ['Yeni giriş algılandı', [
+        '/^A new login was detected on your account from IP: (.*) using (.*) at (.*)\.$/s' => 'Hesabınıza yeni giriş yapıldı. IP: $1, cihaz: $2, zaman: $3.']],
+    'New invoice created' => ['Yeni fatura oluşturuldu', [
+        '/^A new invoice was created on your account with total amount: (.*)\.$/s' => 'Hesabınızda yeni bir fatura oluşturuldu. Toplam tutar: $1.']],
+    'Invoice paid' => ['Fatura ödendi', [
+        '/^Your invoice #(\d+) has been successfully paid with total amount: (.*)\.$/s' => '#$1 numaralı faturanız ödendi. Tutar: $2.']],
+    'Invoice payment failed' => ['Fatura ödemesi başarısız', [
+        '/^Your invoice #(\d+) payment has failed\..*$/s' => '#$1 numaralı faturanızın ödemesi gerçekleşmedi. Hizmetinizin kesintiye uğramaması için lütfen faturayı ödeyin.']],
+    'New order created' => ['Yeni sipariş oluşturuldu', ['/^A new order was created on your account\.$/' => 'Hesabınızda yeni bir sipariş oluşturuldu.']],
+    'Service activated' => ['Hizmetiniz aktif edildi', ['/^Your service (.*) has been activated\.$/s' => 'Hizmetiniz $1 aktif edildi.']],
+    'Service suspended' => ['Hizmetiniz askıya alındı', [
+        '/^Your service (.*) has been suspended.*$/s' => 'Hizmetiniz $1 ödeme yapılmadığı için askıya alındı. Hizmeti yeniden açmak için lütfen faturayı ödeyin.']],
+    'Server terminated' => ['Hizmetiniz sonlandırıldı', ['/^Your server (.*) has been terminated\.$/s' => 'Hizmetiniz $1 sonlandırıldı.']],
+    'New ticket reply' => ['Destek talebinize yanıt geldi', ['/^You have a new reply on your ticket #(\d+)\.$/' => 'Destek talebinize yeni yanıt geldi: #$1.']],
+    'Service cancellation received' => ['İptal talebiniz alındı', ['/^Your server cancellation has been successfully received\.$/' => 'Hizmet iptal talebiniz alındı.']],
+];
+if (Illuminate\Support\Facades\Schema::hasTable('notifications')) {
+    $n = 0;
+    foreach ($eski as $en => [$tr, $re]) {
+        foreach (DB::table('notifications')->where('title', $en)->get(['id', 'body']) as $row) {
+            DB::table('notifications')->where('id', $row->id)
+                ->update(['title' => $tr, 'body' => preg_replace(array_keys($re), array_values($re), $row->body)]);
+            $n++;
+        }
+    }
+    if ($n) echo "eski bildirim: $n\n";
+}

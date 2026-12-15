@@ -141,8 +141,21 @@ def update_account(request, actor, b, username: str):
                  b.get("name"), b.get("note"), b.get("mail_mb"), b.get("services"))
     if b.get("password"):
         A.set_password(actor, t, b["password"])
+    # pakete yeni eklenen hizmet için alan adının sitesi / e-postası açılır (ör. e-posta paketi -> web paketi)
+    warnings = []
+    dom = str(b.get("domain") or "").strip().lower()
+    if dom:
+        try:
+            want = b.get("ensure") if isinstance(b.get("ensure"), list) else ["web", "mail"]
+            made = A.ensure_services(actor, t, dom, str(b.get("php") or "8.3"), want)
+        except A.AccountError as e:
+            made = []
+            warnings.append(str(e))
+        for m in made:
+            _log(actor, request, "account_update", f"{t['username']} {m}")
+        t = A.get(t["id"])
     _log(actor, request, "account_update", t["username"])
-    return {"account": _view(t)}
+    return {"account": _view(t), "warnings": warnings}
 
 
 @router.post("/accounts/{username}/suspend")

@@ -6,17 +6,24 @@
     $hpMevcut = $hpVar ? $hpSinif::paketKontrol($service, $service->product) : null;
     $hpKul = $hpMevcut['kullanim'] ?? null;
     $hpBoyut = fn ($mb) => $hpVar ? $hpSinif::boyut($mb) : round($mb) . ' MB';
+    $hpMod = $hpVar ? $hpSinif::yukseltmeModu($service) : null;
+    $hpBaslik = ['yukselt' => 'Paket yükseltme', 'dusur' => 'Paket düşürme', 'ozellik' => 'Mevcut paketin özelliklerini değiştir'][$hpMod] ?? null;
+    $hpListe = $service->productUpgrades()->filter(fn ($p) => !in_array($hpMod, ['yukselt', 'dusur'], true) || !$hpVar || $hpSinif::paketYonu($service, $p) === $hpMod);
+    // özellik adımında seçilen değerlerle sığma kontrolü
+    $hpOzK = $hpVar && $step > 1 && $upgradeProduct ? $hpSinif::paketKontrol($service, $upgradeProduct, (array) $configOptions) : null;
+    if ($hpOzK && !$hpOzK['uygun']) { $hpSecili = $hpOzK; }
 @endphp
 <div class="container mt-8 sm:mt-14">
+    <a href="{{ route('services.show', $service) }}" wire:navigate class="text-sm text-base/70 hover:underline">← {{ $service->product->name }}</a>
     <h1 class="text-xl sm:text-2xl font-bold">
-        {{ __('services.upgrade_service', ['service' => $service->product->name]) }}
+        {{ $hpBaslik ?? __('services.upgrade_service', ['service' => $service->product->name]) }}
     </h1>
 
     <h2 class="text-lg font-semibold mt-4">
         @if($step == 1)
-            {{ __('services.upgrade_choose_product') }}
+            {{ $hpMod === 'dusur' ? 'Geçmek istediğiniz küçük paketi seçin' : ($hpMod === 'yukselt' ? 'Geçmek istediğiniz büyük paketi seçin' : __('services.upgrade_choose_product')) }}
         @else
-            {{ __('services.upgrade_choose_config') }}
+            {{ $hpMod === 'ozellik' ? 'Disk alanı, posta kutusu sayısı gibi özellikleri seçin. Ücret farkı ödenmemiş faturanıza eklenir, yoksa yeni proforma fatura oluşturulur; ödeme yapılınca paketiniz güncellenir.' : __('services.upgrade_choose_config') }}
         @endif
     </h2>
 
@@ -76,7 +83,7 @@
                     </h3>
                 </label>
             </div>
-            @foreach ($service->productUpgrades() as $product)
+            @foreach ($hpListe as $product)
             <div>
                 <input type="radio" name="upgrade" value="{{ $product->id }}" wire:model.live="upgrade"
                     class="hidden peer" id="product-{{ $product->id }}">
@@ -136,8 +143,10 @@
                 </label>
             </div>
             @endforeach
-            @if($service->productUpgrades()->isEmpty())
-            <div class="rounded-lg border border-neutral bg-background-secondary p-4 text-sm md:col-span-2">Bu hizmet için geçilebilecek başka paket tanımlanmamış. Paket değişikliği için destek talebi açabilirsiniz.</div>
+            @if($hpListe->isEmpty())
+            <div class="rounded-lg border border-neutral bg-background-secondary p-4 text-sm md:col-span-2">
+                {{ $hpMod === 'dusur' ? 'Bu hizmet için daha küçük bir paket tanımlanmamış.' : ($hpMod === 'yukselt' ? 'Bu hizmet için daha büyük bir paket tanımlanmamış.' : 'Bu hizmet için geçilebilecek başka paket tanımlanmamış.') }}
+                Paket değişikliği için destek talebi açabilirsiniz.</div>
             @endif
             @else
             <div class="md:col-span-2 flex flex-col gap-4">

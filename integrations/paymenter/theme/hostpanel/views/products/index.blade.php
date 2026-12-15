@@ -15,6 +15,7 @@
             @endif
         </div>
     </section>
+    <div class="container mt-8"><x-kur-seridi /></div>
 
     @if (count($childCategories) >= 1)
     <div class="container mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">

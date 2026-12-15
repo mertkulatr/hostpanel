@@ -396,8 +396,18 @@ code, r = api("POST", "/accounts", {"username": "hpmail1", "disk_mb": 300, "max_
 check("yalnizca e-posta hesap acildi", code == 200 and r["account"]["services"] == ["mail"], r)
 code, r = api("POST", "/accounts/hpmail1/sites", {"domain": "hpm1." + C1}, KEY)
 check("yalnizca e-posta hesaba site eklenemez", code == 422 and "web" in r.get("error", ""), r)
-code, r = api("PATCH", "/accounts/hpmail1", {"services": ["web", "mail"]}, KEY)
+code, r = api("PATCH", "/accounts/hpmail1", {"password": WPW}, KEY)
+cm = Client()
+check("yalnizca e-posta musteri girisi", cm.login("hpmail1", WPW) == 303)
+code, _, text = cm.get("/mail")
+check("yalnizca e-postada phpMyAdmin ve veritabani yok", "/veritabani/" not in text and 'href="/databases"' not in text,
+      re.findall(r'href="/(?:veritabani|databases)[^"]*"', text)[:4])
+code, r = api("PATCH", "/accounts/hpmail1", {"services": ["web", "mail"], "domain": "hpm1." + C1, "ensure": ["web"]}, KEY)
 check("kapsam genisletildi (api)", code == 200 and r["account"]["services"] == ["mail", "web"], r)
+check("web eklenince alan adinin sitesi acildi", code == 200 and [x["domain"] for x in r["account"]["resources"]
+      if x["type"] == "site"] == ["hpm1." + C1] and not r.get("warnings"), r)
+code, r = api("PATCH", "/accounts/hpmail1", {"domain": "hpm1." + C1, "ensure": ["web"]}, KEY)
+check("site varken tekrar acilmaz", code == 200 and len(r["account"]["resources"]) == 1, r)
 check("gecersiz kapsam reddedildi", api("PATCH", "/accounts/hpmail1", {"services": ["ftp"]}, KEY)[0] == 422)
 for n in ("hpweb1", "hpmail1"):
     code, r = api("DELETE", f"/accounts/{n}", key=KEY)

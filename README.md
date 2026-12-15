@@ -134,6 +134,12 @@ nginx :443 ─► uvicorn 127.0.0.1:8000  (app/, kullanıcı: hostpanel, yetkisi
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.12 (2026-12-15)
+- Yalnızca e-posta hesaplarında phpMyAdmin bağlantısı görünmez (web hizmeti eklenince görünür).
+- `PATCH /api/v1/accounts/{kullanıcı}` artık `domain` (+ `php`, `ensure: ["web","mail"]`) alır: pakete yeni eklenen hizmette
+  hesabın hiç kaynağı yoksa alan adının sitesi / e-posta alanı açılır (ör. e-posta paketinden web paketine geçiş). Var olan
+  kaynaklara dokunulmaz; açılamazsa paket yine güncellenir ve yanıtta `warnings` döner.
+
 ### 2.11 (2026-12-15)
 - Hesap hizmet kapsamı `admins.services`: `web,mail` (varsayılan), yalnızca `web` ya da yalnızca `mail`. Kapsam dışı site/e-posta alan adı açılamaz, menüde gizlenir; bayinin müşterileri bayinin kapsamını aşamaz; kaynağı olan hizmet kapsamdan çıkarılamaz. API: `services` alanı (POST/PATCH /accounts), GET yanıtında `services` ve `mailboxes_used`.
 - Yalnızca e-posta hesabında alan adı doğrudan e-postaya açılır, kotası paketin diskini izler.
