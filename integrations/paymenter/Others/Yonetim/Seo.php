@@ -28,6 +28,12 @@ class Seo
         '/checkout', '/livewire', '/hizmet/', '/destek/', '/para-birimi/', '/email/', '/2fa', '/password/reset', '/oauth/',
         '/products/*/*/checkout', '/*?*currency='];
 
+    public const ROTA_BASLIK = ['login' => 'Giriş yap', 'register' => 'Kayıt ol', 'password.request' => 'Şifremi unuttum',
+        'password.reset' => 'Şifre sıfırlama', '2fa' => 'İki adımlı doğrulama', 'cart' => 'Sepet', 'dashboard' => 'Müşteri paneli',
+        'invoices' => 'Faturalar', 'services' => 'Hizmetler', 'tickets' => 'Destek talepleri', 'tickets.create' => 'Yeni destek talebi',
+        'account' => 'Hesabım', 'account.security' => 'Güvenlik', 'account.credits' => 'Bakiye', 'account.payment-methods' => 'Ödeme yöntemleri',
+        'account.notifications' => 'Bildirimler', 'verification.notice' => 'E-posta doğrulama'];
+
     public static function kaydet(): void
     {
         Route::middleware('web')->group(function () {
@@ -58,10 +64,14 @@ class Seo
 
     private static function temiz(?string $s, int $n = 160): string
     {
-        $s = html_entity_decode(strip_tags(str_replace(['<br>', '<br/>', '<br />', '</p>', '</li>'], ' ', (string) $s)), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $s = str_ireplace(['<br>', '<br/>', '<br />', '</li>', '</p>', '</h1>', '</h2>', '</h3>', '</h4>'], [', ', ', ', ', ', ', ', '. ', '. ', '. ', '. ', '. '], (string) $s);
+        $s = html_entity_decode(strip_tags($s), ENT_QUOTES | ENT_HTML5, 'UTF-8');
         $s = preg_replace('/[#*_`>|]+/u', ' ', $s); // markdown işaretleri
+        $s = preg_replace('/\s+/u', ' ', $s);
+        $s = preg_replace('/\s*([,.])(\s*[,.])+/u', '$1', $s); // ", ." / ", ," tekrarları
+        $s = trim(preg_replace('/\s+([,.])/u', '$1', $s), " ,");
 
-        return Str::limit(trim(preg_replace('/\s+/u', ' ', $s)), $n, '…');
+        return Str::limit($s, $n, '…');
     }
 
     private static function tam(string $u): string
@@ -136,7 +146,8 @@ class Seo
         } catch (Throwable) {
         }
 
-        // başlık
+        // başlık (düzene başlık gelmeyen sayfalar rota adından)
+        $title = $title ?: (self::ROTA_BASLIK[$ad] ?? null);
         if ($ad === 'home') {
             $out['title'] = theme('seo_baslik', '') ?: $marka . ' | Hızlı ve Güvenli Web Hosting, Kurumsal E-posta';
         } elseif ($title && !in_array($title, ['Home', 'Ana sayfa', $marka], true)) {
@@ -188,6 +199,20 @@ class Seo
         if ($ad === 'home') {
             $out['jsonld'][] = ['@context' => 'https://schema.org', '@type' => 'WebSite', 'name' => $marka,
                 'url' => route('home'), 'inLanguage' => 'tr-TR', 'description' => $out['description']];
+        }
+        $sss = [];
+        foreach ((array) ($sayfa?->blocks ?? []) as $b) {
+            if (($b['type'] ?? '') === 'faq') {
+                foreach ((array) ($b['data']['items'] ?? []) as $q) {
+                    if (!empty($q['q']) && !empty($q['a'])) {
+                        $sss[] = ['@type' => 'Question', 'name' => self::temiz($q['q'], 300),
+                            'acceptedAnswer' => ['@type' => 'Answer', 'text' => self::temiz($q['a'], 2000)]];
+                    }
+                }
+            }
+        }
+        if ($sss && in_array($ad, self::ACIK, true)) {
+            $out['jsonld'][] = ['@context' => 'https://schema.org', '@type' => 'FAQPage', 'mainEntity' => $sss];
         }
         if ($kategori) {
             $yol = [['@type' => 'ListItem', 'position' => 1, 'name' => 'Ana sayfa', 'item' => route('home')],
