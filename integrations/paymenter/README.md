@@ -143,3 +143,7 @@ hesabın `mail_mb` değeri olur: site kotası web diskinin tamamıdır, e-posta 
 - **Onay pencereleri:** Tarayıcının "Are you sure?" kutusu yerine sayfa içi onay penceresi açılır; her onayda kısa bir bilgilendirme
   metni bulunur. Hizmet iptalinde veri silme / yedek / iade bilgilendirmesi gösterilir ve müşteri "okudum, kabul ediyorum" kutusunu
   işaretlemeden iptal edemez. Metinler Görünüm > Temalar > Hostpanel ayarlarından değiştirilebilir (boşsa varsayılan metin).
+- **Posta kutusu başına kota:** Ürünün sunucu ayarlarında "Posta kutusu başına kota (MB)" doluysa her kutu bu kotayı aşamaz;
+  e-posta alanı kota × posta kutusu hakkı olarak hesaplanır (web varsa web disk alanına eklenir). "Posta kutusu sayısı"
+  seçeneğiyle kutu artınca toplam da artar. Paket değişiminde en dolu kutu yeni kotaya sığmıyorsa geçiş engellenir.
+

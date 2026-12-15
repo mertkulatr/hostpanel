@@ -227,7 +227,15 @@ class HesapTurleri extends Page implements HasForms
                     }
                     $out['yeni']++;
                 }
-                $hedef = $urunler->filter(fn ($u) => in_array($kapsam, Hostpanel::tur(\App\Helpers\ExtensionHelper::settingsToArray($u->settings)['role'] ?? 'customer')['services'], true))->pluck('id');
+                $hedef = $urunler->filter(function ($u) use ($kapsam, $env) {
+                    $a = \App\Helpers\ExtensionHelper::settingsToArray($u->settings);
+                    // kutu başı kotalı pakette e-posta alanı kotadan hesaplanır: "E-posta disk alanı" bağlanmaz
+                    if ($env === 'mail_disk_mb' && (int) ($a['mailbox_mb'] ?? 0) > 0) {
+                        return false;
+                    }
+
+                    return in_array($kapsam, Hostpanel::tur($a['role'] ?? 'customer')['services'], true);
+                })->pluck('id');
                 $once = $o->products()->pluck('products.id');
                 $o->products()->syncWithoutDetaching($hedef->all());
                 $out['bag'] += $hedef->diff($once)->count();

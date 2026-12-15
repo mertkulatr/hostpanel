@@ -13,6 +13,10 @@ Ayrı e-posta alanı: hesapta mail_mb > 0 ise web ve e-posta ayrı hesaplanır. 
 (siteler + yedekler + veritabanları) içindir, e-posta alan adlarının kotaları mail_mb'den ayrılır;
 biri diğerinden yer çalmaz. mail_mb = 0 ise eski davranış: ikisi aynı disk_mb havuzunu paylaşır.
 
+Posta kutusu başına kota (mailbox_mb): > 0 ise hesabın e-posta alan adlarında her posta kutusu en fazla bu kadar
+yer kullanabilir (mailcow alan adı maxquota). Kutu kotası 0 (sınırsız) ya da daha büyük verilemez; paket
+değişince mevcut kutular yeni sınıra çekilir (kullanım yeni sınırı aşıyorsa değişiklik reddedilir).
+
 Hizmet kapsamı (services): hesabın hangi hizmetleri kullanabileceği: "web,mail" (varsayılan), yalnızca "web"
 (site, e-posta alan adı yok) ya da yalnızca "mail" (e-posta alan adı, site yok). Bayinin müşterileri bayinin
 kapsamı dışına çıkamaz.
@@ -50,7 +54,7 @@ ADMIN_COLS = [("role", "TEXT DEFAULT 'admin'"), ("parent_id", "INTEGER"), ("emai
               ("name", "TEXT"), ("disk_mb", "INTEGER DEFAULT 0"), ("max_sites", "INTEGER DEFAULT 0"),
               ("max_mailboxes", "INTEGER DEFAULT 0"), ("suspended", "INTEGER DEFAULT 0"), ("mail_mb", "INTEGER DEFAULT 0"),
               ("totp_on", "INTEGER DEFAULT 1"), ("note", "TEXT"),
-              ("services", "TEXT DEFAULT 'web,mail'")]
+              ("services", "TEXT DEFAULT 'web,mail'"), ("mailbox_mb", "INTEGER DEFAULT 0")]
 SERVICES = {"web": "Web barındırma", "mail": "E-posta"}
 
 
@@ -213,6 +217,60 @@ def allocated(aid, skip=None):
 def mail_share(acc, mb):
     """E-posta kotası hangi havuzdan düşer: fits() için {'mail': mb} ya da {'disk': mb}."""
     return {"mail": mb} if separate(acc) else {"disk": mb}
+
+
+def box_cap(acc):
+    """Hesabın posta kutusu başına kotası (MB); 0 = sınır yok."""
+    return int((acc["mailbox_mb"] if acc is not None and "mailbox_mb" in acc.keys() else 0) or 0)
+
+
+def _capped(params, cap, quota_mb=None):
+    """mail_domain_add/edit parametrelerine kutu başı sınırı ekle (alan adı kotasını aşamaz)."""
+    if cap:
+        qmb = params.get("quota_mb") or quota_mb
+        c = min(cap, int(qmb)) if qmb else cap
+        params["max_quota_mb"] = c
+        params["def_quota_mb"] = c
+    return params
+
+
+def _mailbox_mb(v):
+    try:
+        v = int(v or 0)
+    except (TypeError, ValueError):
+        raise AccountError("geçersiz posta kutusu başına kota")
+    if v < 0 or v > MAX_MB or 0 < v < 10:
+        raise AccountError("posta kutusu başına kota en az 10 MB olmalı (0 = sınır yok)")
+    return v
+
+
+def check_box_quota(acc, quota_mb):
+    """Müşterinin posta kutusuna verdiği kota paketteki kişi başı kotayı aşamaz (0 = sınırsız da olamaz)."""
+    cap = box_cap(acc)
+    if not cap:
+        return
+    try:
+        v = int(quota_mb)
+    except (TypeError, ValueError):
+        raise AccountError("geçersiz kota")
+    if v <= 0 or v > cap:
+        raise AccountError(f"posta kutusu kotası 1 - {cap} MB arasında olmalı (paketinizde posta kutusu başına {cap} MB)")
+
+
+def _boxes_to_cap(acc, old, new):
+    """Kutu başı sınır değişince hesabın posta kutularını yeni sınıra çek. Önce hepsi kontrol edilir,
+    kullanımı yeni sınırı aşan kutu varsa hiçbir şey değişmeden AccountError."""
+    doms = [r["name"] for r in resources(acc["id"]) if r["kind"] == "maildomain"]
+    todo = []
+    for d in doms:
+        for b in call("mail_mailboxes", domain=d):
+            qmb, used = (b["quota"] or 0) // 1048576, -(-(b["quota_used"] or 0) // 1048576)
+            if new and used > new:
+                raise AccountError(f"{b['username']} posta kutusu {used} MB kullanıyor; posta kutusu başına kota {new} MB "
+                                   f"olamaz. Önce bu kutudan en az {used - new} MB e-posta silin")
+            if new and (qmb == 0 or qmb > new or (old and qmb == old and new > old)):
+                todo.append((d, b["username"], new))
+    return todo
 
 
 def fits(acc, disk=0, sites=0, boxes=0, skip=None, mail=0):
@@ -404,7 +462,7 @@ def _mail_mb(v):
 
 
 def create(actor, username, email="", name="", password=None, role_="customer", disk_mb=0,
-           max_sites=0, max_mailboxes=0, note="", mail_mb=0, services=None):
+           max_sites=0, max_mailboxes=0, note="", mail_mb=0, services=None, mailbox_mb=0):
     username = (username or "").strip().lower()
     if not USER_RE.fullmatch(username):
         raise AccountError("kullanıcı adı 3-32 karakter: küçük harfle başlar, harf/rakam . _ -")
@@ -421,6 +479,7 @@ def create(actor, username, email="", name="", password=None, role_="customer", 
         raise AccountError("yetki yok")
     disk_mb, max_sites, max_mailboxes = _limits(disk_mb, max_sites, max_mailboxes, is_admin(actor))
     mail_mb = _mail_mb(mail_mb)
+    mailbox_mb = _mailbox_mb(mailbox_mb)
     if mail_mb and not disk_mb:
         raise AccountError("ayrı e-posta alanı için web disk kotası da belirtilmeli")
     parent = None if is_admin(actor) else get(uid(actor))
@@ -433,15 +492,16 @@ def create(actor, username, email="", name="", password=None, role_="customer", 
         raise AccountError("şifre en az 12 karakter olmalı, harf ve rakam içermeli")
     now = int(time.time())
     q("INSERT INTO admins(username, pw_hash, totp_secret, created, totp_last, role, parent_id, email, name, "
-      "disk_mb, max_sites, max_mailboxes, suspended, totp_on, note, mail_mb, services) "
-      "VALUES(?,?,?,?,0,?,?,?,?,?,?,?,0,0,?,?,?)",
+      "disk_mb, max_sites, max_mailboxes, suspended, totp_on, note, mail_mb, services, mailbox_mb) "
+      "VALUES(?,?,?,?,0,?,?,?,?,?,?,?,0,0,?,?,?,?)",
       (username, ph.hash(password), pyotp.random_base32(), now, role_, parent["id"] if parent else None,
-       email, (name or "")[:120], disk_mb, max_sites, max_mailboxes, (note or "")[:500], mail_mb, services))
+       email, (name or "")[:120], disk_mb, max_sites, max_mailboxes, (note or "")[:500], mail_mb, services,
+       mailbox_mb))
     return by_name(username), gen
 
 
 def update(actor, target, disk_mb=None, max_sites=None, max_mailboxes=None, email=None, name=None,
-           note=None, mail_mb=None, services=None):
+           note=None, mail_mb=None, services=None, mailbox_mb=None):
     if not manageable(actor, target):
         raise AccountError("bu hesabı yönetme yetkin yok")
     cur_sv = (target["services"] if "services" in target.keys() else None) or "web,mail"
@@ -462,6 +522,9 @@ def update(actor, target, disk_mb=None, max_sites=None, max_mailboxes=None, emai
     m = _mail_mb(target["mail_mb"] if mail_mb is None else mail_mb)
     if m and not d:
         raise AccountError("ayrı e-posta alanı için web disk kotası da belirtilmeli")
+    old_cap = box_cap(target)
+    cap = old_cap if mailbox_mb is None else _mailbox_mb(mailbox_mb)
+    box_todo = _boxes_to_cap(target, old_cap, cap) if cap != old_cap else []
     # alt sınır: hesabın zaten dağıttığı paylar (yeni web/e-posta ayrımına göre)
     res = resources(target["id"])
     kids = children(target["id"])
@@ -490,9 +553,13 @@ def update(actor, target, disk_mb=None, max_sites=None, max_mailboxes=None, emai
     email = target["email"] if email is None else email.strip().lower()[:190]
     if email and not EMAIL_RE.fullmatch(email):
         raise AccountError("geçersiz e-posta adresi")
-    if auto_md and (auto_md["quota_mb"] != md_q or (b and auto_md["count"] != b)):
+    # sınır düşüyorsa kutular önce küçültülür (mailcow, kutusu sınırı aşan alan adını düşürmez)
+    shrink = [x for x in box_todo if not old_cap or x[2] < old_cap]
+    for dom_, user_, qmb_ in shrink:
+        call("mail_mailbox_edit", username=user_, domain=dom_, quota_mb=qmb_)
+    if auto_md and (auto_md["quota_mb"] != md_q or (b and auto_md["count"] != b) or cap != old_cap):
         cnt = b or auto_md["count"] or 0
-        params = {"domain": auto_md["name"], "quota_mb": md_q}
+        params = _capped({"domain": auto_md["name"], "quota_mb": md_q}, cap)
         if cnt:
             params["mailboxes"] = cnt
         try:
@@ -500,10 +567,20 @@ def update(actor, target, disk_mb=None, max_sites=None, max_mailboxes=None, emai
         except (RuntimeError, OSError) as e:
             raise AccountError(f"e-posta alanı {md_q} MB yapılamadı: {e}")
         q("UPDATE owned SET quota_mb = ?, count = ? WHERE kind = 'maildomain' AND name = ?", (md_q, cnt, auto_md["name"]))
+    if cap != old_cap:
+        for r in mds:
+            if r is auto_md:
+                continue
+            qd = r["quota_mb"] or 0
+            call("mail_domain_edit", **(_capped({"domain": r["name"]}, cap, qd) if cap else
+                                        {"domain": r["name"], "max_quota_mb": qd} if qd else {"domain": r["name"]}))
+        for x in box_todo:
+            if x not in shrink:
+                call("mail_mailbox_edit", username=x[1], domain=x[0], quota_mb=x[2])
     name_v = target["name"] if name is None else name
     note_v = target["note"] if note is None else note
-    q("UPDATE admins SET disk_mb=?, max_sites=?, max_mailboxes=?, email=?, name=?, note=?, mail_mb=?, services=? "
-      "WHERE id=?", (d, s, b, email, (name_v or "")[:120], (note_v or "")[:500], m, sv, target["id"]))
+    q("UPDATE admins SET disk_mb=?, max_sites=?, max_mailboxes=?, email=?, name=?, note=?, mail_mb=?, services=?, "
+      "mailbox_mb=? WHERE id=?", (d, s, b, email, (name_v or "")[:120], (note_v or "")[:500], m, sv, cap, target["id"]))
     acc = get(target["id"])
     if pl is not None:
         apply_plan(acc, pl)
@@ -723,8 +800,8 @@ def add_maildomain(actor, acc, domain, quota_mb=1024, mailboxes=5, def_quota_mb=
     elif acc is not None:
         fits(acc, boxes=mailboxes, **mail_share(acc, quota_mb))
     dq = min(def_quota_mb or max(100, quota_mb // max(1, mailboxes)), quota_mb)
-    call("mail_domain_add", domain=d, mailboxes=mailboxes, quota_mb=quota_mb,
-         def_quota_mb=max(10, dq), description=description)
+    call("mail_domain_add", **_capped(dict(domain=d, mailboxes=mailboxes, quota_mb=quota_mb,
+                                           def_quota_mb=max(10, dq), description=description), box_cap(acc)))
     if acc is not None:
         q("INSERT OR REPLACE INTO owned(kind, name, account_id, quota_mb, count, created) "
           "VALUES('maildomain',?,?,?,?,?)", (d, acc["id"], quota_mb, mailboxes, int(time.time())))
@@ -762,7 +839,7 @@ def set_resource(actor, kind, name, quota_mb=None, count=None):
         params = {"notify": notify_for(acc)} if acc is not None else {}
         call("site_quota_set", domain=name, quota_mb=qmb, **params)
     else:
-        params = {"domain": name, "quota_mb": qmb}
+        params = _capped({"domain": name, "quota_mb": qmb}, box_cap(acc))
         if cnt:
             params["mailboxes"] = cnt
         call("mail_domain_edit", **params)
@@ -800,6 +877,8 @@ def assign(actor, acc, kind, name, quota_mb=0, count=0):
             params["quota_mb"] = quota_mb
         if count:
             params["mailboxes"] = count
+        if kind == "maildomain":
+            _capped(params, box_cap(acc), quota_mb)
         if len(params) > 1:
             call("mail_domain_edit", **params)
 
@@ -830,11 +909,11 @@ def forget(kind, name):
 
 def provision(actor, username, email="", name="", password=None, role_="customer", disk_mb=0,
               max_sites=0, max_mailboxes=0, domain="", php="8.3", site_quota_mb=None, mail=False,
-              mail_quota_mb=None, mailboxes=None, note="", mail_mb=0, services=None):
+              mail_quota_mb=None, mailboxes=None, note="", mail_mb=0, services=None, mailbox_mb=0):
     """Hizmet satın alındığında: hesap + (isteğe bağlı) web alanı + e-posta alan adı.
     Site açılamazsa hesap geri alınır; e-posta açılamazsa hesap ve site kalır, uyarı döner."""
     acc, gen = create(actor, username, email, name, password, role_, disk_mb, max_sites, max_mailboxes, note,
-                      mail_mb=mail_mb, services=services)
+                      mail_mb=mail_mb, services=services, mailbox_mb=mailbox_mb)
     out = {"account": acc, "password": gen, "site": None, "maildomain": None, "warnings": []}
     if not domain:
         return out

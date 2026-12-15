@@ -54,17 +54,25 @@ def _base(request):
     return f"https://{PANEL_DOMAIN}" if PANEL_DOMAIN else str(request.base_url).rstrip("/")
 
 
+def _box_max_used(domain):
+    try:
+        return max([b["quota_used"] or 0 for b in A.call("mail_mailboxes", domain=domain)] or [0])
+    except (RuntimeError, OSError):
+        return 0
+
+
 def _view(t):
     sm = A.summary(t)
     return {"username": t["username"], "role": t["role"], "email": t["email"] or "", "name": t["name"] or "",
             "suspended": bool(t["suspended"]), "created": t["created"],
             "services": sorted(A.services_of(t)),
             "package": {"disk_mb": t["disk_mb"], "mail_mb": t["mail_mb"] or 0, "max_sites": t["max_sites"],
-                        "max_mailboxes": t["max_mailboxes"]},
+                        "max_mailboxes": t["max_mailboxes"], "mailbox_mb": A.box_cap(t)},
             "allocated": sm["alloc"], "used_bytes": sm["used"],
             "resources": [{"type": "site" if x["kind"] == "site" else "mail", "domain": x["name"],
                            "quota_mb": x["quota_mb"], "used_bytes": x["used"],
-                           **({"mailboxes": x["count"], "mailboxes_used": x.get("mailboxes", 0)}
+                           **({"mailboxes": x["count"], "mailboxes_used": x.get("mailboxes", 0),
+                               "mailbox_max_used_bytes": _box_max_used(x["name"])}
                               if x["kind"] != "site" else {})} for x in sm["items"]]}
 
 
@@ -116,7 +124,7 @@ def create_account(request, actor, b):
                     b.get("max_mailboxes", 10), str(b.get("domain") or ""), str(b.get("php") or "8.3"),
                     b.get("site_quota_mb"), bool(b.get("mail", False)), b.get("mail_quota_mb"),
                     b.get("mailboxes"), note=str(b.get("note", "")), mail_mb=b.get("mail_mb", 0),
-                    services=b.get("services"))
+                    services=b.get("services"), mailbox_mb=b.get("mailbox_mb", 0))
     t = r["account"]
     _log(actor, request, "account_create", f"{t['username']} {r['site'] or ''}")
     tok = A.sso_create(f"api:{actor['key_name']}", t)
@@ -138,7 +146,7 @@ def get_account(request, actor, b, username: str):
 def update_account(request, actor, b, username: str):
     t = _acc(actor, username)
     t = A.update(actor, t, b.get("disk_mb"), b.get("max_sites"), b.get("max_mailboxes"), b.get("email"),
-                 b.get("name"), b.get("note"), b.get("mail_mb"), b.get("services"))
+                 b.get("name"), b.get("note"), b.get("mail_mb"), b.get("services"), b.get("mailbox_mb"))
     if b.get("password"):
         A.set_password(actor, t, b["password"])
     # pakete yeni eklenen hizmet için alan adının sitesi / e-postası açılır (ör. e-posta paketi -> web paketi)

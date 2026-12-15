@@ -413,6 +413,37 @@ for n in ("hpweb1", "hpmail1"):
     code, r = api("DELETE", f"/accounts/{n}", key=KEY)
     check(f"{n} silindi", code == 200, r)
 
+# ---------------- posta kutusu başına kota ----------------
+MB_D = "hpmb." + C1
+code, r = api("POST", "/accounts", {"username": "hpmbox1", "disk_mb": 300, "max_sites": 1, "max_mailboxes": 3,
+                                     "mailbox_mb": 100, "services": "mail", "domain": MB_D, "password": WPW}, KEY)
+check("kutu basi kotali hesap acildi", code == 200 and r["account"]["package"]["mailbox_mb"] == 100, r)
+dm = {x["domain"]: x for x in helper("mail_domains")}.get(MB_D, {})
+check("mailcow kutu basi sinir 100 MB", dm.get("max_quota_mbox") == 100 * 1048576 and dm.get("quota") == 300 * 1048576, dm)
+cb = Client()
+check("kutu basi kotali musteri girisi", cb.login("hpmbox1", WPW) == 303)
+cb.get(f"/mail/{MB_D}")
+code, loc, _ = cb.post(f"/mail/{MB_D}/mailboxes", {"local_part": "fazla", "password": "TestSifre12345", "quota_mb": "200"})
+check("sinir ustu kutu kotasi reddedildi", "err=" in loc, loc)
+code, loc, _ = cb.post(f"/mail/{MB_D}/mailboxes", {"local_part": "sinirsiz", "password": "TestSifre12345", "quota_mb": "0"})
+check("sinirsiz (0) kutu kotasi reddedildi", "err=" in loc, loc)
+code, loc, _ = cb.post(f"/mail/{MB_D}/mailboxes", {"local_part": "info", "password": "TestSifre12345", "quota_mb": "100"})
+check("sinir icinde kutu acildi", okmsg(loc), loc)
+code, loc, _ = cb.post(f"/mail/{MB_D}/mailboxes/edit", {"username": "info@" + MB_D, "quota_mb": "150", "active": "1"})
+check("kutu kotasi sinir ustune cikarilamaz", "err=" in loc, loc)
+box = lambda: {b["username"]: b for b in helper("mail_mailboxes", domain=MB_D)}["info@" + MB_D]
+code, r = api("PATCH", "/accounts/hpmbox1", {"mailbox_mb": 50}, KEY)
+check("kutu basi kota dusuruldu, kutu yeni sinira cekildi", code == 200 and box()["quota"] == 50 * 1048576
+      and {x["domain"]: x for x in helper("mail_domains")}[MB_D]["max_quota_mbox"] == 50 * 1048576, r)
+code, r = api("PATCH", "/accounts/hpmbox1", {"mailbox_mb": 100, "disk_mb": 600, "max_mailboxes": 6}, KEY)
+check("kutu basi kota yukseldi, sinirdaki kutu buyudu", code == 200 and box()["quota"] == 100 * 1048576
+      and {x["domain"]: x for x in helper("mail_domains")}[MB_D]["quota"] == 600 * 1048576, r)
+code, r = api("GET", "/accounts/hpmbox1", key=KEY)
+check("hesap bilgisinde kutu kullanimi", code == 200 and "mailbox_max_used_bytes" in r["account"]["resources"][0], r)
+helper("mail_mailbox_delete", username="info@" + MB_D, domain=MB_D)
+code, r = api("DELETE", "/accounts/hpmbox1", key=KEY)
+check("kutu basi kotali hesap silindi", code == 200, r)
+
 # ---------------- paket, askı, silme (API) ----------------
 code, r = api("PATCH", "/accounts/hpcust1", {"disk_mb": 10}, KEY)
 check("kullanimdan kucuk paket reddedildi (api)", code == 422, r)

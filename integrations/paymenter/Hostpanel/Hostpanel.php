@@ -179,6 +179,14 @@ class Hostpanel extends Server
                 'validation' => 'nullable|integer|min:0',
             ] + ($mail ? [] : $kapali('Bu türde e-posta yok')),
             [
+                'name' => 'mailbox_mb',
+                'type' => 'number',
+                'label' => 'Posta kutusu başına kota (MB)',
+                'description' => 'Her posta kutusu en fazla bu kadar yer kullanabilir, aşılamaz. Doluysa e-posta alanı = bu kota × posta kutusu hakkı olarak hesaplanır (web varsa web disk alanına ek olarak) ve aşağıdaki "E-posta disk alanı" kullanılmaz. Boş = kutu başı sınır yok.',
+                'required' => false,
+                'validation' => 'nullable|integer|min:10',
+            ] + ($mail ? [] : $kapali('Bu türde e-posta yok')),
+            [
                 'name' => 'mail',
                 'type' => 'checkbox',
                 'label' => 'E-posta alan adını da aç',
@@ -189,9 +197,10 @@ class Hostpanel extends Server
                 'name' => 'mail_disk_mb',
                 'type' => 'number',
                 'label' => 'E-posta disk alanı (MB)',
-                'description' => $web ? 'Web alanından ayrı hesaplanır. 0 = web ile ortak disk.' : 'Posta kutularının toplam alanı.',
+                'description' => ($web ? 'Web alanından ayrı hesaplanır. 0 = web ile ortak disk.' : 'Posta kutularının toplam alanı.')
+                    . ' Posta kutusu başına kota girildiyse kullanılmaz.',
                 'default' => 1024,
-                'required' => !$web,
+                'required' => false,
                 'validation' => $web ? 'nullable|integer|min:0' : 'nullable|integer|min:100',
             ] + ($mail ? [] : $kapali('Bu türde e-posta yok')),
             [
@@ -252,13 +261,20 @@ class Hostpanel extends Server
         // eski ürünlerdeki mail_quota_mb de ayrı e-posta alanı sayılır
         $mailMb = self::num('mail_disk_mb', $settings, $properties, self::num('mail_quota_mb', $settings, $properties, 0));
         $disk = self::num('disk_mb', $settings, $properties, 0);
+        $kutular = $mail ? self::num('max_mailboxes', $settings, $properties, 10) : 0;
+        // posta kutusu başına kota: e-posta alanı = kişi başı kota × kutu sayısı (web diskine eklenir)
+        $kutuMb = $mail ? self::num('mailbox_mb', $settings, $properties, 0) : 0;
+        if ($kutuMb > 0 && $kutular > 0) {
+            $mailMb = $kutuMb * $kutular;
+        }
 
         return [
             // yalnızca e-posta türünde hesabın diski e-posta alanıdır (eski ürünlerde web disk alanı)
             'disk_mb' => $web ? $disk : ($mailMb ?: $disk),
             'max_sites' => $web ? max(1, self::num('max_sites', $settings, $properties, 1)) : 1,
-            'max_mailboxes' => $mail ? self::num('max_mailboxes', $settings, $properties, 10) : 0,
+            'max_mailboxes' => $kutular,
             'mail_mb' => $mail && $web ? $mailMb : 0,
+            'mailbox_mb' => $kutular > 0 ? $kutuMb : 0,
             'services' => $sv,
         ];
     }
@@ -479,6 +495,12 @@ class Hostpanel extends Server
         if ($p['max_sites'] > 0 && count($siteler) > $p['max_sites']) {
             $sorun(count($siteler) . ' siteniz var, bu paket ' . $p['max_sites'] . ' site hakkı veriyor. '
                 . 'Bu pakete geçmek için en az ' . (count($siteler) - $p['max_sites']) . ' siteyi kaldırmalısınız.');
+        }
+        $enBuyukKutu = $mb(max(array_map(fn ($r) => $r['mailbox_max_used_bytes'] ?? 0, $postalar) ?: [0]));
+        if (($p['mailbox_mb'] ?? 0) > 0 && $enBuyukKutu > $p['mailbox_mb']) {
+            $sorun('En dolu posta kutunuz ' . self::boyut($enBuyukKutu) . ' kullanıyor, bu paket posta kutusu başına '
+                . self::boyut($p['mailbox_mb']) . ' veriyor. Bu pakete geçmek için o kutudan en az '
+                . self::boyut($enBuyukKutu - $p['mailbox_mb']) . ' e-posta silmelisiniz.');
         }
         if ($p['max_mailboxes'] > 0 && $kutu > $p['max_mailboxes']) {
             $sorun($kutu . ' posta kutunuz var, bu paket ' . $p['max_mailboxes'] . ' posta kutusu veriyor. '

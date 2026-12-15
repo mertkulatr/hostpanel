@@ -191,9 +191,11 @@ def a_mail_domain_add(p):
     d = check_domain(p.get("domain"))
     mboxes = check_int(p.get("mailboxes", 10), 1, 1000, "posta kutusu sayisi")
     quota = check_int(p.get("quota_mb", 10240), 100, 1024 * 1024, "toplam kota")
-    defq = check_int(p.get("def_quota_mb", 2048), 10, quota, "varsayilan kota")
+    # max_quota_mb: posta kutusu başına üst sınır (paketteki kişi başı kota); yoksa toplam kota
+    maxq = check_int(p.get("max_quota_mb") or quota, 10, quota, "posta kutusu basina kota")
+    defq = check_int(min(int(p.get("def_quota_mb") or 2048), maxq), 10, maxq, "varsayilan kota")
     body = {"domain": d, "description": str(p.get("description", ""))[:100],
-            "aliases": 400, "mailboxes": mboxes, "defquota": defq, "maxquota": quota,
+            "aliases": 400, "mailboxes": mboxes, "defquota": defq, "maxquota": maxq,
             "quota": quota, "active": 1, "rl_value": "", "rl_frame": "s", "backupmx": 0,
             "relay_all_recipients": 0, "restart_sogo": 1}
     _check_result(api("POST", "add/domain", body))
@@ -214,6 +216,8 @@ def a_mail_domain_edit(p):
         attr["mailboxes"] = check_int(p["mailboxes"], 1, 1000, "posta kutusu sayisi")
     if "quota_mb" in p:
         attr["quota"] = attr["maxquota"] = check_int(p["quota_mb"], 100, 1024 * 1024, "kota")
+    if p.get("max_quota_mb"):
+        attr["maxquota"] = check_int(p["max_quota_mb"], 10, attr.get("quota") or 1024 * 1024, "posta kutusu basina kota")
     if "def_quota_mb" in p:
         attr["defquota"] = check_int(p["def_quota_mb"], 10, 1024 * 1024, "varsayilan kota")
     _check_result(api("POST", "edit/domain", {"items": [d], "attr": attr}))

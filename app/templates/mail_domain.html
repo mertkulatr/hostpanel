@@ -13,7 +13,7 @@
       <label class="field"><span>Adres</span><div class="prefixed"><input name="local_part" required pattern="[A-Za-z0-9._+\-]{1,64}" placeholder="info" autocomplete="off"><span>@{{ d }}</span></div></label>
       <label class="field"><span>Ad Soyad</span><input name="name" maxlength="100"></label>
       <label class="field"><span>Şifre (boş = otomatik)</span><div class="prefixed"><input name="password" type="text" minlength="8" autocomplete="new-password" data-pw><button type="button" class="btn ghost xs" data-genpw title="Şifre üret">{{ icon("refresh") }}</button></div></label>
-      <label class="field"><span>Kota (MB)</span><input name="quota_mb" type="number" value="{{ (dom.def_quota / 1048576)|int or 2048 }}" min="0"></label>
+      <label class="field"><span>Kota (MB)</span><input name="quota_mb" type="number" value="{{ cap or (dom.def_quota / 1048576)|int or 2048 }}" min="{{ 1 if cap else 0 }}"{% if cap %} max="{{ cap }}"{% endif %}>{% if cap %}<small class="muted">Paketinizde posta kutusu başına en fazla {{ cap }} MB</small>{% endif %}</label>
       <button class="btn primary">{{ icon("plus") }} Oluştur</button>
     </form></details>
     {% else %}<span class="badge warn" title="Paketinizdeki posta kutusu hakkı doldu">Hak doldu</span>{% endif %}</div>
@@ -28,7 +28,7 @@
       <form method="post" action="/mail/{{ d }}/mailboxes/edit"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="username" value="{{ b.username }}">
         <label class="field"><span>Ad</span><input name="name" value="{{ b.name }}"></label>
         <label class="field"><span>Yeni şifre (boş = değişmez)</span><input name="password" type="text" minlength="8" autocomplete="new-password"></label>
-        <label class="field"><span>Kota (MB)</span><input name="quota_mb" type="number" min="0" value="{{ (b.quota / 1048576)|int }}"></label>
+        <label class="field"><span>Kota (MB)</span><input name="quota_mb" type="number" min="{{ 1 if cap else 0 }}"{% if cap %} max="{{ cap }}"{% endif %} value="{{ (b.quota / 1048576)|int }}">{% if cap %}<small class="muted">En fazla {{ cap }} MB</small>{% endif %}</label>
         <label class="check"><input type="checkbox" name="active" value="1" {% if b.active %}checked{% endif %}> Etkin</label>
         <button class="btn sm">Kaydet</button></form>
       <form method="post" action="/mail/{{ d }}/mailboxes/delete"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="username" value="{{ b.username }}">

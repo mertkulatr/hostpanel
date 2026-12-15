@@ -72,8 +72,9 @@ def mail_domain(request: Request, domain: str):
         status = call("mail_status")
     except (RuntimeError, OSError) as e:
         return redirect("/mail", err=str(e))
+    o = A.owner("maildomain", d)
     return render(request, "mail_domain.html", u, d=d, dom=doms[d], boxes=boxes,
-                  aliases=aliases, dns=dns, ms=status)
+                  aliases=aliases, dns=dns, ms=status, cap=A.box_cap(A.get(o)) if o else 0)
 
 
 @router.post("/mail/{domain}/edit")
@@ -89,7 +90,9 @@ def domain_edit(request: Request, domain: str, csrf: str = Form(""), mailboxes: 
         except (A.AccountError, RuntimeError, OSError) as e:
             return redirect(f"/mail/{d}", err=str(e))
         return act(request, u, "mail_domain_edit", d, "Alan adı ayarları kaydedildi", f"/mail/{d}",
-                   domain=d, def_quota_mb=min(def_quota_mb, quota_mb), active=(active == "1"))
+                   domain=d, def_quota_mb=min(def_quota_mb, quota_mb,
+                                              A.box_cap(A.get(A.owner("maildomain", d))) or quota_mb),
+                   active=(active == "1"))
     return act(request, u, "mail_domain_edit", d, "Alan adı ayarları kaydedildi", f"/mail/{d}",
                domain=d, mailboxes=mailboxes, quota_mb=quota_mb, def_quota_mb=def_quota_mb,
                active=(active == "1"))
@@ -118,10 +121,13 @@ def box_add(request: Request, domain: str, csrf: str = Form(""), local_part: str
     import secrets
     pw = password or secrets.token_urlsafe(12)
     try:
+        o = A.owner("maildomain", d)
+        if o:
+            A.check_box_quota(A.get(o), quota_mb)
         r = call("mail_mailbox_add", domain=d, local_part=local_part.strip().lower(), name=name,
                  password=pw, quota_mb=quota_mb)
         audit(u["username"], request, "mail_mailbox_add", r["username"])
-    except (RuntimeError, OSError) as e:
+    except (A.AccountError, RuntimeError, OSError) as e:
         return redirect(f"/mail/{d}", err=str(e))
     sid = put_secret(u, {"title": "Posta kutusu oluşturuldu", "items": [
         ("E-posta", r["username"]), ("Şifre", pw), ("IMAP", f"{_host()}:993 (SSL)"),
@@ -148,6 +154,12 @@ def box_edit(request: Request, domain: str, csrf: str = Form(""), username: str 
         params["password"] = password
     if quota_mb.strip():
         params["quota_mb"] = quota_mb.strip()
+        o = A.owner("maildomain", d)
+        try:
+            if o:
+                A.check_box_quota(A.get(o), quota_mb.strip())
+        except A.AccountError as e:
+            return redirect(f"/mail/{d}", err=str(e))
     return act(request, u, "mail_mailbox_edit", username, f"{username} güncellendi",
                f"/mail/{d}", **params)
 
