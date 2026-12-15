@@ -80,8 +80,6 @@
     <div class="border-t border-neutral">
         <div class="container flex flex-col items-center justify-between gap-3 py-5 text-xs text-base/50 md:flex-row">
             <span>{{ __('general.copyright', ['year' => date('Y'), 'app_name' => config('app.name')]) }}</span>
-            {{-- Paymenter açık kaynaklıdır; bu bağlantıyı korumak projeye saygıdır. --}}
-            <a href="https://paymenter.org" target="_blank" rel="noopener" class="hover:text-base">{{ __('general.powered_by') }} Paymenter</a>
         </div>
     </div>
 </footer>
