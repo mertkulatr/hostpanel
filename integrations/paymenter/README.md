@@ -152,3 +152,22 @@ hesabın `mail_mb` değeri olur: site kotası web diskinin tamamıdır, e-posta 
 - Promosyon kodu ve düğmeler `Others/Yonetim/Siparis.php` içinde Livewire `call` kancasıyla çalışır (çekirdeğe dokunmaz). Kod sayfada denenir, indirimli tutar gösterilir ve ürün eklenince sepete uygulanır.
 - Hostpanel ürünü açılınca (`createServer`) Hostpanel'den `/accounts/{u}/dns` alınır ve müşteriye "DNS kayıtları: alan adı" destek talebi açılır. Bölüm web için "Web Destek", yalnızca e-posta için "Mail Destek" olur. Talep ilk yöneticinin adıyla yazılır ve hizmet başına bir kez açılır (`hp_dns_bileti` özelliği).
 
+
+## Zam ve Fiyatlandırma (2026-12-15)
+
+Paymenter yenileme faturasını ürünün güncel fiyatından değil, hizmete kayıtlı fiyattan keser; ürün fiyatını
+değiştirmek yalnızca yeni satışları etkiler. Yönetim menüsündeki **Zam ve Fiyatlandırma** sayfası
+(`Others/Yonetim/Admin/Pages/ZamFiyatlandirma.php`, mantık `Others/Yonetim/Zam.php`) mevcut hizmetlerin
+fiyatını topluca günceller:
+
+- Kapsam: kategori, ürün, fatura dönemi, para birimi ve hizmet durumu (boş = hepsi).
+- Yöntem: yüzde zam (eksi = indirim), sabit tutar ekleme (para birimi seçilir) ya da ürünün güncel
+  fiyatına eşitleme (seçenekler, kupon ve vergi dahil; planın o para biriminde fiyatı yoksa hizmet atlanır).
+- İsteğe bağlı: yüzde yönteminde ürün plan fiyatları da aynı oranda artar (döviz otomatikse yalnız TL
+  artırılır, USD/EUR kurdan yeniden üretilir); ödenmemiş ve hiç ödeme alınmamış yenileme faturalarının
+  tutarı da güncellenir.
+- Önce **Önizle** ile hizmet bazında eski/yeni fiyat gösterilir, **Zammı uygula** yalnızca önizlenen seçimi
+  uygular. Önizlemeden sonra elle değiştirilmiş hizmetlere dokunulmaz.
+- Her işlem `storage/app/yonetim-zam/` altına kaydedilir; **Geçmiş** bölümünden geri alınabilir (sonradan elle
+  değiştirilen kayıtlar atlanır).
+- Yetki: `admin.services.update`; ürün fiyatı seçeneği için ayrıca `admin.products.update`.
