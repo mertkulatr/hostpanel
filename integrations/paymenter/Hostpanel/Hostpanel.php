@@ -142,7 +142,8 @@ class Hostpanel extends Server
         $mail = in_array('mail', $sv, true);
         $kapali = fn (string $neden) => ['disabled' => true, 'required' => false, 'hint' => $neden];
 
-        return [
+        // pasif alan zorunlu ve doğrulamalı kalmaz (dizi birleştirmede soldaki 'required' korunduğu için burada düzeltilir)
+        return array_map(fn ($a) => empty($a['disabled']) ? $a : array_merge($a, ['required' => false, 'validation' => 'nullable']), [
             [
                 'name' => 'role',
                 'type' => 'select',
@@ -216,7 +217,7 @@ class Hostpanel extends Server
                 'default' => '8.3',
                 'required' => true,
             ],
-        ];
+        ]);
     }
 
     public function getCheckoutConfig()
