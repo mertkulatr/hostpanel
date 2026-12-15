@@ -139,3 +139,13 @@ if (Illuminate\Support\Facades\Schema::hasTable('notifications')) {
     }
     if ($n) echo "eski bildirim: $n\n";
 }
+
+// Müşteri bilgisi: vergi dairesi ve vergi no / TC kimlik no (isteğe bağlı, faturada "Fatura Sahibi" altında görünür)
+foreach (['tax_office' => ['Vergi dairesi', 'Kurumsal fatura için vergi dairesi.'],
+          'tax_number' => ['Vergi no / TC kimlik no', 'Kurumsal ise vergi numarası, bireysel ise TC kimlik numarası.']] as $k => [$ad, $aciklama]) {
+    if (!DB::table('custom_properties')->where('model', App\Models\User::class)->where('key', $k)->exists()) {
+        DB::table('custom_properties')->insert(['name' => $ad, 'description' => $aciklama, 'key' => $k, 'type' => 'string',
+            'model' => App\Models\User::class, 'validation' => 'nullable|max:100', 'allowed_values' => null,
+            'non_editable' => 0, 'required' => 0, 'show_on_invoice' => 1]);
+    }
+}

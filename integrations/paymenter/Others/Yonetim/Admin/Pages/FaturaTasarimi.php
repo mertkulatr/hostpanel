@@ -89,17 +89,17 @@ class FaturaTasarimi extends Page implements HasForms
                     TextInput::make('fatura_marka')->label('Marka adı (logo yoksa)')->placeholder((string) config('settings.company_name'))->maxLength(60)->disabled(!$yaz),
                     TextInput::make('fatura_slogan')->label('Logo altı yazı')->placeholder('Ör. Web Hosting ve E-posta Hizmetleri')->maxLength(80)->disabled(!$yaz),
                     ColorPicker::make('fatura_renk')->label('Ana renk (başlıklar)')->disabled(!$yaz),
-                    ColorPicker::make('fatura_vurgu')->label('Vurgu rengi (tablo çizgileri, köşe)')->disabled(!$yaz),
+                    ColorPicker::make('fatura_vurgu')->label('Vurgu rengi (tablo başlık çizgisi)')->disabled(!$yaz),
                     TextInput::make('fatura_imza_ad')->label('İmza altındaki ad')->maxLength(60)->disabled(!$yaz),
-                    Toggle::make('fatura_damga')->label('Ödenen/iptal faturalarda "ÖDENDİ / İPTAL" damgası')->disabled(!$yaz)->inline(false),
+                    Toggle::make('fatura_damga')->label('Sağ üst köşede durum şeridi (ÖDENDİ / ÖDENMEDİ / İPTAL)')->disabled(!$yaz)->inline(false),
                 ]),
                 Section::make('Bilgiler')->columns(2)->schema([
                     Textarea::make('fatura_saglayan')->label('Hizmeti sağlayan')->rows(7)->disabled(!$yaz)
                         ->placeholder("Firma Adı\nAdres\nTelefon\nE-posta: ...\nVergi Dairesi: ...\nVergi No: ...")
                         ->helperText('Her satır ayrı yazılır, ilk satır kalın. Boşsa Ayarlar > Fatura\'daki "Fatura adresi" kullanılır.'),
-                    Textarea::make('fatura_odeme')->label('Ödeme koşulları')->rows(7)->disabled(!$yaz)
+                    Textarea::make('fatura_odeme')->label('Banka / ödeme bilgileri')->rows(7)->disabled(!$yaz)
                         ->placeholder("Ödeme Şekli: Havale/EFT\nBanka: ...\nIBAN: TR..")
-                        ->helperText('Toplamların sağında görünür. Boşsa bölüm gösterilmez.'),
+                        ->helperText('Ödenmemiş faturalarda "Ödeme Yapabileceğiniz Banka Bilgileri" başlığıyla, Fatura Sahibi\'nin yanında görünür. Boşsa bölüm gösterilmez.'),
                     Grid::make(2)->columnSpanFull()->schema([
                         TextInput::make('fatura_proforma_baslik')->label('Proforma belge başlığı')->required()->maxLength(40)->disabled(!$yaz),
                         TextInput::make('fatura_baslik')->label('Fatura belge başlığı')->required()->maxLength(40)->disabled(!$yaz),

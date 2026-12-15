@@ -171,3 +171,16 @@ fiyatını topluca günceller:
 - Her işlem `storage/app/yonetim-zam/` altına kaydedilir; **Geçmiş** bölümünden geri alınabilir (sonradan elle
   değiştirilen kayıtlar atlanır).
 - Yetki: `admin.services.update`; ürün fiyatı seçeneği için ayrıca `admin.products.update`.
+
+## Fatura görünümü ve güncel müşteri bilgisi (2026-12-15)
+
+- Fatura belgesi (`Others/Yonetim/resources/views/fatura-belge.blade.php`, PDF ve müşteri paneli aynı) klasik hosting
+  faturası düzeninde: logo + firma bilgisi, sağ üst köşede durum şeridi (ÖDENDİ / ÖDENMEDİ / İPTAL), gri başlık
+  kutusunda fatura no ve tarihler, Fatura Sahibi ve (ödenmemişse) banka bilgileri, Açıklama/Toplam tablosu
+  (Ara Toplam, KDV, Kredi, Toplam; vergili kalemler `*`), ödemelerin listelendiği **Defter** ve Bakiyeniz.
+  Müşteri panelindeki ayrı işlemler tablosu kaldırıldı (ödemeler belgedeki Defter'de).
+- Müşteri bilgisine isteğe bağlı **Vergi dairesi** (`tax_office`) ve **Vergi no / TC kimlik no** (`tax_number`)
+  alanları eklenir (`lang/apply-mail-tr.php`, her kurulumda yoksa oluşturur); faturada Fatura Sahibi altında görünür.
+- Paymenter fatura keserken müşteri bilgisinin kopyasını (snapshot) alır. Müşteri adını, adresini veya vergi bilgisini
+  değiştirince **ödenmemiş** faturalarının kopyası güncel bilgiyle yenilenir (`Fatura::kaydet`, `bekleyenleriYenile`);
+  ödenmemiş faturada Fatura Sahibi her zaman güncel bilgiden çizilir. Ödenmiş faturalar kesildiği andaki bilgiyle kalır.
