@@ -158,5 +158,11 @@ return [
         ['name' => 'social_facebook', 'label' => 'Facebook adresi', 'type' => 'text', 'default' => ''],
         ['name' => 'social_linkedin', 'label' => 'LinkedIn adresi', 'type' => 'text', 'default' => ''],
         ['name' => 'social_youtube', 'label' => 'YouTube adresi', 'type' => 'text', 'default' => ''],
+            // --- Onay pencereleri (boş bırakılırsa varsayılan metin) ---
+        ['name' => 'onay_iptal_metni', 'label' => 'Hizmet iptali: yasal bilgilendirme metni', 'type' => 'textarea', 'default' => '',
+            'description' => 'İptal onay penceresinde gösterilir. Boş bırakılırsa veri silme, yedek ve iade koşullarını anlatan varsayılan metin kullanılır.'],
+        ['name' => 'onay_iptal_kutu', 'label' => 'Hizmet iptali: onay kutusu metni', 'type' => 'text', 'default' => '',
+            'description' => 'Müşterinin işaretlemeden iptal edemeyeceği kutunun yazısı.'],
+        ['name' => 'onay_genel_metni', 'label' => 'Diğer onay pencereleri: bilgilendirme metni', 'type' => 'textarea', 'default' => ''],
     ],
 ];

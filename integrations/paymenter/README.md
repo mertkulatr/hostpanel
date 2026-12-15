@@ -140,3 +140,6 @@ hesabın `mail_mb` değeri olur: site kotası web diskinin tamamıdır, e-posta 
   üstünde kur şeridi ve ₺ / $ / € düğmeleri; seçilen para biriminde fiyatlar gösterilir, hizmet ücretlerinin yanında yaklaşık karşılığı yazar.
 - **Bildirimler:** Hesabım > Bildirimler tercih metinleri ve eskiden İngilizce oluşmuş zil bildirimleri Türkçeleştirildi; "Free" → "Ücretsiz".
 
+- **Onay pencereleri:** Tarayıcının "Are you sure?" kutusu yerine sayfa içi onay penceresi açılır; her onayda kısa bir bilgilendirme
+  metni bulunur. Hizmet iptalinde veri silme / yedek / iade bilgilendirmesi gösterilir ve müşteri "okudum, kabul ediyorum" kutusunu
+  işaretlemeden iptal edemez. Metinler Görünüm > Temalar > Hostpanel ayarlarından değiştirilebilir (boşsa varsayılan metin).
