@@ -9,7 +9,7 @@ tar czf "/root/paymenter-pre-hp-$ts.tgz" -C "$P" extensions themes lang app/Mode
 
 rm -rf "$P/extensions/Servers/Hostpanel"; cp -r "$H/Hostpanel" "$P/extensions/Servers/"
 for g in HavaleEFT Iyzico PayTR; do rm -rf "$P/extensions/Gateways/$g"; cp -r "$H/Gateways/$g" "$P/extensions/Gateways/"; done
-for o in SiteEditor Yonetim; do rm -rf "$P/extensions/Others/$o"; cp -r "$H/Others/$o" "$P/extensions/Others/"; done
+for o in SiteEditor Yonetim Yasal; do rm -rf "$P/extensions/Others/$o"; cp -r "$H/Others/$o" "$P/extensions/Others/"; done
 
 # Tema: varsayılan temanın kopyası + Hostpanel dosyaları
 rm -rf "$P/themes/hostpanel"; cp -r "$P/themes/default" "$P/themes/hostpanel"; cp -r "$H/theme/hostpanel/." "$P/themes/hostpanel/"
@@ -36,5 +36,8 @@ cd "$P"
 npm run build hostpanel >/dev/null
 chown -R www-data:www-data public/hostpanel public/marka
 sudo -u www-data php artisan optimize:clear >/dev/null
+# eklentiler etkin + yeni tablolar (ör. Yasal metinler)
+t=$(mktemp --suffix=.php); cp "$H/lang/eklentiler.php" "$t"; chmod 644 "$t"
+sudo -u www-data php "$t" "$P"; rm -f "$t"
 systemctl restart paymenter php8.3-fpm 2>/dev/null || true
 echo "Tamam: eklentiler, tema ve Türkçe güncellendi. (Boş sunucuya tam kurulum için kur.sh; ilk kurulumda bir kez lang/kur-ayarlar.php ve lang/setup-hosting.php çalışır.)"

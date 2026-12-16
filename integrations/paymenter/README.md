@@ -193,3 +193,20 @@ fiyatını topluca günceller:
 - **SEO (`Others/Yonetim/Seo.php`, tema `layouts/app.blade.php`):** sayfa başına başlık ve açıklama (ürün/kategori açıklaması, Site düzenleyici "Arama motoru açıklaması", Tema > SEO ayarları), kanonik adres, robots (yalnızca ana sayfa, kategori, ürün ve site sayfaları dizine girer; panel, sepet, ödeme, yönetim noindex), Open Graph + Twitter kartı, JSON-LD (Organization, WebSite, BreadcrumbList, Product/Offer), Google/Bing/Yandex doğrulama kodları. `/sitemap.xml` ve `/robots.txt` uygulamadan üretilir (kurulumda `public/robots.txt` /root altına taşınır).
 - **Marka:** `marka/` klasörü `public/marka`'ya kopyalanır: HostPanel simgesi (favicon.svg, 32/192/512 PNG, apple-touch-icon), paylaşım görseli `og.png` (1200×630), `site.webmanifest`. Ayarlar'da logo yüklenmemişse menüde ve alt bilgide HostPanel simgesi ve iki renkli "HostPanel" yazısı görünür.
 - Başlık yapısı: ürün sayfasında ürün adı h1; kahraman bloğu olmayan site sayfalarında sayfa başlığı h1; görsellerde alt metni ve geç yükleme; "İçeriğe geç" bağlantısı.
+
+## Yasal metinler ve siparişte sözleşme onayı (Others/Yasal, 2026-12-16)
+
+- Altı hazır metin gelir: Hosting Hizmet Sözleşmesi, Hizmet Kullanım Politikası (kötüye kullanım / abuse), KVKK Aydınlatma Metni,
+  Kişisel Verilerin İşlenmesine İlişkin Taahhütname (veri işleyen), KVKK Politikası ve Başvuru, Çerez Politikası (`Others/Yasal/metinler`).
+  Metinler `/yasal` ve `/yasal/{adres}` sayfalarında yayımlanır, alt bilgide bağlantı olarak görünür; yazdırılabilir.
+- **Yönetim > Yasal metinler > Metinler**: metinleri zengin düzenleyiciyle düzenleme, yeni metin ekleme, yayından kaldırma,
+  "Siparişte okutup onaylat" ve "Alt bilgide göster" seçenekleri. **Firma bilgileri** düğmesi: unvan, adres, vergi bilgileri,
+  KVKK / abuse e-postası, KEP, yetkili mahkeme. Metinlerdeki `{firma_unvan}`, `{adres}`, `{kvkk_eposta}` gibi yer tutucular bu bilgilerle,
+  `{askiya_alma}`, `{silme}`, `{fatura_gun}` ise Ayarlar > Cron değerleriyle doldurulur. Eksik bilgi sitede sarı `[köşeli parantez]` olarak görünür.
+- İçeriğin metni her değiştiğinde sürüm numarası artar ve eski sürüm saklanır (`?surum=N` ile görüntülenir); yalnızca biçim değişikliği sürüm artırmaz.
+- **Sepette onay**: "Siparişte onay" işaretli metinler sepette listelenir; "Ödemeye geç"e onay vermeden basılırsa metinler sekmeli bir
+  pencerede açılır ("Okudum, kabul ediyorum" siparişi tamamlar). Sunucu tarafında da denetlenir (çekirdeğin `Cart::$tos` alanı).
+  Sipariş oluştuğunda her metin için kullanıcı, sipariş, sürüm, metnin SHA-256 özeti, IP ve tarayıcı kaydedilir.
+- **Yönetim > Yasal metinler > Onay kayıtları**: salt okunur liste; onaylanan sürüm tek tıkla açılır.
+- `install.sh` eklentiyi etkinleştirir ve tablolarını oluşturur (`lang/eklentiler.php`). Tema `cart.blade.php` sepet onay kutusunu içerir.
+- Metinler genel bir şablondur; yayımlamadan önce firma bilgilerini doldurup bir hukukçuya kontrol ettirmeniz önerilir.

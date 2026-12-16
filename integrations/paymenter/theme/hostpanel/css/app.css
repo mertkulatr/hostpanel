@@ -164,3 +164,12 @@ details.hp-faq[open] .hp-faq-icon { transform: rotate(45deg); }
 /* satır içi kodda (DNS kayıtları vb.) Tailwind prose'un eklediği ters tırnakları gösterme */
 .prose :where(code):not(:where(pre *))::before, .prose :where(code):not(:where(pre *))::after { content: none; }
 .prose :where(code):not(:where(pre *)) { overflow-wrap: anywhere; }
+/* yasal metinler: tablolar dar ekranda kayar, yer tutucu uyarısı, yazdırırken yalnızca metin */
+.hp-yasal table { display: block; overflow-x: auto; font-size: .9em; }
+.hp-yasal th, .hp-yasal td { border: 1px solid hsl(var(--color-neutral)); padding: .45rem .6rem; vertical-align: top; }
+.hp-yasal mark { background: hsl(45 100% 60% / .35); color: inherit; padding: 0 .2em; border-radius: .2em; }
+.hp-yasal ol[type="a"] { list-style-type: lower-alpha; }
+@media print {
+    header, footer, nav, .print\:hidden { display: none !important; }
+    .hp-card { border: 0 !important; box-shadow: none !important; }
+}

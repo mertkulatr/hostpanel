@@ -1,6 +1,8 @@
 @props(['compact' => false])
 @php
     $hpPages = class_exists(\Paymenter\Extensions\Others\SiteEditor\Models\Page::class) ? \Paymenter\Extensions\Others\SiteEditor\Models\Page::links('show_in_footer') : collect();
+    $hpYasal = class_exists(\Paymenter\Extensions\Others\Yasal\Models\Metin::class) && \Paymenter\Extensions\Others\Yasal\Yasal::aktif()
+        ? \Paymenter\Extensions\Others\Yasal\Models\Metin::yayinda('altbilgi') : collect();
     $hpCats = \App\Models\Category::whereNull('parent_id')->whereHas('products', fn ($q) => $q->where('hidden', false))->orderBy('sort')->limit(6)->get(['name', 'slug']);
     $hpSocial = collect(['instagram' => 'ri-instagram-line', 'x' => 'ri-twitter-x-line', 'facebook' => 'ri-facebook-circle-line', 'linkedin' => 'ri-linkedin-box-line', 'youtube' => 'ri-youtube-line'])
         ->filter(fn ($i, $k) => filled(theme('social_' . $k)));
@@ -80,6 +82,13 @@
     <div class="border-t border-neutral">
         <div class="container flex flex-col items-center justify-between gap-3 py-5 text-xs text-base/50 md:flex-row">
             <span>{{ __('general.copyright', ['year' => date('Y'), 'app_name' => config('app.name')]) }}</span>
+            @if ($hpYasal->isNotEmpty())
+            <nav aria-label="Yasal bilgiler" class="flex flex-wrap justify-center gap-x-4 gap-y-1">
+                @foreach ($hpYasal as $y)
+                <a href="{{ route('yasal.goster', $y->slug) }}" wire:navigate class="hover:text-primary">{{ $y->baslik }}</a>
+                @endforeach
+            </nav>
+            @endif
         </div>
     </div>
 </footer>
