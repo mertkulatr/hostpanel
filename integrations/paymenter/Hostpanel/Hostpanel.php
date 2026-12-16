@@ -289,6 +289,16 @@ class Hostpanel extends Server
         ];
     }
 
+    /** Ürünün sunduğu hizmetler (vitrin gruplaması için): ['web','mail'] / ['mail'] … Hostpanel ürünü değilse null. */
+    public static function urunHizmetleri(Product $urun): ?array
+    {
+        if ($urun->server?->extension !== 'Hostpanel') {
+            return null;
+        }
+
+        return self::package(ExtensionHelper::settingsToArray($urun->settings), [])['services'];
+    }
+
     /** Alan adından okunur, benzersiz bir kullanıcı adı: selinkula.com.tr + hizmet 12 -> selinkula12 */
     private function username(Service $service, string $domain): string
     {
