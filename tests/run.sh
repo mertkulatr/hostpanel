@@ -41,6 +41,7 @@ EOF
 down() {
   pkill -f "^python3 $T/helper.py" ; pkill -f "^/opt/hostpanel/venv/bin/python3 /opt/hostpanel/venv/bin/uvicorn main:app --app-dir $T" ; sleep 1
   rm -rf $T /opt/hostpanel/data/panel-test.db /run/hostpanel/test.sock /tmp/hp-test-conf /tmp/hp-test-update.log
+  rm -rf /var/backups/hostpanel/_deleted/*.invalid* /var/backups/hostpanel/_deleted/*.invalid-*
   for d in hptest hptest2 hpdemo hpclone hpcust1 hpcust2 hpcust1b; do rm -rf /var/backups/hostpanel/$d.invalid; rm -f /var/log/nginx/$d.invalid.*; done
   [ "${1:-}" = quiet ] || echo "test ortami kaldirildi"
 }

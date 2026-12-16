@@ -16,6 +16,8 @@
         }
     }
     $hpOzellik = $service->product->upgradableConfigOptions()->count() > 0;
+    // paket düşürme yalnızca yenilemeye birkaç gün kala açılır
+    $hpDusTarih = $hpUrun ? $hpSinif::dusurmeTarihi($service) : null;
     $hpAktif = $service->status == 'active' && !$hpBekleyenYukseltme;
     // eklentinin kendi "Hostpanel'e giriş" düğmesi İşlemler'de ayrıca gösterildiği için tekrar edilmez
     $hpDigerDugmeler = collect($buttons)->reject(fn ($b) => $hpUrun && str_contains($b['url'] ?? '', '/hostpanel'))->values();
@@ -130,7 +132,8 @@
                     @endif
                     @foreach ([
                         ['yukselt', 'Paket yükseltme', 'ri-arrow-up-circle-line', $hpYonler['yukselt'] > 0, 'Daha büyük bir paket tanımlı değil'],
-                        ['dusur', 'Paket düşürme', 'ri-arrow-down-circle-line', $hpYonler['dusur'] > 0, 'Daha küçük bir paket tanımlı değil'],
+                        ['dusur', 'Paket düşürme', 'ri-arrow-down-circle-line', $hpYonler['dusur'] > 0 && !$hpDusTarih,
+                            $hpDusTarih ? 'Paket düşürme yenileme tarihinize ' . $hpSinif::DUSURME_GUN . ' gün kala açılır: ' . $hpDusTarih->translatedFormat('d F Y') . ' tarihinden itibaren' : 'Daha küçük bir paket tanımlı değil'],
                         ['ozellik', 'Mevcut paketin özelliklerini değiştir', 'ri-equalizer-line', $hpOzellik, 'Bu pakette değiştirilebilir özellik tanımlı değil'],
                     ] as [$hpMod, $hpEtiket, $hpIkon, $hpVar, $hpNeden])
                         @if($hpAktif && $hpVar)
@@ -141,6 +144,9 @@
                         @else
                         <span class="{{ $hpDugme }} opacity-50 cursor-not-allowed" title="{{ $hpAktif ? $hpNeden : 'Hizmet aktif değil ya da bekleyen bir değişiklik var' }}">
                             <x-dynamic-component :component="$hpIkon" class="size-5" /> {{ $hpEtiket }}
+                            @if($hpMod === 'dusur' && $hpDusTarih && $hpAktif && $hpYonler['dusur'] > 0)
+                            <span class="ms-auto text-xs font-normal">{{ $hpDusTarih->translatedFormat('d M Y') }} itibarıyla</span>
+                            @endif
                         </span>
                         @endif
                     @endforeach

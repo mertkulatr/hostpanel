@@ -69,13 +69,18 @@
                         <div style="font-weight:600">Bu pakete geçilemez:</div>
                         <ul>@foreach($kontrol['sorunlar'] as $m)<li>{{ $m }}</li>@endforeach</ul>
                     </div>
-                    @if($kontrol['site_sil'] > 0)
+                    @if($kontrol['site_sil'] > 0 && $silSonra && $silSonra['uygun'])
+                    @php($hepsi = $kontrol['site_sil'] >= count($kontrol['siteler']))
                     <div class="hp-pd-uyari">
-                        <div style="font-weight:600">{{ $kontrol['site_sil'] >= count($kontrol['siteler']) ? 'Geçiş için bu siteler silinmeli' : 'Geçiş için en az ' . $kontrol['site_sil'] . ' site silinmeli' }}</div>
-                        <div class="hp-pd-soluk" style="font-size:.8125rem">Silinen sitenin dosyaları ve veritabanı dökümleri Hostpanel sunucusunda yedek klasörüne (_deleted) arşivlenir. E-postalar etkilenmez.</div>
+                        <div style="font-weight:600">{{ $hepsi ? 'Bu pakete geçerken şu siteler silinir' : 'Silinecek siteyi seçin (en az ' . $kontrol['site_sil'] . ')' }}</div>
                         @foreach($kontrol['siteler'] as $d)
-                            <livewire:hostpanel.site-sil :service-id="$hizmet->id" :domain="$d" :yonetim="true" :key="'hp-ss-' . $hizmet->id . '-' . $d" />
+                            <label style="display:flex;align-items:center;gap:.5rem;margin-top:.35rem">
+                                <x-filament::input.checkbox wire:model.live="silinecek" value="{{ $d }}" :disabled="$hepsi" />
+                                <span style="font-weight:600">{{ $d }}</span>
+                            </label>
                         @endforeach
+                        <div class="hp-pd-soluk" style="font-size:.8125rem;margin-top:.35rem">Siteler ancak paket değişikliği uygulanırken, yeni paketin sığdığı denetlendikten sonra silinir. Dosyalar ve veritabanı dökümleri Hostpanel sunucusunda yedek klasörüne (_deleted) arşivlenir. E-postalar etkilenmez.</div>
+                        @if($secimle && !$secimle['uygun'])<div class="hp-pd-hata" style="margin-top:.35rem">{{ implode(' ', $secimle['sorunlar']) }}</div>@endif
                     </div>
                     @endif
                 @endif
@@ -91,10 +96,20 @@
         </div>
 
         <x-slot name="footerActions">
+            @php($silMod = $kontrol && !$kontrol['uygun'] && $kontrol['site_sil'] > 0 && $silSonra && $silSonra['uygun'])
+            @if($silMod)
+            <x-filament::button color="danger" icon="heroicon-o-trash" wire:click="uygula" wire:loading.attr="disabled"
+                wire:confirm="{{ 'Seçilen siteler (' . implode(', ', $silinecek) . ') silinecek ve paket ' . $secili->name . ' olarak değiştirilecek. Devam edilsin mi?' }}"
+                :disabled="!$secimle || !$secimle['uygun'] || !$planVar">
+                <span wire:loading.remove wire:target="uygula">Web sitesini sil ve paketi değiştir</span>
+                <span wire:loading wire:target="uygula">Uygulanıyor…</span>
+            </x-filament::button>
+            @else
             <x-filament::button wire:click="uygula" wire:loading.attr="disabled" :disabled="!$secili || ($kontrol && !$kontrol['uygun']) || !$planVar">
                 <span wire:loading.remove wire:target="uygula">Paketi değiştir</span>
                 <span wire:loading wire:target="uygula">Uygulanıyor…</span>
             </x-filament::button>
+            @endif
             <x-filament::button color="gray" x-on:click="close">Vazgeç</x-filament::button>
         </x-slot>
     </x-filament::modal>

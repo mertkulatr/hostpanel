@@ -146,7 +146,8 @@ def get_account(request, actor, b, username: str):
 def update_account(request, actor, b, username: str):
     t = _acc(actor, username)
     t = A.update(actor, t, b.get("disk_mb"), b.get("max_sites"), b.get("max_mailboxes"), b.get("email"),
-                 b.get("name"), b.get("note"), b.get("mail_mb"), b.get("services"), b.get("mailbox_mb"))
+                 b.get("name"), b.get("note"), b.get("mail_mb"), b.get("services"), b.get("mailbox_mb"),
+                 drop_sites=b.get("delete_sites") if isinstance(b.get("delete_sites"), list) else None)
     if b.get("password"):
         A.set_password(actor, t, b["password"])
     # pakete yeni eklenen hizmet için alan adının sitesi / e-postası açılır (ör. e-posta paketi -> web paketi)
@@ -162,6 +163,8 @@ def update_account(request, actor, b, username: str):
         for m in made:
             _log(actor, request, "account_update", f"{t['username']} {m}")
         t = A.get(t["id"])
+    for d_ in (b.get("delete_sites") or []) if isinstance(b.get("delete_sites"), list) else []:
+        _log(actor, request, "site_delete", f"{t['username']} {d_} (paket değişikliği)")
     _log(actor, request, "account_update", t["username"])
     return {"account": _view(t), "warnings": warnings}
 

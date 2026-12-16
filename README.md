@@ -136,6 +136,7 @@ nginx :443 ─► uvicorn 127.0.0.1:8000  (app/, kullanıcı: hostpanel, yetkisi
 
 ### 2.12.2 (2026-12-15)
 - API: `DELETE /api/v1/accounts/{kullanıcı}/sites/{alan}` — hesabın sitesini kaldırır (paket düşürmeden önce). Dosyalar ve veritabanı dökümleri `yedek klasörü/_deleted` altına arşivlenir; döküm alınamazsa site silinmez (2.12.3).
+- API: `PATCH /api/v1/accounts/{kullanıcı}` gövdesinde `"delete_sites": ["alan.com"]` — paket değişikliğiyle birlikte site silme. Yeni paket bu siteler yokmuş gibi denetlenir; sığmıyorsa hiçbir şey silinmez, sığıyorsa siteler arşivlenip silinir ve paket uygulanır (2.12.4).
 - Posta kutusu hakkı düşürülürken (`PATCH /accounts`, `max_mailboxes`) e-posta alan adlarına ayrılmış ama kullanılmayan kutu hakları geri alınır; yalnızca gerçekten var olan posta kutuları yeni sınırı aşarsa reddedilir (2.12.3).
 - API: `POST /api/v1/accounts/{kullanıcı}/dns` — hesabın sitelerine (A) ve e-posta alan adlarına (MX, SPF, DMARC, DKIM, autodiscover) girilecek DNS kayıtları; DKIM anahtarı yoksa üretilir.
 - Paymenter: hizmet açılınca müşteriye bu kayıtları içeren "DNS kayıtları" destek talebi otomatik açılır (hizmet başına bir kez).

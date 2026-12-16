@@ -36,6 +36,12 @@ use Illuminate\Support\Facades\Route;
 class Hostpanel extends Server
 {
     /** Hesap türleri (settings tablosunda JSON). Anahtarı değişmez; ürünler türü bu anahtarla seçer. */
+    /** Müşteri paket düşürmeyi ancak yenileme tarihine bu kadar gün kala yapabilir (yükseltme her zaman açık). */
+    public const DUSURME_GUN = 30;
+
+    /** Paket değişikliği uygulanınca silinecek siteler (hizmet özelliği; JSON: product_id, siteler, zaman). */
+    public const SILINECEK = 'hostpanel_silinecek_siteler';
+
     public const TURLER_ANAHTAR = 'hostpanel_hesap_turleri';
 
     public const VARSAYILAN_TURLER = [
@@ -80,12 +86,12 @@ class Hostpanel extends Server
         return ['key' => $key ?: 'customer', 'label' => $key ?: 'customer', 'role' => $key === 'reseller' ? 'reseller' : 'customer',
             'services' => ['web', 'mail']];
     }
-    private function request(string $method, string $path, array $data = [])
+    private function request(string $method, string $path, array $data = [], int $timeout = 180)
     {
         $host = rtrim((string) $this->config('host'), '/');
         $req = Http::withToken((string) $this->config('api_key'))
             ->acceptJson()
-            ->timeout(180);
+            ->timeout($timeout);
         $url = $host . '/api/v1' . $path;
         $response = match ($method) {
             'get' => $req->get($url, $data),
@@ -459,7 +465,16 @@ class Hostpanel extends Server
                 in_array('mail', $sv, true) && (!in_array('web', $sv, true) || (bool) self::opt('mail', $settings, $properties, false)) ? 'mail' : null,
             ]));
         }
-        $r = $this->request('patch', '/accounts/' . rawurlencode($this->user($properties)), $body);
+        // paket değişikliğiyle silinmesi onaylanan siteler: yalnızca bu paket uygulanırken ve yeni paket
+        // siteleri gerçekten almıyorsa gönderilir. Hostpanel önce yeni paketin sığdığını denetler, sonra siler.
+        $sil = $service->properties()->where('key', self::SILINECEK)->exists()
+            ? self::silinecekler($service, $pkg, $this->hesap($service, $settings, $properties)) : [];
+        if ($sil) {
+            $body['delete_sites'] = $sil;
+        }
+        $r = $this->request('patch', '/accounts/' . rawurlencode($this->user($properties)), $body, $sil ? 900 : 180);
+        $service->properties()->where('key', self::SILINECEK)->delete();
+        unset(self::$hesapOnbellek[$service->id]);
         foreach ((array) ($r['warnings'] ?? []) as $w) {
             report(new Exception('Hostpanel paket değişikliği uyarısı (hizmet #' . $service->id . '): ' . $w));
         }
@@ -467,16 +482,49 @@ class Hostpanel extends Server
         return true;
     }
 
-    /**
-     * Hesabın bir sitesini kaldırır (DELETE /accounts/{kullanıcı}/sites/{alan}). Hostpanel dosyaları ve
-     * veritabanı dökümlerini yönetici için arşivler; site, veritabanları ve kotadaki payı kaldırılır.
-     */
-    public function siteSil(Service $service, $settings, $properties, string $domain): array
+    /** Paket değişikliği onaylanınca silinecek siteleri kaydeder (boş liste kaydı kaldırır). */
+    public static function silinecekKaydet(Service $service, Product $hedef, array $siteler): void
     {
-        $r = $this->request('delete', '/accounts/' . rawurlencode($this->user($properties)) . '/sites/' . rawurlencode($domain));
-        unset(self::$hesapOnbellek[$service->id]);
+        $siteler = array_values(array_unique(array_map('strval', $siteler)));
+        if (!$siteler) {
+            $service->properties()->where('key', self::SILINECEK)->delete();
 
-        return $r;
+            return;
+        }
+        $service->properties()->updateOrCreate(['key' => self::SILINECEK], [
+            'name' => 'Paket değişikliğinde silinecek siteler',
+            'value' => json_encode(['product_id' => $hedef->id, 'siteler' => $siteler, 'zaman' => time()]),
+        ]);
+    }
+
+    /**
+     * Şu an uygulanan pakette silinecek siteler. Kayıt bu pakete ait değilse, 45 günden eskiyse ya da
+     * yeni paket siteleri zaten alıyorsa hiçbir site silinmez.
+     */
+    private static function silinecekler(Service $service, array $pkg, array $hesap): array
+    {
+        $v = $service->properties()->where('key', self::SILINECEK)->value('value');
+        $k = $v ? json_decode($v, true) : null;
+        if (!is_array($k) || (int) ($k['product_id'] ?? 0) !== (int) $service->product_id || time() - (int) ($k['zaman'] ?? 0) > 45 * 86400) {
+            return [];
+        }
+        $mevcut = array_values(array_map(fn ($r) => (string) $r['domain'],
+            array_filter((array) ($hesap['resources'] ?? []), fn ($r) => ($r['type'] ?? '') === 'site')));
+        $gerek = !in_array('web', $pkg['services'], true) ? count($mevcut)
+            : ($pkg['max_sites'] > 0 ? count($mevcut) - (int) $pkg['max_sites'] : 0);
+
+        return $gerek > 0 ? array_values(array_intersect((array) ($k['siteler'] ?? []), $mevcut)) : [];
+    }
+
+    /** Müşteri paket düşürmeyi hangi tarihten itibaren yapabilir; şu an yapabiliyorsa null. */
+    public static function dusurmeTarihi(Service $service): ?\Carbon\Carbon
+    {
+        if (!$service->expires_at) {
+            return null;
+        }
+        $acilis = \Carbon\Carbon::parse($service->expires_at)->subDays(self::DUSURME_GUN);
+
+        return now()->lt($acilis) ? $acilis : null;
     }
 
     /** Hizmetin Hostpanel hesabındaki siteler (alan adları); okunamazsa boş. */
@@ -521,7 +569,7 @@ class Hostpanel extends Server
      * Hizmet, hedef pakete veri kaybı olmadan geçebilir mi? Hostpanel'deki gerçek kullanım hedef paketin
      * sınırlarıyla karşılaştırılır. ['uygun' => bool, 'sorunlar' => [...], 'kullanim' => [...]|null, 'paket' => [...]]
      */
-    public static function paketKontrol(Service $service, Product $hedef, array $secim = []): array
+    public static function paketKontrol(Service $service, Product $hedef, array $secim = [], array $silinecek = []): array
     {
         // siteler: pakete geçmek için silinmesi gereken siteler (site_sil > 0 ise en az o kadarı silinmeli)
         $out = ['uygun' => true, 'sorunlar' => [], 'kullanim' => null, 'paket' => null, 'yon' => null, 'siteler' => [], 'site_sil' => 0];
@@ -553,7 +601,9 @@ class Hostpanel extends Server
             return $out;
         }
         $res = (array) ($h['resources'] ?? []);
-        $siteler = array_values(array_filter($res, fn ($r) => ($r['type'] ?? '') === 'site'));
+        $tumSiteler = array_values(array_filter($res, fn ($r) => ($r['type'] ?? '') === 'site'));
+        // paket değişikliğiyle silinecek siteler yokmuş gibi denetlenir
+        $siteler = array_values(array_filter($tumSiteler, fn ($r) => !in_array((string) $r['domain'], $silinecek, true)));
         $postalar = array_values(array_filter($res, fn ($r) => ($r['type'] ?? '') !== 'site'));
         $mb = fn ($b) => (float) $b / 1048576;
         $web = $mb(array_sum(array_map(fn ($r) => $r['used_bytes'] ?? 0, $siteler)));
@@ -573,8 +623,8 @@ class Hostpanel extends Server
         if (!in_array('web', $p['services'], true) && $siteler) {
             $sorun('Hesabınızda ' . count($siteler) . ' web sitesi var (' . implode(', ', array_column($siteler, 'domain'))
                 . '). Seçtiğiniz paket yalnızca e-posta içeriyor; geçmek için önce sitelerinizi kaldırmanız gerekir.');
-            $out['siteler'] = array_column($siteler, 'domain');
-            $out['site_sil'] = count($siteler);
+            $out['siteler'] = array_column($tumSiteler, 'domain');
+            $out['site_sil'] = count($tumSiteler);
         }
         if (!in_array('mail', $p['services'], true) && $postalar) {
             $sorun('Hesabınızda e-posta alan adı var (' . implode(', ', array_column($postalar, 'domain'))
@@ -598,8 +648,8 @@ class Hostpanel extends Server
             $sorun(count($siteler) . ' siteniz var, bu paket ' . $p['max_sites'] . ' site hakkı veriyor. '
                 . 'Bu pakete geçmek için en az ' . (count($siteler) - $p['max_sites']) . ' siteyi kaldırmalısınız.');
             if (!$out['site_sil']) {
-                $out['siteler'] = array_column($siteler, 'domain');
-                $out['site_sil'] = count($siteler) - $p['max_sites'];
+                $out['siteler'] = array_column($tumSiteler, 'domain');
+                $out['site_sil'] = count($tumSiteler) - $p['max_sites'];
             }
         }
         $enBuyukKutu = $mb(max(array_map(fn ($r) => $r['mailbox_max_used_bytes'] ?? 0, $postalar) ?: [0]));
@@ -760,7 +810,6 @@ class Hostpanel extends Server
     {
         \Illuminate\Support\Facades\View::addNamespace('hostpanel', __DIR__ . '/resources/views');
         \Livewire\Livewire::component('hostpanel.paket-degistir', Livewire\PaketDegistir::class);
-        \Livewire\Livewire::component('hostpanel.site-sil', Livewire\SiteSil::class);
         // Yönetim > Hizmetler > Düzenle: başlıkta "Paketi değiştir" (yalnızca Hostpanel ürünlerinde)
         \Filament\Support\Facades\FilamentView::registerRenderHook(
             \Filament\View\PanelsRenderHook::PAGE_HEADER_ACTIONS_BEFORE,
@@ -783,15 +832,32 @@ class Hostpanel extends Server
                 || $component->upgradeProduct?->server?->extension !== 'Hostpanel') {
                 return;
             }
-            $k = self::paketKontrol($component->service, $component->upgradeProduct, $method === 'doUpgrade' ? (array) $component->configOptions : []);
+            $service = $component->service;
+            $secim = $method === 'doUpgrade' ? (array) $component->configOptions : [];
+            // "Web sitesini sil ve paketi değiştir": seçilen siteler düğmeden gelir (çok adımlıda oturumda tutulur)
+            $anahtar = 'hp_silinecek.' . $service->id;
+            if (array_key_exists(0, $params)) {
+                session([$anahtar => array_values(array_intersect(array_map('strval', (array) $params[0]), self::siteler($service)))]);
+            }
+            $sil = (array) session($anahtar, []);
+            if (self::paketYonu($service, $component->upgradeProduct, $secim) === 'dusur' && ($t = self::dusurmeTarihi($service))) {
+                $component->notify('Paket düşürme, yenileme tarihinize ' . self::DUSURME_GUN . ' gün kala açılır: '
+                    . $t->translatedFormat('d F Y') . ' tarihinden itibaren yapabilirsiniz. Yükseltme her zaman yapılabilir.', 'error');
+                $returnEarly();
+
+                return;
+            }
+            $k = self::paketKontrol($service, $component->upgradeProduct, $secim, $sil);
             if (!$k['uygun']) {
                 $component->notify(implode(' ', $k['sorunlar']), 'error');
                 $returnEarly();
 
                 return;
             }
-            if ($method === 'doUpgrade' && $component->service->upgradable) {
+            if ($method === 'doUpgrade' && $service->upgradable) {
                 $component->validate();
+                // siteler şimdi silinmez: paket değişikliği uygulanırken (ödeme gerekiyorsa ödeme sonrası) silinir
+                self::silinecekKaydet($service, $component->upgradeProduct, $sil);
                 try {
                     if (self::proformayaEkle($component)) {
                         $returnEarly();
@@ -807,6 +873,7 @@ class Hostpanel extends Server
                 return;
             }
             $m = request()->query('tur');
+            session()->forget('hp_silinecek.' . $component->service->id);
             session(['hp_yukseltme_modu.' . $component->service->id => in_array($m, ['yukselt', 'dusur', 'ozellik'], true) ? $m : null]);
             if ($m === 'ozellik' && $component->step === 1 && $component->service->product->upgradableConfigOptions()->count() > 0) {
                 $component->upgrade = $component->service->product_id;

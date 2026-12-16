@@ -378,7 +378,7 @@ def _site_usage_mb():
         return {}
 
 
-def plan(acc, disk=None, mail_change=None, new_site=None, drop=None, mail_mb=None):
+def plan(acc, disk=None, mail_change=None, new_site=None, drop=None, mail_mb=None, drop_sites=()):
     """Normal müşterinin site kotalarını hesapla. Sığmazsa AccountError. {site: kota_mb}
     Ayrı e-posta alanı varsa (mail_mb > 0) siteler web diskinin tamamını paylaşır, e-posta kotaları
     e-posta diskine sığmalıdır."""
@@ -386,7 +386,7 @@ def plan(acc, disk=None, mail_change=None, new_site=None, drop=None, mail_mb=Non
     mail_mb = (acc["mail_mb"] or 0) if mail_mb is None else mail_mb
     res = resources(acc["id"])
     mail = {r["name"]: r["quota_mb"] or 0 for r in res if r["kind"] == "maildomain"}
-    sites = [r["name"] for r in res if r["kind"] == "site"]
+    sites = [r["name"] for r in res if r["kind"] == "site" and r["name"] not in drop_sites]
     if drop:
         if drop[0] == "site" and drop[1] in sites:
             sites.remove(drop[1])
@@ -527,14 +527,20 @@ def create(actor, username, email="", name="", password=None, role_="customer", 
 
 
 def update(actor, target, disk_mb=None, max_sites=None, max_mailboxes=None, email=None, name=None,
-           note=None, mail_mb=None, services=None, mailbox_mb=None):
+           note=None, mail_mb=None, services=None, mailbox_mb=None, drop_sites=None):
+    """drop_sites: paket değişikliğiyle birlikte silinecek siteler. Yeni paket bu siteler yokmuş gibi
+    denetlenir; sığmıyorsa hiçbir şey silinmez. Sığıyorsa siteler silinir (arşivlenir) ve paket uygulanır."""
     if not manageable(actor, target):
         raise AccountError("bu hesabı yönetme yetkin yok")
+    drop = sorted({norm_domain(x) for x in (drop_sites or []) if str(x).strip()})
+    for d_ in drop:
+        if owner("site", d_) != target["id"]:
+            raise AccountError(f"{d_} bu hesabın sitesi değil")
     cur_sv = (target["services"] if "services" in target.keys() else None) or "web,mail"
     sv = cur_sv if services is None else norm_services(services, get(target["parent_id"]) if target["parent_id"] else None)
     if sv != cur_sv:
         # kapsamdan çıkarılan hizmette kaynak varsa (veri kaybı olmasın diye) değiştirilmez
-        res_k = {r["kind"] for r in resources(target["id"])}
+        res_k = {r["kind"] for r in resources(target["id"]) if not (r["kind"] == "site" and r["name"] in drop)}
         for c in children(target["id"]):
             res_k |= {r["kind"] for r in resources(c["id"])}
         if "web" not in sv and "site" in res_k:
@@ -552,7 +558,7 @@ def update(actor, target, disk_mb=None, max_sites=None, max_mailboxes=None, emai
     cap = old_cap if mailbox_mb is None else _mailbox_mb(mailbox_mb)
     box_todo = _boxes_to_cap(target, old_cap, cap) if cap != old_cap else []
     # alt sınır: hesabın zaten dağıttığı paylar (yeni web/e-posta ayrımına göre)
-    res = resources(target["id"])
+    res = [r for r in resources(target["id"]) if not (r["kind"] == "site" and r["name"] in drop)]
     kids = children(target["id"])
     flex = target["role"] == "customer" and bool(d)
     # normal müşteride tek e-posta alan adı varsa onun kotası paketteki e-posta diskini izler
@@ -564,6 +570,9 @@ def update(actor, target, disk_mb=None, max_sites=None, max_mailboxes=None, emai
     mail_used = sum(r["quota_mb"] or 0 for r in mds if r is not auto_md) + sum(c["mail_mb"] or 0 for c in kids)
     web_used = sum(r["quota_mb"] or 0 for r in res if r["kind"] == "site") + sum(c["disk_mb"] or 0 for c in kids)
     alloc = allocated(target["id"])
+    if drop:
+        dq = sum(r["quota_mb"] or 0 for r in resources(target["id"]) if r["kind"] == "site" and r["name"] in drop)
+        alloc = dict(alloc, sites=alloc["sites"] - len(drop), disk=alloc["disk"] - dq)
     a = {"disk": web_used if m else web_used + mail_used, "sites": alloc["sites"], "boxes": alloc["boxes"]}
     # posta kutusu hakkı düşüyorsa: alan adlarına ayrılmış ama kullanılmayan kutu hakları geri alınır,
     # yalnızca gerçekten var olan posta kutuları sınırı aşarsa reddedilir
@@ -573,7 +582,8 @@ def update(actor, target, disk_mb=None, max_sites=None, max_mailboxes=None, emai
         a["boxes"] = b
     if m and mail_used > m:
         raise AccountError(f"e-posta disk kotası {m} MB olamaz: e-posta alan adlarına şu an {mail_used} MB ayrılmış")
-    pl = plan(target, disk=d, mail_mb=m, mail_change=(auto_md["name"], md_q) if auto_md else None) if flex else None
+    pl = plan(target, disk=d, mail_mb=m, mail_change=(auto_md["name"], md_q) if auto_md else None,
+              drop_sites=drop) if flex else None
     for want, have, label in ((d, a["disk"], "disk kotası"), (s, a["sites"], "site sayısı"),
                               (b, a["boxes"], "posta kutusu sayısı")):
         if flex and label == "disk kotası":
@@ -585,6 +595,12 @@ def update(actor, target, disk_mb=None, max_sites=None, max_mailboxes=None, emai
     email = target["email"] if email is None else email.strip().lower()[:190]
     if email and not EMAIL_RE.fullmatch(email):
         raise AccountError("geçersiz e-posta adresi")
+    if drop:
+        # denetim geçti: siteler şimdi silinir, paket güncel durumla baştan uygulanır
+        for d_ in drop:
+            remove_site(actor, target, d_)
+        return update(actor, get(target["id"]), disk_mb, max_sites, max_mailboxes, email, name, note,
+                      mail_mb, services, mailbox_mb)
     # sınır düşüyorsa kutular önce küçültülür (mailcow, kutusu sınırı aşan alan adını düşürmez)
     shrink = [x for x in box_todo if not old_cap or x[2] < old_cap]
     for dom_, user_, qmb_ in shrink:

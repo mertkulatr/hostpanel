@@ -412,6 +412,19 @@ check("web eklenince alan adinin sitesi acildi", code == 200 and [x["domain"] fo
 code, r = api("PATCH", "/accounts/hpmail1", {"domain": "hpm1." + C1, "ensure": ["web"]}, KEY)
 check("site varken tekrar acilmaz", code == 200 and len(r["account"]["resources"]) == 1, r)
 check("gecersiz kapsam reddedildi", api("PATCH", "/accounts/hpmail1", {"services": ["ftp"]}, KEY)[0] == 422)
+# paket değişikliğiyle site silme: yalnızca yeni paket sığıyorsa, önce denetim sonra silme
+HM1 = "hpm1." + C1
+code, r = api("PATCH", "/accounts/hpmail1", {"services": ["mail"], "delete_sites": ["yok." + C1]}, KEY)
+check("baskasinin/olmayan site silinemez", code == 422 and "sitesi değil" in r.get("error", ""), r)
+code, r = api("PATCH", "/accounts/hpmail1", {"services": ["mail"], "delete_sites": [HM1], "max_mailboxes": 1,
+                                             "mail_mb": 50}, KEY)
+_, g = api("GET", "/accounts/hpmail1", key=KEY)
+check("paket sigmazsa site silinmez", code == 422 and any(x["domain"] == HM1 for x in g["account"]["resources"]
+      if x["type"] == "site"), (code, r, g))
+code, r = api("PATCH", "/accounts/hpmail1", {"services": ["mail"], "delete_sites": [HM1]}, KEY)
+check("site silinip yalnizca e-postaya gecildi", code == 200 and r["account"]["services"] == ["mail"]
+      and not [x for x in r["account"]["resources"] if x["type"] == "site"], r)
+check("silinen sitenin yapilandirmasi kalkti", not os.path.exists(f"/etc/nginx/sites-enabled/{HM1}.conf"))
 for n in ("hpweb1", "hpmail1"):
     code, r = api("DELETE", f"/accounts/{n}", key=KEY)
     check(f"{n} silindi", code == 200, r)

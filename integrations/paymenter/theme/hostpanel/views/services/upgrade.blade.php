@@ -12,6 +12,18 @@
     // özellik adımında seçilen değerlerle sığma kontrolü
     $hpOzK = $hpVar && $step > 1 && $upgradeProduct ? $hpSinif::paketKontrol($service, $upgradeProduct, (array) $configOptions) : null;
     if ($hpOzK && !$hpOzK['uygun']) { $hpSecili = $hpOzK; }
+    // paket düşürme yalnızca yenilemeye DUSURME_GUN gün kala (yükseltme her zaman)
+    $hpDusTarih = $hpVar ? $hpSinif::dusurmeTarihi($service) : null;
+    $hpSeciliYon = $hpVar && $upgradeProduct && ($upgradeProduct->id != $service->product->id || $step > 1)
+        ? $hpSinif::paketYonu($service, $upgradeProduct, $step > 1 ? (array) $configOptions : []) : null;
+    $hpDusKapali = $hpDusTarih && $hpSeciliYon === 'dusur';
+    // "Web sitesini sil ve paketi değiştir": siteler silinirse pakete sığıyorsa sunulur
+    $hpSilSonra = $hpVar && $hpSecili && !$hpSecili['uygun'] && ($hpSecili['site_sil'] ?? 0) > 0
+        ? $hpSinif::paketKontrol($service, $upgradeProduct, $step > 1 ? (array) $configOptions : [], $hpSecili['siteler']) : null;
+    $hpSilMod = $hpSilSonra && $hpSilSonra['uygun'] && $service->status === 'active' && !$hpDusKapali;
+    $hpSilHepsi = $hpSilMod && $hpSecili['site_sil'] >= count($hpSecili['siteler']);
+    $hpSilSecili = $hpSilHepsi ? $hpSecili['siteler'] : array_values(array_intersect((array) session('hp_silinecek.' . $service->id, []), $hpSecili['siteler'] ?? []));
+    $hpAdim = $upgradeProduct && $upgradeProduct->upgradableConfigOptions()->count() > 0 && $step == 1 ? 'nextStep' : 'doUpgrade';
 @endphp
 <div class="container mt-8 sm:mt-14">
     <a href="{{ route('services.show', $service) }}" wire:navigate class="text-sm text-base/70 hover:underline">← {{ $service->product->name }}</a>
@@ -157,12 +169,17 @@
 
                     @if(!$hpBu)
                     @if(!$hpK['uygun'])
-                    <div class="rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-700 dark:text-red-300">
-                        <p class="flex items-center gap-1.5 font-semibold"><x-ri-error-warning-line class="size-4" /> Bu pakete şu an geçemezsiniz</p>
+                    @php $hpSadeceSite = ($hpK['site_sil'] ?? 0) > 0 && count($hpK['sorunlar']) === 1; @endphp
+                    <div class="rounded-lg border p-3 text-sm {{ $hpSadeceSite ? 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200' : 'border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300' }}">
+                        <p class="flex items-center gap-1.5 font-semibold"><x-ri-error-warning-line class="size-4" /> {{ $hpSadeceSite ? 'Bu pakete geçerken site silinmeli' : 'Bu pakete şu an geçemezsiniz' }}</p>
                         <ul class="mt-1 list-disc ps-5">@foreach($hpK['sorunlar'] as $m)<li>{{ $m }}</li>@endforeach</ul>
-                        @if(($hpK['site_sil'] ?? 0) > 0)<p class="mt-1">Bu paketi seçerseniz özet bölümünden "Web sitesini sil" ile siteyi kaldırıp geçişe devam edebilirsiniz.</p>@endif
+                        @if(($hpK['site_sil'] ?? 0) > 0)<p class="mt-1">Bu paketi seçerseniz özet bölümündeki "Web sitesini sil ve paketi değiştir" düğmesiyle geçebilirsiniz.</p>@endif
                     </div>
-                    @elseif($hpK['kullanim'])
+                    @endif
+                    @if($hpK['yon'] === 'dusur' && $hpDusTarih)
+                    <p class="flex items-start gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-sm text-amber-700 dark:text-amber-300">
+                        <x-ri-time-line class="size-4 shrink-0 mt-0.5" /> Paket düşürme {{ $hpDusTarih->translatedFormat('d F Y') }} tarihinden itibaren yapılabilir.</p>
+                    @elseif($hpK['uygun'] && $hpK['kullanim'])
                     <p class="flex items-center gap-1.5 text-sm font-medium text-green-600 dark:text-green-400"><x-ri-checkbox-circle-line class="size-4" /> Kullanımınız bu pakete sığıyor</p>
                     @endif
                     @endif
@@ -241,31 +258,58 @@
                 <span class="font-semibold text-end">{{ $this->totalToday() }}</span>
             </div>
 
+            @if($hpDusKapali)
+            <div class="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-200">
+                <p class="flex items-center gap-1.5 font-semibold"><x-ri-time-line class="size-4" /> Paket düşürme henüz açık değil</p>
+                <p class="mt-1">Daha küçük pakete geçiş, yenileme tarihinize {{ $hpSinif::DUSURME_GUN }} gün kala yapılabilir.
+                    <b>{{ $hpDusTarih->translatedFormat('d F Y') }}</b> tarihinden itibaren bu sayfadan geçebilirsiniz
+                    (yenileme: {{ \Carbon\Carbon::parse($service->expires_at)->translatedFormat('d F Y') }}). Paket yükseltme her zaman yapılabilir.</p>
+            </div>
+            @elseif($hpSilMod)
+            <div x-data="{ secili: @js($hpSilSecili), gerek: {{ (int) $hpSecili['site_sil'] }} }" class="flex flex-col gap-3">
+                <div class="rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-700 dark:text-red-300">
+                    <p class="flex items-center gap-1.5 font-semibold"><x-ri-delete-bin-line class="size-4" />
+                        {{ $hpSilHepsi ? 'Bu pakete geçerken web siteniz silinir' : 'Bu paket için en az ' . $hpSecili['site_sil'] . ' site silinmeli; silinecek siteyi seçin' }}</p>
+                    <div class="mt-2 flex flex-col gap-1.5">
+                        @foreach($hpSecili['siteler'] as $hpSite)
+                        <label class="flex items-center gap-2 rounded-md bg-background/60 px-2.5 py-1.5 text-base {{ $hpSilHepsi ? '' : 'cursor-pointer' }}">
+                            <input type="checkbox" value="{{ $hpSite }}" x-model="secili" @disabled($hpSilHepsi) class="accent-red-600 size-4">
+                            <span class="font-semibold">{{ $hpSite }}</span>
+                        </label>
+                        @endforeach
+                    </div>
+                    <ul class="mt-2 list-disc ps-5 text-xs">
+                        <li>Siteniz şimdi silinmez; yalnızca paket değişikliği uygulandığında silinir. Ödeme gerekiyorsa ödeme yapıldıktan sonra silinir, vazgeçerseniz siteniz yerinde kalır.</li>
+                        <li>Sitenin dosyaları, veritabanları ve kota payı kaldırılır. E-postalarınız etkilenmez.</li>
+                        <li>Önemli dosya ve veritabanlarınızı önce Hostpanel'den indirin.</li>
+                    </ul>
+                </div>
+                <button type="button" :disabled="secili.length < gerek"
+                    x-on:click="if (confirm('Seçilen site(ler) (' + secili.join(', ') + ') silinecek ve paketiniz {{ addslashes($upgradeProduct->name) }} olarak değiştirilecek. Bu işlem geri alınamaz. Devam edilsin mi?')) $wire.call('{{ $hpAdim }}', secili)"
+                    class="flex items-center justify-center gap-2 w-full rounded-md bg-red-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50">
+                    <x-ri-delete-bin-line class="size-4" wire:loading.remove wire:target="{{ $hpAdim }}" />
+                    <span wire:loading.remove wire:target="{{ $hpAdim }}">Web sitesini sil ve paketi değiştir</span>
+                    <span wire:loading wire:target="{{ $hpAdim }}">İşleniyor…</span>
+                </button>
+            </div>
+            @else
             @if($hpSecili && !$hpSecili['uygun'])
-            <div class="rounded-md border border-red-500/40 bg-red-500/10 p-2 text-sm text-red-700 dark:text-red-300">
+            <div class="rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-700 dark:text-red-300">
                 <p class="font-semibold">Bu pakete geçmek için:</p>
                 <ul class="list-disc ps-5">@foreach($hpSecili['sorunlar'] as $m)<li>{{ $m }}</li>@endforeach</ul>
             </div>
-            @if(($hpSecili['site_sil'] ?? 0) > 0 && $service->status === 'active')
-            <div class="rounded-md border border-neutral bg-background p-2 text-sm">
-                <p class="font-semibold">{{ $hpSecili['site_sil'] >= count($hpSecili['siteler']) ? 'Geçiş için bu sitenin silinmesi gerekiyor' : 'Geçiş için en az ' . $hpSecili['site_sil'] . ' site silinmeli' }}</p>
-                <p class="text-base/70">Silmeden önce önemli dosyalarınızı ve veritabanlarınızı Hostpanel'den indirin. Site silinince sayfa yenilenir ve paket değişikliğine devam edebilirsiniz.</p>
-                @foreach($hpSecili['siteler'] as $hpSite)
-                    <livewire:hostpanel.site-sil :service-id="$service->id" :domain="$hpSite" :key="'hp-ss-' . $service->id . '-' . $hpSite" />
-                @endforeach
-            </div>
-            @endif
             @endif
             <div class="flex flex-row justify-end gap-2 mt-2">
-                <x-button.primary class="h-fit" :disabled="$hpSecili && !$hpSecili['uygun']" :wire:click="($upgradeProduct->upgradableConfigOptions()->count() > 0 && $step == 1)? 'nextStep' : 'doUpgrade'">
+                <x-button.primary class="h-fit" :disabled="$hpSecili && !$hpSecili['uygun']" :wire:click="$hpAdim">
                     {{-- If the next upgradeProduct supports config upgrades, show those --}}
-                    @if($upgradeProduct && $upgradeProduct->upgradableConfigOptions()->count() > 0 && $step == 1)
+                    @if($hpAdim === 'nextStep')
                         <span>{{ __('services.next_step') }}</span>
                     @else
                         <span>{{ __('services.upgrade') }}</span>
                     @endif
                 </x-button.primary>
             </div>
+            @endif
         </div>
     </div>
 </div>

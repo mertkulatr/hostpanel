@@ -26,6 +26,9 @@ class PaketDegistir extends Component
 
     public bool $fiyat = true;
 
+    /** Paket değişikliğiyle birlikte silinecek siteler ("Web sitesini sil ve paketi değiştir") */
+    public array $silinecek = [];
+
     public ?string $hata = null;
 
     public static function yetkili(): bool
@@ -60,6 +63,19 @@ class PaketDegistir extends Component
     public function updatedHedef(): void
     {
         $this->hata = null;
+        $this->silinecek = [];
+        // web paketinden yalnızca e-posta paketine geçişte tüm siteler silinmeli: hepsi baştan işaretli gelir
+        $p = $this->hedef ? $this->adaylar()->firstWhere('id', $this->hedef) : null;
+        $k = $p ? Hostpanel::paketKontrol($this->hizmet(), $p) : null;
+        if ($k && $k['site_sil'] > 0 && $k['site_sil'] >= count($k['siteler'])) {
+            $this->silinecek = $k['siteler'];
+        }
+    }
+
+    /** Seçilen siteler hesabın gerçek siteleriyle sınırlanır. */
+    private function silinecekler(Service $s): array
+    {
+        return array_values(array_intersect(array_map('strval', $this->silinecek), Hostpanel::siteler($s)));
     }
 
     public function uygula(): void
@@ -73,7 +89,8 @@ class PaketDegistir extends Component
 
             return;
         }
-        $k = Hostpanel::paketKontrol($s, $p);
+        $sil = $this->silinecekler($s);
+        $k = Hostpanel::paketKontrol($s, $p, [], $sil);
         if (!$k['uygun']) {
             $this->hata = implode(' ', $k['sorunlar']);
 
@@ -87,7 +104,9 @@ class PaketDegistir extends Component
         }
         $eski = $s->product->name;
         try {
-            DB::transaction(function () use ($s, $p, $plan) {
+            DB::transaction(function () use ($s, $p, $plan, $sil) {
+                // siteler Hostpanel'de, yeni paketin sığdığı denetlendikten sonra paketle birlikte silinir
+                Hostpanel::silinecekKaydet($s, $p, $sil);
                 $s->product_id = $p->id;
                 $s->plan_id = $plan->id;
                 $s->save();
@@ -110,7 +129,8 @@ class PaketDegistir extends Component
 
             return;
         }
-        Notification::make()->title('Paket değiştirildi')->body("{$eski} → {$p->name}. Veriler korundu.")->success()->send();
+        Notification::make()->title('Paket değiştirildi')->body("{$eski} → {$p->name}. "
+            . ($sil ? 'Silinen site: ' . implode(', ', $sil) . ' (dosyalar ve veritabanı dökümleri arşivlendi). Diğer veriler korundu.' : 'Veriler korundu.'))->success()->send();
         $this->redirect(\App\Admin\Resources\ServiceResource::getUrl('edit', ['record' => $s->id]));
     }
 
@@ -124,6 +144,9 @@ class PaketDegistir extends Component
             'hizmet' => $s,
             'adaylar' => $adaylar,
             'kontrol' => $secili ? Hostpanel::paketKontrol($s, $secili) : null,
+            // tüm aday siteler silinse pakete sığıyor mu (sığmıyorsa "sil ve değiştir" sunulmaz)
+            'silSonra' => $secili ? Hostpanel::paketKontrol($s, $secili, [], Hostpanel::siteler($s)) : null,
+            'secimle' => $secili && $this->silinecek ? Hostpanel::paketKontrol($s, $secili, [], $this->silinecekler($s)) : null,
             'secili' => $secili,
             'planVar' => $secili ? (bool) $this->plan($s, $secili) : true,
         ]);
