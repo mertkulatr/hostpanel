@@ -28,118 +28,157 @@
     </h2>
 
 
+    @php
+        // Paket kartındaki özellik kutucukları: [etiket, değer, kullanılan metni, doluluk %]
+        $hpOran = fn ($k, $l) => $l > 0 ? round($k / $l * 100) : null;
+        $hpOzellik = function ($pk, $kul) use ($hpBoyut, $hpOran) {
+            if (!$pk) { return []; }
+            $webVar = in_array('web', (array) ($pk['services'] ?? ['web', 'mail']), true);
+            $postaVar = in_array('mail', (array) ($pk['services'] ?? ['web', 'mail']), true);
+            $t = [];
+            if ($webVar) {
+                $ortak = !$pk['mail_mb'];
+                $kul_mb = $kul ? ($ortak ? $kul['web_mb'] + $kul['posta_mb'] : $kul['web_mb']) : null;
+                $t[] = [$ortak ? 'Disk alanı' : 'Web disk', $pk['disk_mb'] ? $hpBoyut($pk['disk_mb']) : 'Sınırsız', $kul ? $hpBoyut($kul_mb) . ' kullanılıyor' : null, $kul ? $hpOran($kul_mb, $pk['disk_mb']) : null];
+                if (!$ortak) {
+                    $t[] = ['E-posta disk', $hpBoyut($pk['mail_mb']), $kul ? $hpBoyut($kul['posta_mb']) . ' kullanılıyor' : null, $kul ? $hpOran($kul['posta_mb'], $pk['mail_mb']) : null];
+                }
+                $t[] = ['Web sitesi', $pk['max_sites'] ?: 'Sınırsız', $kul ? $kul['site'] . ' site var' : null, $kul ? $hpOran($kul['site'], $pk['max_sites']) : null];
+            } else {
+                $t[] = ['E-posta alanı', $pk['disk_mb'] ? $hpBoyut($pk['disk_mb']) : 'Sınırsız', $kul ? $hpBoyut($kul['posta_mb']) . ' kullanılıyor' : null, $kul ? $hpOran($kul['posta_mb'], $pk['disk_mb']) : null];
+            }
+            if ($postaVar) {
+                $t[] = ['Posta kutusu', $pk['max_mailboxes'] ?: 'Sınırsız', $kul ? $kul['kutu'] . ' kutu var' : null, $kul ? $hpOran($kul['kutu'], $pk['max_mailboxes']) : null];
+                if (!empty($pk['mailbox_mb'])) {
+                    $t[] = ['Kutu başı kota', $hpBoyut($pk['mailbox_mb']), null, null];
+                }
+            }
+            return $t;
+        };
+        $hpTurAdi = function ($pk) {
+            if (!$pk) { return null; }
+            $s = (array) ($pk['services'] ?? ['web', 'mail']);
+            return in_array('web', $s, true) ? (in_array('mail', $s, true) ? 'Web + E-posta' : 'Web hosting') : 'E-posta paketi';
+        };
+        $hpFiyat = function ($urun) use ($service) {
+            if ($service->plan->type != 'recurring') {
+                return [(string) $urun->price(null, null, null, $service->currency_code), 'tek seferlik'];
+            }
+            $per = $service->plan->billing_period;
+            return [(string) $urun->price(null, $per, $service->plan->billing_unit, $service->currency_code),
+                '/ ' . ($per > 1 ? $per . ' ' : '') . mb_strtolower(trans_choice(__('services.billing_cycles.' . $service->plan->billing_unit), $per))];
+        };
+        $hpKartlar = $step == 1 ? collect([$service->product])->concat($hpListe) : collect();
+        $hpKulWeb = $hpKul && (in_array('web', (array) $hpKul['services'], true) || $hpKul['site'] > 0);
+    @endphp
+
     @if($hpKul)
-    <div class="mt-3 rounded-lg border border-neutral bg-background-secondary p-3 text-sm">
-        <span class="font-semibold">Şu anki kullanımınız:</span>
-        <span class="whitespace-nowrap">Web {{ $hpBoyut($hpKul['web_mb']) }}</span> ·
-        <span class="whitespace-nowrap">E-posta {{ $hpBoyut($hpKul['posta_mb']) }}</span> ·
-        <span class="whitespace-nowrap">{{ $hpKul['site'] }} site</span> ·
-        <span class="whitespace-nowrap">{{ $hpKul['kutu'] }} posta kutusu</span>
-        <p class="mt-1 text-base/70">Paket değişikliğinde siteleriniz, veritabanlarınız ve e-postalarınız korunur. Kullanımınız seçtiğiniz pakete sığmıyorsa geçiş yapılmaz ve ne kadar yer açmanız gerektiği gösterilir.</p>
+    <div class="mt-4 rounded-xl border border-neutral bg-background-secondary p-4">
+        <div class="flex flex-wrap items-center gap-2 text-sm">
+            <span class="inline-flex items-center gap-1.5 font-semibold me-1"><x-ri-pie-chart-2-line class="size-4 text-primary" /> Şu anki kullanımınız</span>
+            @if($hpKulWeb)
+            <span class="rounded-full bg-background px-3 py-1 border border-neutral">Web <b>{{ $hpBoyut($hpKul['web_mb']) }}</b></span>
+            @endif
+            <span class="rounded-full bg-background px-3 py-1 border border-neutral">E-posta <b>{{ $hpBoyut($hpKul['posta_mb']) }}</b></span>
+            @if($hpKulWeb)
+            <span class="rounded-full bg-background px-3 py-1 border border-neutral"><b>{{ $hpKul['site'] }}</b> site</span>
+            @endif
+            <span class="rounded-full bg-background px-3 py-1 border border-neutral"><b>{{ $hpKul['kutu'] }}</b> posta kutusu</span>
+        </div>
+        <p class="mt-2 text-sm text-base/70">Paket değişikliğinde siteleriniz, veritabanlarınız ve e-postalarınız korunur. Kullanımınız seçtiğiniz pakete sığmıyorsa geçiş yapılmaz ve ne kadar yer açmanız gerektiği gösterilir.</p>
     </div>
     @endif
 
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-2">
-        <div class="grid md:grid-cols-2 gap-6 lg:col-span-2">
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-4">
+        <div class="grid md:grid-cols-2 gap-5 lg:col-span-2 content-start items-start">
             @if($step == 1)
-            {{-- Show current product, we also allow config upgrades so they can use that --}}
-            <div>
-                <input type="radio" name="upgrade" value="{{ $service->product->id }}" wire:model.live="upgrade"
-                    class="hidden peer" id="product-{{ $service->product->id }}">
-                <label for="product-{{ $service->product->id }}"
-                    class="flex flex-col cursor-pointer bg-background-secondary hover:bg-background-secondary/80 border border-neutral peer-checked:border-secondary p-4 rounded-lg">
-                    <div
-                        class="rounded-full border border-background rounded-selector inline-flex items-center justify-center gap-2 align-middle bg-primary/60 w-fit px-2 py-0.5">
-                        <p class="">{{ __('services.current_plan') }}</p>
-                    </div>
-                    @if(theme('small_images', false))
-                    <div class="flex gap-x-3 items-center">
-                        @endif
-                        @if ($service->product->image)
-                        <img src="{{ Storage::url($service->product->image) }}" alt="{{ $service->product->name }}"
-                            class="rounded-md {{ theme('small_images', false) ? 'w-14 h-fit' : 'w-full object-cover object-center' }}">
-                        @endif
-                        <h2 class="text-xl font-bold">{{ $service->product->name }}</h2>
-                        @if(theme('small_images', false))
-                    </div>
-                    @endif
-                    <article class="prose dark:prose-invert">
-                        {!! $service->product->description !!}
-                    </article>
-                    <h3 class="text-lg font-semibold mb-2">
-                        @if($service->plan->type == 'recurring')
-                        {{ __('services.price_every_period', [
-                            'price' => $service->product->price(null, $service->plan->billing_period, $service->plan->billing_unit,
-                            $service->currency_code),
-                            'period' => $service->plan->billing_period > 1 ? $service->plan->billing_period : '',
-                            'unit' => strtolower(trans_choice(__('services.billing_cycles.' . $service->plan->billing_unit), $service->plan->billing_period))
-                        ]) }}
-                        @else 
-                        {{ __('services.price_one_time', [
-                            'price' => $service->product->price(null, null, null, $service->currency_code),
-                        ]) }}
-                        @endif
-
-                    </h3>
-                </label>
-            </div>
-            @foreach ($hpListe as $product)
-            <div>
+            @foreach ($hpKartlar as $product)
+            @php
+                $hpBu = $product->id == $service->product->id;
+                $hpK = $hpBu ? ($hpMevcut ?? $hpKontrol($product)) : $hpKontrol($product);
+                $hpSecildi = $upgrade == $product->id;
+                [$hpTutar, $hpDonem] = $hpFiyat($product);
+                $hpTur = $hpTurAdi($hpK['paket'] ?? null);
+            @endphp
+            <div wire:key="hp-kart-{{ $product->id }}">
                 <input type="radio" name="upgrade" value="{{ $product->id }}" wire:model.live="upgrade"
                     class="hidden peer" id="product-{{ $product->id }}">
-                <label for="product-{{ $product->id }}"
-                    class="flex flex-col cursor-pointer bg-background-secondary hover:bg-background-secondary/80 border border-neutral peer-checked:border-secondary p-4 rounded-lg">
-                    @if($upgrade == $product->id)
-                    <div
-                        class="rounded-full border border-background rounded-selector inline-flex items-center justify-center gap-2 align-middle bg-primary w-fit px-2 py-0.5">
-                        <p class="">{{ __('services.new_plan') }}</p>
+                <label for="product-{{ $product->id }}" x-data="{ acik: false }"
+                    class="group relative flex flex-col gap-4 cursor-pointer rounded-xl border bg-background-secondary p-5 transition hover:border-primary/60 hover:shadow-lg
+                        {{ $hpSecildi ? 'border-primary ring-2 ring-primary/30' : 'border-neutral' }}">
+                    <div class="flex items-start justify-between gap-3">
+                        <div class="min-w-0">
+                            <div class="flex flex-wrap gap-1.5 mb-2">
+                                @if($hpBu)
+                                <span class="rounded-full bg-primary/15 text-primary px-2.5 py-0.5 text-xs font-semibold">{{ __('services.current_plan') }}</span>
+                                @elseif($hpSecildi)
+                                <span class="rounded-full bg-primary text-white px-2.5 py-0.5 text-xs font-semibold">{{ __('services.new_plan') }}</span>
+                                @endif
+                                @if(!$hpBu && $hpK['yon'] === 'yukselt')
+                                <span class="inline-flex items-center gap-1 rounded-full bg-green-500/15 text-green-600 dark:text-green-400 px-2.5 py-0.5 text-xs font-semibold"><x-ri-arrow-up-line class="size-3" /> Yükseltme</span>
+                                @elseif(!$hpBu && $hpK['yon'] === 'dusur')
+                                <span class="inline-flex items-center gap-1 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 px-2.5 py-0.5 text-xs font-semibold"><x-ri-arrow-down-line class="size-3" /> Düşürme</span>
+                                @endif
+                                @if($hpTur)
+                                <span class="rounded-full border border-neutral px-2.5 py-0.5 text-xs text-base/70">{{ $hpTur }}</span>
+                                @endif
+                            </div>
+                            <h2 class="text-xl font-bold leading-tight">{{ $product->name }}</h2>
+                        </div>
+                        <span class="mt-1 flex size-6 shrink-0 items-center justify-center rounded-full border-2 {{ $hpSecildi ? 'border-primary bg-primary text-white' : 'border-neutral' }}">
+                            @if($hpSecildi)<x-ri-check-line class="size-4" />@endif
+                        </span>
+                    </div>
+
+                    <div>
+                        <span class="text-2xl font-bold">{{ $hpTutar }}</span>
+                        <span class="text-sm text-base/60">{{ $hpDonem }}</span>
+                    </div>
+
+                    @php $hpTiles = $hpOzellik($hpK['paket'] ?? null, $hpK['kullanim'] ?? $hpKul); @endphp
+                    @if($hpTiles)
+                    <div class="grid grid-cols-2 xl:grid-cols-3 gap-2">
+                        @foreach($hpTiles as [$hpEt, $hpDeg, $hpKulMetin, $hpYuzde])
+                        <div class="rounded-lg border border-neutral bg-background p-2.5">
+                            <div class="text-xs text-base/60">{{ $hpEt }}</div>
+                            <div class="font-semibold">{{ $hpDeg }}</div>
+                            @if($hpKulMetin)
+                            <div class="mt-1 text-xs text-base/60">{{ $hpKulMetin }}</div>
+                            @if($hpYuzde !== null)
+                            <div class="mt-1 h-1.5 rounded-full bg-neutral/60 overflow-hidden">
+                                <div class="h-full rounded-full {{ $hpYuzde > 100 ? 'bg-red-500' : ($hpYuzde >= 80 ? 'bg-amber-500' : 'bg-green-500') }}" style="width: {{ max(2, min(100, $hpYuzde)) }}%"></div>
+                            </div>
+                            @endif
+                            @endif
+                        </div>
+                        @endforeach
                     </div>
                     @endif
-                    @if(theme('small_images', false))
-                    <div class="flex gap-x-3 items-center">
-                        @endif
-                        @if ($product->image)
-                        <img src="{{ Storage::url($product->image) }}" alt="{{ $product->name }}"
-                            class="rounded-md {{ theme('small_images', false) ? 'w-14 h-fit' : 'w-full object-cover object-center' }}">
-                        @endif
-                        <h2 class="text-xl font-bold">{{ $product->name }}</h2>
-                        @if(theme('small_images', false))
-                    </div>
-                    @endif
-                    <article class="prose dark:prose-invert">
-                        {!! $product->description !!}
-                    </article>
-                    <h3 class="text-lg font-semibold mb-2">
-                        @if($service->plan->type == 'recurring')
-                        {{ __('services.price_every_period', [
-                            'price' => $product->price(null, $service->plan->billing_period, $service->plan->billing_unit,
-                            $service->currency_code),
-                            'period' => $service->plan->billing_period > 1 ? $service->plan->billing_period : '',
-                            'unit' => trans_choice(__('services.billing_cycles.' . $service->plan->billing_unit), $service->plan->billing_period)
-                        ]) }}
-                        @else 
-                        {{ __('services.price_one_time', [
-                            'price' => $product->price(null, null, null, $service->currency_code),
-                        ]) }}
-                        @endif
-                    </h3>
-                    @php $hpK = $hpKontrol($product); @endphp
-                    @if($hpK['yon'] === 'yukselt')<span class="text-xs font-semibold text-green-600 dark:text-green-400">Yükseltme</span>@elseif($hpK['yon'] === 'dusur')<span class="text-xs font-semibold text-amber-600 dark:text-amber-400">Düşürme</span>@endif
-                    @if($hpK['paket'])
-                    <p class="text-sm text-base/70">
-                        {{ $hpK['paket']['disk_mb'] ? $hpBoyut($hpK['paket']['disk_mb']) : 'Sınırsız' }} web
-                        @if($hpK['paket']['mail_mb']) · {{ $hpBoyut($hpK['paket']['mail_mb']) }} e-posta @endif
-                        · {{ $hpK['paket']['max_sites'] ?: 'sınırsız' }} site · {{ $hpK['paket']['max_mailboxes'] ?: 'sınırsız' }} posta kutusu
-                    </p>
-                    @endif
+
+                    @if(!$hpBu)
                     @if(!$hpK['uygun'])
-                    <div class="mt-2 rounded-md border border-red-500/40 bg-red-500/10 p-2 text-sm text-red-700 dark:text-red-300">
-                        <p class="font-semibold">Bu pakete şu an geçemezsiniz:</p>
-                        <ul class="list-disc ps-5">@foreach($hpK['sorunlar'] as $m)<li>{{ $m }}</li>@endforeach</ul>
+                    <div class="rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-700 dark:text-red-300">
+                        <p class="flex items-center gap-1.5 font-semibold"><x-ri-error-warning-line class="size-4" /> Bu pakete şu an geçemezsiniz</p>
+                        <ul class="mt-1 list-disc ps-5">@foreach($hpK['sorunlar'] as $m)<li>{{ $m }}</li>@endforeach</ul>
                         @if(($hpK['site_sil'] ?? 0) > 0)<p class="mt-1">Bu paketi seçerseniz özet bölümünden "Web sitesini sil" ile siteyi kaldırıp geçişe devam edebilirsiniz.</p>@endif
                     </div>
                     @elseif($hpK['kullanim'])
-                    <p class="mt-2 text-sm text-green-700 dark:text-green-400">Kullanımınız bu pakete sığıyor.</p>
+                    <p class="flex items-center gap-1.5 text-sm font-medium text-green-600 dark:text-green-400"><x-ri-checkbox-circle-line class="size-4" /> Kullanımınız bu pakete sığıyor</p>
+                    @endif
+                    @endif
+
+                    @if(trim(strip_tags((string) $product->description)) !== '')
+                    <div class="mt-auto border-t border-neutral pt-3">
+                        <button type="button" @click.prevent.stop="acik = !acik" :aria-expanded="acik"
+                            class="inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline">
+                            <x-ri-list-check-2 class="size-4" />
+                            <span x-text="acik ? 'Özellikleri gizle' : 'Özellikleri göster'">Özellikleri göster</span>
+                            <x-ri-arrow-down-s-line class="size-4 transition-transform" ::class="acik && 'rotate-180'" />
+                        </button>
+                        <article x-show="acik" x-cloak x-transition.opacity.duration.150ms class="prose prose-sm dark:prose-invert mt-3 max-w-none prose-p:my-1 prose-ul:my-1 prose-li:my-0 prose-headings:mt-3 prose-headings:mb-1">
+                            {!! $product->description !!}
+                        </article>
+                    </div>
                     @endif
                 </label>
             </div>
@@ -182,24 +221,24 @@
             </div>
             @endif
         </div>
-        <div class="flex flex-col gap-2 w-full lg:col-span-1 bg-background-secondary p-3 rounded-md h-fit">
+        <div class="flex flex-col gap-2 w-full lg:col-span-1 bg-background-secondary border border-neutral p-5 rounded-xl h-fit lg:sticky lg:top-24">
             <h4 class="text-lg font-semibold">{{ __('services.upgrade_summary') }}:</h4>
 
-            <div class="flex items-center text-base">
-                <span class="mr-2">{{ __('services.current_plan') }}:</span>
-                <span class="text-base/50">{{ $service->product->name }}</span>
+            <div class="flex items-center justify-between gap-3 text-sm border-b border-neutral/60 py-1.5">
+                <span class="text-base/70">{{ __('services.current_plan') }}:</span>
+                <span class="font-semibold text-end">{{ $service->product->name }}</span>
             </div>
             @if($upgrade != $service->product->id)
-            <div class="flex items-center text-base">
-                <span class="mr-2">{{ __('services.new_plan') }}:</span>
-                <span class="text-base/50">{{ $upgradeProduct ? $upgradeProduct->name : __('general.select_plan') }}</span>
+            <div class="flex items-center justify-between gap-3 text-sm border-b border-neutral/60 py-1.5">
+                <span class="text-base/70">{{ __('services.new_plan') }}:</span>
+                <span class="font-semibold text-end">{{ $upgradeProduct ? $upgradeProduct->name : __('general.select_plan') }}</span>
             </div>
             @endif
 
             {{--  Total today --}}
-            <div class="flex items-center text-base">
-                <span class="mr-2">{{ __('services.total_today') }}:</span>
-                <span class="text-base/50">{{ $this->totalToday() }}</span>
+            <div class="flex items-center justify-between gap-3 text-sm border-b border-neutral/60 py-1.5">
+                <span class="text-base/70">{{ __('services.total_today') }}:</span>
+                <span class="font-semibold text-end">{{ $this->totalToday() }}</span>
             </div>
 
             @if($hpSecili && !$hpSecili['uygun'])
