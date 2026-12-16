@@ -36,8 +36,11 @@ use Illuminate\Support\Facades\Route;
 class Hostpanel extends Server
 {
     /** Hesap türleri (settings tablosunda JSON). Anahtarı değişmez; ürünler türü bu anahtarla seçer. */
-    /** Müşteri paket düşürmeyi ancak yenileme tarihine bu kadar gün kala yapabilir (yükseltme her zaman açık). */
-    public const DUSURME_GUN = 30;
+    /**
+     * Müşterinin paket düşürme talebi (hizmet özelliği, JSON). Düşürme hemen yapılmaz, iade/kredi verilmez:
+     * yenileme faturası yeni paketin fiyatıyla düzenlenir, geçiş mevcut dönem bitince otomatik yapılır.
+     */
+    public const PLANLI = 'hostpanel_planli_paket';
 
     /** Paket değişikliği uygulanınca silinecek siteler (hizmet özelliği; JSON: product_id, siteler, zaman). */
     public const SILINECEK = 'hostpanel_silinecek_siteler';
@@ -516,15 +519,165 @@ class Hostpanel extends Server
         return $gerek > 0 ? array_values(array_intersect((array) ($k['siteler'] ?? []), $mevcut)) : [];
     }
 
-    /** Müşteri paket düşürmeyi hangi tarihten itibaren yapabilir; şu an yapabiliyorsa null. */
-    public static function dusurmeTarihi(Service $service): ?\Carbon\Carbon
+    /** Bekleyen paket düşürme talebi (yoksa null): product_id, plan_id, configs, siteler, gecis, eski_fiyat, yeni_fiyat, hata */
+    public static function planliTalep(Service $service): ?array
     {
-        if (!$service->expires_at) {
-            return null;
-        }
-        $acilis = \Carbon\Carbon::parse($service->expires_at)->subDays(self::DUSURME_GUN);
+        $v = $service->properties()->where('key', self::PLANLI)->value('value');
+        $t = $v ? json_decode($v, true) : null;
 
-        return now()->lt($acilis) ? $acilis : null;
+        return is_array($t) && !empty($t['product_id']) ? $t : null;
+    }
+
+    private static function talepKaydet(Service $service, array $t): void
+    {
+        $service->properties()->updateOrCreate(['key' => self::PLANLI],
+            ['name' => 'Planlı paket düşürme', 'value' => json_encode($t, JSON_UNESCAPED_UNICODE)]);
+    }
+
+    /** Hizmetin hedef paket ve seçeneklerle hesaplanan dönem fiyatı (kaydetmeden). */
+    private static function yeniFiyat(Service $service, Product $hedef, $plan, array $configs): float
+    {
+        $y = $service->replicate();
+        $y->product_id = $hedef->id;
+        $y->plan_id = $plan->id;
+        $y->setRelation('product', $hedef);
+        $y->setRelation('plan', $plan);
+        $y->setRelation('currency', $service->currency);
+        $y->setRelation('user', $service->user);
+        $y->setRelation('coupon', $service->coupon);
+        $y->setRelation('configs', self::yeniConfigler($service, $hedef, $configs));
+
+        return (float) $y->calculatePrice();
+    }
+
+    /** Geçişten sonra hizmette kalacak yapılandırma seçenekleri (kaydedilmemiş modeller). */
+    private static function yeniConfigler(Service $service, Product $hedef, array $configs)
+    {
+        $yukseltilebilir = $hedef->upgradableConfigOptions->pluck('id')->all();
+        $kalan = $service->configs()->with('configValue')->get()
+            ->filter(fn ($c) => !array_key_exists($c->config_option_id, $configs) && !in_array($c->config_option_id, $yukseltilebilir));
+
+        return $kalan->concat(collect($configs)->map(fn ($v, $k) => new \App\Models\ServiceConfig(['config_option_id' => $k, 'config_value_id' => $v]))->values());
+    }
+
+    /** Bekleyen (ödenmemiş) yenileme faturasının hizmet kalemini fiyat ve paket adıyla günceller. */
+    private static function faturaGuncelle(Service $service, float $fiyat, ?string $eskiAd, ?string $yeniAd): void
+    {
+        $kalemler = \App\Models\InvoiceItem::where('reference_type', Service::class)->where('reference_id', $service->id)
+            ->whereHas('invoice', fn ($q) => $q->where('status', \App\Models\Invoice::STATUS_PENDING))->get();
+        foreach ($kalemler as $k) {
+            $k->price = $fiyat;
+            if ($eskiAd && $yeniAd && str_starts_with((string) $k->description, $eskiAd)) {
+                $k->description = $yeniAd . substr((string) $k->description, strlen($eskiAd));
+            }
+            $k->save();
+        }
+    }
+
+    /**
+     * Müşterinin paket ekranından düşürme talebi. Hiçbir şey hemen değişmez; hizmetin yenileme fiyatı ve
+     * bekleyen yenileme faturası yeni pakete göre düzenlenir, geçiş dönem sonunda (expires_at) yapılır.
+     */
+    public static function talepOlustur(\App\Livewire\Services\Upgrade $c, array $siteler): void
+    {
+        [$plan, $secim] = self::secimHazirla($c);
+        if (!$plan) {
+            throw new \RuntimeException(__('services.invalid_upgrade'));
+        }
+        \Illuminate\Support\Facades\DB::transaction(function () use ($c, $siteler, $plan, $secim) {
+            $service = Service::where('id', $c->service->id)->lockForUpdate()->first();
+            $hedef = $c->upgradeProduct;
+            $yeni = self::yeniFiyat($service, $hedef, $plan, $secim);
+            $onceki = self::planliTalep($service);
+            $eskiFiyat = $onceki['eski_fiyat'] ?? (float) $service->price;
+            self::talepKaydet($service, [
+                'product_id' => $hedef->id, 'plan_id' => $plan->id, 'configs' => $secim, 'siteler' => array_values($siteler),
+                'gecis' => \Carbon\Carbon::parse($service->expires_at)->toIso8601String(), 'talep' => now()->toIso8601String(),
+                'eski_urun' => $service->product->name, 'yeni_urun' => $hedef->name, 'eski_fiyat' => $eskiFiyat, 'yeni_fiyat' => $yeni,
+            ]);
+            $service->price = $yeni;
+            $service->save();
+            self::faturaGuncelle($service, $yeni, $onceki['yeni_urun'] ?? $service->product->name, $hedef->name);
+        });
+    }
+
+    /** Talebi iptal eder: yenileme fiyatı ve bekleyen fatura eski pakete döner. */
+    public static function talepIptal(Service $service): bool
+    {
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($service) {
+            $service = Service::where('id', $service->id)->lockForUpdate()->first();
+            $t = self::planliTalep($service);
+            if (!$t) {
+                return false;
+            }
+            $service->price = (float) $t['eski_fiyat'];
+            $service->save();
+            self::faturaGuncelle($service, (float) $t['eski_fiyat'], $t['yeni_urun'] ?? null, $service->product->name);
+            $service->properties()->where('key', self::PLANLI)->delete();
+
+            return true;
+        });
+    }
+
+    /** Zamanlayıcı (saatlik): süresi dolan hizmetlerde talep edilen pakete geçer. */
+    public static function planliGecisler(): int
+    {
+        $n = 0;
+        foreach (Service::whereHas('properties', fn ($q) => $q->where('key', self::PLANLI))->whereIn('status', [Service::STATUS_ACTIVE, Service::STATUS_SUSPENDED])->get() as $s) {
+            $t = self::planliTalep($s);
+            if ($t && now()->gte(\Carbon\Carbon::parse($t['gecis']))) {
+                $n += self::talepUygula($s, $t) ? 1 : 0;
+            }
+        }
+
+        return $n;
+    }
+
+    /** Talebi uygular; Hostpanel reddederse Paymenter kaydı geri alınır, talep hata notuyla bekler (saatlik yeniden denenir). */
+    public static function talepUygula(Service $service, array $t): bool
+    {
+        $hedef = Product::with(['plans', 'server'])->find($t['product_id']);
+        $plan = $hedef?->plans->firstWhere('id', $t['plan_id']);
+        $hata = null;
+        if (!$hedef || !$plan || $hedef->server_id !== $service->product->server_id) {
+            $hata = 'Talep edilen paket artık yok.';
+        } else {
+            $k = self::paketKontrol($service, $hedef, (array) ($t['configs'] ?? []), (array) ($t['siteler'] ?? []));
+            if (!$k['uygun']) {
+                $hata = implode(' ', $k['sorunlar']);
+            }
+        }
+        if (!$hata) {
+            try {
+                \Illuminate\Support\Facades\DB::transaction(function () use ($service, $hedef, $plan, $t) {
+                    $configs = (array) ($t['configs'] ?? []);
+                    $service->product_id = $hedef->id;
+                    $service->plan_id = $plan->id;
+                    $service->save();
+                    $yukseltilebilir = $hedef->upgradableConfigOptions->pluck('id')->all();
+                    $service->configs()->whereIn('config_option_id', $yukseltilebilir)->whereNotIn('config_option_id', array_keys($configs))->delete();
+                    foreach ($configs as $k => $v) {
+                        $service->configs()->updateOrCreate(['config_option_id' => $k], ['config_value_id' => $v]);
+                    }
+                    $service->refresh();
+                    $service->price = $service->calculatePrice();
+                    $service->save();
+                    self::faturaGuncelle($service, (float) $service->price, $t['eski_urun'] ?? null, $hedef->name);
+                    self::silinecekKaydet($service, $hedef, (array) ($t['siteler'] ?? []));
+                    $service->properties()->where('key', self::PLANLI)->delete();
+                    // Hostpanel reddederse istisna fırlar, Paymenter'daki değişiklik geri alınır
+                    ExtensionHelper::upgradeServer($service);
+                });
+
+                return true;
+            } catch (\Throwable $e) {
+                report($e);
+                $hata = $e->getMessage();
+            }
+        }
+        self::talepKaydet($service, array_merge($t, ['hata' => $hata, 'deneme' => now()->toIso8601String()]));
+
+        return false;
     }
 
     /** Hizmetin Hostpanel hesabındaki siteler (alan adları); okunamazsa boş. */
@@ -726,21 +879,9 @@ class Hostpanel extends Server
         if (!$bekleyen || $service->upgrade()->where('status', \App\Models\ServiceUpgrade::STATUS_PENDING)->exists()) {
             return false;
         }
-        $plan = $c->upgradeProduct->availablePlans()
-            ->where('billing_period', $service->plan->billing_period)
-            ->where('billing_unit', $service->plan->billing_unit)->first();
+        [$plan, $secim] = self::secimHazirla($c);
         if (!$plan) {
             return false;
-        }
-        $secim = [];
-        foreach ($c->upgradeProduct->upgradableConfigOptions as $option) {
-            $v = $c->configOptions[$option->id] ?? null;
-            if ($option->type === 'checkbox') {
-                $v = $v ? $option->children->first()?->id : null;
-            }
-            if ($v !== null && $option->children->contains('id', $v)) {
-                $secim[$option->id] = (int) $v;
-            }
         }
         $simdiki = $service->configs->pluck('config_value_id', 'config_option_id')
             ->filter(fn ($v, $k) => $c->upgradeProduct->upgradableConfigOptions->contains('id', $k))->toArray();
@@ -785,6 +926,26 @@ class Hostpanel extends Server
         $c->redirect(route('invoices.show', $bekleyen), true);
 
         return true;
+    }
+
+    /** Yükseltme ekranındaki hedef plan ve geçerli seçenek seçimi [plan|null, [seçenek id => değer id]]. */
+    private static function secimHazirla(\App\Livewire\Services\Upgrade $c): array
+    {
+        $plan = $c->upgradeProduct->availablePlans()
+            ->where('billing_period', $c->service->plan->billing_period)
+            ->where('billing_unit', $c->service->plan->billing_unit)->first();
+        $secim = [];
+        foreach ($c->upgradeProduct->upgradableConfigOptions as $option) {
+            $v = $c->configOptions[$option->id] ?? null;
+            if ($option->type === 'checkbox') {
+                $v = $v ? $option->children->first()?->id : null;
+            }
+            if ($v !== null && $option->children->contains('id', $v)) {
+                $secim[$option->id] = (int) $v;
+            }
+        }
+
+        return [$plan, $secim];
     }
 
     /** Fatura kalemi için Türkçe açıklama: "Paket değişikliği: A → B (Web disk: 10 GB, ...)" */
@@ -840,9 +1001,8 @@ class Hostpanel extends Server
                 session([$anahtar => array_values(array_intersect(array_map('strval', (array) $params[0]), self::siteler($service)))]);
             }
             $sil = (array) session($anahtar, []);
-            if (self::paketYonu($service, $component->upgradeProduct, $secim) === 'dusur' && ($t = self::dusurmeTarihi($service))) {
-                $component->notify('Paket düşürme, yenileme tarihinize ' . self::DUSURME_GUN . ' gün kala açılır: '
-                    . $t->translatedFormat('d F Y') . ' tarihinden itibaren yapabilirsiniz. Yükseltme her zaman yapılabilir.', 'error');
+            if (self::planliTalep($service)) {
+                $component->notify('Bekleyen bir paket düşürme talebiniz var. Başka bir değişiklik için önce hizmet sayfasından talebi iptal edin.', 'error');
                 $returnEarly();
 
                 return;
@@ -850,6 +1010,26 @@ class Hostpanel extends Server
             $k = self::paketKontrol($service, $component->upgradeProduct, $secim, $sil);
             if (!$k['uygun']) {
                 $component->notify(implode(' ', $k['sorunlar']), 'error');
+                $returnEarly();
+
+                return;
+            }
+            // paket düşürme: hemen yapılmaz, iade yok; talep kaydedilir, geçiş dönem sonunda otomatik
+            if ($method === 'doUpgrade' && self::paketYonu($service, $component->upgradeProduct, $secim) === 'dusur') {
+                $component->validate();
+                try {
+                    self::talepOlustur($component, $sil);
+                } catch (\Throwable $e) {
+                    report($e);
+                    $component->notify('Talep oluşturulamadı: ' . $e->getMessage(), 'error');
+                    $returnEarly();
+
+                    return;
+                }
+                session()->forget($anahtar);
+                $component->notify('Paket düşürme talebiniz alındı. ' . $component->upgradeProduct->name . ' paketine geçiş '
+                    . \Carbon\Carbon::parse($service->expires_at)->translatedFormat('d F Y') . ' tarihinde otomatik yapılır.', 'success', true);
+                $component->redirect(route('services.show', $service), true);
                 $returnEarly();
 
                 return;
@@ -890,6 +1070,20 @@ class Hostpanel extends Server
                 }
             }
         });
+
+        // dönem sonu gelen paket düşürme talepleri (schedule:run her dakika çalışır)
+        if (app()->runningInConsole()) {
+            \Illuminate\Support\Facades\Schedule::call(fn () => self::planliGecisler())->hourly()
+                ->name('hostpanel-planli-paket-gecisi')->withoutOverlapping(30)->onOneServer();
+        }
+        // müşteri: bekleyen paket düşürme talebini iptal et
+        Route::middleware(['web', 'auth'])->post('/hizmet/{service}/paket-talebi/iptal', function (Service $service) {
+            abort_unless($service->user_id === auth()->id(), 403);
+            $ok = self::talepIptal($service);
+            session()->put('notification', ['message' => $ok ? 'Paket düşürme talebiniz iptal edildi; yenileme faturanız mevcut paketinize göre düzenlendi.' : 'Bekleyen talep bulunamadı.', 'type' => $ok ? 'success' : 'error']);
+
+            return redirect()->route('services.show', $service);
+        })->name('hostpanel.talep-iptal');
 
         Route::middleware(['web', 'auth'])->get('/hizmet/{service}/hostpanel', function (Service $service) {
             // yalnızca hizmetin sahibi, hizmet aktifken

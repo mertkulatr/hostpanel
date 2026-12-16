@@ -12,15 +12,15 @@
     // özellik adımında seçilen değerlerle sığma kontrolü
     $hpOzK = $hpVar && $step > 1 && $upgradeProduct ? $hpSinif::paketKontrol($service, $upgradeProduct, (array) $configOptions) : null;
     if ($hpOzK && !$hpOzK['uygun']) { $hpSecili = $hpOzK; }
-    // paket düşürme yalnızca yenilemeye DUSURME_GUN gün kala (yükseltme her zaman)
-    $hpDusTarih = $hpVar ? $hpSinif::dusurmeTarihi($service) : null;
+    // paket düşürme talep olarak alınır: iade yok, geçiş dönem sonunda (expires_at) otomatik
+    $hpDonemSonu = $service->expires_at ? \Carbon\Carbon::parse($service->expires_at) : null;
     $hpSeciliYon = $hpVar && $upgradeProduct && ($upgradeProduct->id != $service->product->id || $step > 1)
         ? $hpSinif::paketYonu($service, $upgradeProduct, $step > 1 ? (array) $configOptions : []) : null;
-    $hpDusKapali = $hpDusTarih && $hpSeciliYon === 'dusur';
+    $hpTalepMod = $hpVar && $hpSeciliYon === 'dusur' && $hpDonemSonu;
     // "Web sitesini sil ve paketi değiştir": siteler silinirse pakete sığıyorsa sunulur
     $hpSilSonra = $hpVar && $hpSecili && !$hpSecili['uygun'] && ($hpSecili['site_sil'] ?? 0) > 0
         ? $hpSinif::paketKontrol($service, $upgradeProduct, $step > 1 ? (array) $configOptions : [], $hpSecili['siteler']) : null;
-    $hpSilMod = $hpSilSonra && $hpSilSonra['uygun'] && $service->status === 'active' && !$hpDusKapali;
+    $hpSilMod = $hpSilSonra && $hpSilSonra['uygun'] && $service->status === 'active';
     $hpSilHepsi = $hpSilMod && $hpSecili['site_sil'] >= count($hpSecili['siteler']);
     $hpSilSecili = $hpSilHepsi ? $hpSecili['siteler'] : array_values(array_intersect((array) session('hp_silinecek.' . $service->id, []), $hpSecili['siteler'] ?? []));
     $hpAdim = $upgradeProduct && $upgradeProduct->upgradableConfigOptions()->count() > 0 && $step == 1 ? 'nextStep' : 'doUpgrade';
@@ -176,10 +176,11 @@
                         @if(($hpK['site_sil'] ?? 0) > 0)<p class="mt-1">Bu paketi seçerseniz özet bölümündeki "Web sitesini sil ve paketi değiştir" düğmesiyle geçebilirsiniz.</p>@endif
                     </div>
                     @endif
-                    @if($hpK['yon'] === 'dusur' && $hpDusTarih)
-                    <p class="flex items-start gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-sm text-amber-700 dark:text-amber-300">
-                        <x-ri-time-line class="size-4 shrink-0 mt-0.5" /> Paket düşürme {{ $hpDusTarih->translatedFormat('d F Y') }} tarihinden itibaren yapılabilir.</p>
-                    @elseif($hpK['uygun'] && $hpK['kullanim'])
+                    @if($hpK['yon'] === 'dusur' && $hpDonemSonu)
+                    <p class="flex items-start gap-1.5 text-sm text-base/70">
+                        <x-ri-calendar-schedule-line class="size-4 shrink-0 mt-0.5 text-primary" /> Geçiş dönem sonunda: {{ $hpDonemSonu->translatedFormat('d F Y') }}</p>
+                    @endif
+                    @if($hpK['uygun'] && $hpK['kullanim'])
                     <p class="flex items-center gap-1.5 text-sm font-medium text-green-600 dark:text-green-400"><x-ri-checkbox-circle-line class="size-4" /> Kullanımınız bu pakete sığıyor</p>
                     @endif
                     @endif
@@ -255,17 +256,20 @@
             {{--  Total today --}}
             <div class="flex items-center justify-between gap-3 text-sm border-b border-neutral/60 py-1.5">
                 <span class="text-base/70">{{ __('services.total_today') }}:</span>
-                <span class="font-semibold text-end">{{ $this->totalToday() }}</span>
+                <span class="font-semibold text-end">{{ $hpTalepMod ? '0,00 ' . $service->currency_code : $this->totalToday() }}</span>
             </div>
 
-            @if($hpDusKapali)
-            <div class="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-200">
-                <p class="flex items-center gap-1.5 font-semibold"><x-ri-time-line class="size-4" /> Paket düşürme henüz açık değil</p>
-                <p class="mt-1">Daha küçük pakete geçiş, yenileme tarihinize {{ $hpSinif::DUSURME_GUN }} gün kala yapılabilir.
-                    <b>{{ $hpDusTarih->translatedFormat('d F Y') }}</b> tarihinden itibaren bu sayfadan geçebilirsiniz
-                    (yenileme: {{ \Carbon\Carbon::parse($service->expires_at)->translatedFormat('d F Y') }}). Paket yükseltme her zaman yapılabilir.</p>
+            @if($hpTalepMod)
+            <div class="rounded-lg border border-primary/40 bg-primary/10 p-3 text-sm">
+                <p class="flex items-center gap-1.5 font-semibold"><x-ri-calendar-schedule-line class="size-4 text-primary" /> Paket düşürme talebi</p>
+                <ul class="mt-1 list-disc ps-5 text-base/80">
+                    <li>Geçiş hemen yapılmaz; mevcut döneminiz bittiğinde <b>{{ $hpDonemSonu->translatedFormat('d F Y') }}</b> tarihinde otomatik yapılır. O güne kadar mevcut paketinizi kullanırsınız.</li>
+                    <li>Bugün ödeme veya iade yoktur. Yenileme faturanız yeni paketin fiyatıyla düzenlenir.</li>
+                    <li>Talebinizi geçiş tarihine kadar hizmet sayfasından iptal edebilirsiniz.</li>
+                </ul>
             </div>
-            @elseif($hpSilMod)
+            @endif
+            @if($hpSilMod)
             <div x-data="{ secili: @js($hpSilSecili), gerek: {{ (int) $hpSecili['site_sil'] }} }" class="flex flex-col gap-3">
                 <div class="rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-700 dark:text-red-300">
                     <p class="flex items-center gap-1.5 font-semibold"><x-ri-delete-bin-line class="size-4" />
@@ -279,16 +283,20 @@
                         @endforeach
                     </div>
                     <ul class="mt-2 list-disc ps-5 text-xs">
+                        @if($hpTalepMod)
+                        <li>Siteniz şimdi silinmez; {{ $hpDonemSonu->translatedFormat('d F Y') }} tarihinde paket geçişiyle birlikte silinir. Talebi iptal ederseniz siteniz yerinde kalır.</li>
+                        @else
                         <li>Siteniz şimdi silinmez; yalnızca paket değişikliği uygulandığında silinir. Ödeme gerekiyorsa ödeme yapıldıktan sonra silinir, vazgeçerseniz siteniz yerinde kalır.</li>
+                        @endif
                         <li>Sitenin dosyaları, veritabanları ve kota payı kaldırılır. E-postalarınız etkilenmez.</li>
                         <li>Önemli dosya ve veritabanlarınızı önce Hostpanel'den indirin.</li>
                     </ul>
                 </div>
                 <button type="button" :disabled="secili.length < gerek"
-                    x-on:click="if (confirm('Seçilen site(ler) (' + secili.join(', ') + ') silinecek ve paketiniz {{ addslashes($upgradeProduct->name) }} olarak değiştirilecek. Bu işlem geri alınamaz. Devam edilsin mi?')) $wire.call('{{ $hpAdim }}', secili)"
+                    x-on:click="if (confirm({{ $hpTalepMod ? "'Paket düşürme talebi oluşturulacak. ' + secili.join(', ') + ' sitesi " . $hpDonemSonu->translatedFormat('d F Y') . " tarihinde paket geçişiyle birlikte silinecek. Devam edilsin mi?'" : "'Seçilen site(ler) (' + secili.join(', ') + ') silinecek ve paketiniz " . addslashes($upgradeProduct->name) . " olarak değiştirilecek. Bu işlem geri alınamaz. Devam edilsin mi?'" }})) $wire.call('{{ $hpAdim }}', secili)"
                     class="flex items-center justify-center gap-2 w-full rounded-md bg-red-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50">
                     <x-ri-delete-bin-line class="size-4" wire:loading.remove wire:target="{{ $hpAdim }}" />
-                    <span wire:loading.remove wire:target="{{ $hpAdim }}">Web sitesini sil ve paketi değiştir</span>
+                    <span wire:loading.remove wire:target="{{ $hpAdim }}">{{ $hpAdim === 'nextStep' ? 'Web sitesini sil ve devam et' : ($hpTalepMod ? 'Web sitesini sil ve düşürme talebi oluştur' : 'Web sitesini sil ve paketi değiştir') }}</span>
                     <span wire:loading wire:target="{{ $hpAdim }}">İşleniyor…</span>
                 </button>
             </div>
@@ -304,6 +312,8 @@
                     {{-- If the next upgradeProduct supports config upgrades, show those --}}
                     @if($hpAdim === 'nextStep')
                         <span>{{ __('services.next_step') }}</span>
+                    @elseif($hpTalepMod)
+                        <span>Paket düşürme talebi oluştur</span>
                     @else
                         <span>{{ __('services.upgrade') }}</span>
                     @endif

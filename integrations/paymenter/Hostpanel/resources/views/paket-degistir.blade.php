@@ -40,6 +40,13 @@
                 @if($adaylar->isEmpty())<span class="hp-pd-soluk" style="font-size:.75rem">Bu sunucuda başka paket yok.</span>@endif
             </div>
 
+            @if($talep)
+                <div class="hp-pd-uyari">
+                    <div style="font-weight:600">Müşterinin bekleyen paket düşürme talebi: {{ $talep['eski_urun'] ?? '' }} → {{ $talep['yeni_urun'] ?? '' }}</div>
+                    <div class="hp-pd-soluk" style="font-size:.8125rem">Geçiş {{ \Carbon\Carbon::parse($talep['gecis'])->translatedFormat('d F Y') }} tarihinde otomatik yapılacak{{ !empty($talep['siteler']) ? ' (silinecek site: ' . implode(', ', $talep['siteler']) . ')' : '' }}. Buradan paket değiştirirseniz talep iptal edilir.</div>
+                    @if(!empty($talep['hata']))<div class="hp-pd-hata" style="margin-top:.35rem">Son deneme başarısız: {{ $talep['hata'] }}</div>@endif
+                </div>
+            @endif
             @if($kontrol)
                 @php($k = $kontrol['kullanim'])
                 @php($pk = $kontrol['paket'])

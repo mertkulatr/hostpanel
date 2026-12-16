@@ -105,6 +105,10 @@ class PaketDegistir extends Component
         $eski = $s->product->name;
         try {
             DB::transaction(function () use ($s, $p, $plan, $sil) {
+                // yönetici değişikliği müşterinin bekleyen düşürme talebinin yerine geçer (fiyat/fatura önce eski hale döner)
+                if (Hostpanel::talepIptal($s)) {
+                    $s->refresh();
+                }
                 // siteler Hostpanel'de, yeni paketin sığdığı denetlendikten sonra paketle birlikte silinir
                 Hostpanel::silinecekKaydet($s, $p, $sil);
                 $s->product_id = $p->id;
@@ -144,6 +148,7 @@ class PaketDegistir extends Component
             'hizmet' => $s,
             'adaylar' => $adaylar,
             'kontrol' => $secili ? Hostpanel::paketKontrol($s, $secili) : null,
+            'talep' => Hostpanel::planliTalep($s),
             // tüm aday siteler silinse pakete sığıyor mu (sığmıyorsa "sil ve değiştir" sunulmaz)
             'silSonra' => $secili ? Hostpanel::paketKontrol($s, $secili, [], Hostpanel::siteler($s)) : null,
             'secimle' => $secili && $this->silinecek ? Hostpanel::paketKontrol($s, $secili, [], $this->silinecekler($s)) : null,

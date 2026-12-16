@@ -16,9 +16,9 @@
         }
     }
     $hpOzellik = $service->product->upgradableConfigOptions()->count() > 0;
-    // paket düşürme yalnızca yenilemeye birkaç gün kala açılır
-    $hpDusTarih = $hpUrun ? $hpSinif::dusurmeTarihi($service) : null;
-    $hpAktif = $service->status == 'active' && !$hpBekleyenYukseltme;
+    // bekleyen paket düşürme talebi (dönem sonunda otomatik geçilir)
+    $hpTalep = $hpUrun ? $hpSinif::planliTalep($service) : null;
+    $hpAktif = $service->status == 'active' && !$hpBekleyenYukseltme && !($hpTalep ?? null);
     // eklentinin kendi "Hostpanel'e giriş" düğmesi İşlemler'de ayrıca gösterildiği için tekrar edilmez
     $hpDigerDugmeler = collect($buttons)->reject(fn ($b) => $hpUrun && str_contains($b['url'] ?? '', '/hostpanel'))->values();
     $hpAlanlar = collect($fields)->reject(fn ($f) => $hpUrun && in_array($f['label'], ['Kullanıcı adı', 'Alan adı'], true))->values();
@@ -117,6 +117,24 @@
                 <span class="bg-primary/10 text-primary rounded-lg p-2"><x-ri-settings-3-line class="size-5" /></span>
                 <h2 class="text-lg font-semibold">{{ __('services.actions') }}</h2>
             </div>
+            @if($hpTalep)
+            <div class="mb-3 rounded-lg border border-primary/40 bg-primary/10 p-3 text-sm">
+                <p class="flex items-center gap-1.5 font-semibold"><x-ri-calendar-schedule-line class="size-4 text-primary" /> Paket düşürme talebi</p>
+                <p class="mt-1"><b>{{ $hpTalep['eski_urun'] ?? $service->product->name }}</b> → <b>{{ $hpTalep['yeni_urun'] ?? '' }}</b></p>
+                <p class="mt-1 text-base/70">Geçiş <b>{{ \Carbon\Carbon::parse($hpTalep['gecis'])->translatedFormat('d F Y') }}</b> tarihinde otomatik yapılır. O güne kadar mevcut paketinizi kullanırsınız; yenileme faturanız yeni paketin fiyatıyla ({{ number_format((float) $hpTalep['yeni_fiyat'], 2, ',', '.') }} {{ $service->currency_code }}) düzenlenir.</p>
+                @if(!empty($hpTalep['siteler']))
+                <p class="mt-1 text-red-600 dark:text-red-400">Geçişte silinecek: {{ implode(', ', $hpTalep['siteler']) }}</p>
+                @endif
+                @if(!empty($hpTalep['hata']))
+                <p class="mt-1 rounded-md bg-red-500/10 p-2 text-red-700 dark:text-red-300">Geçiş yapılamadı, her saat yeniden denenir: {{ $hpTalep['hata'] }}</p>
+                @endif
+                <form method="POST" action="{{ route('hostpanel.talep-iptal', $service) }}" class="mt-2"
+                    onsubmit="return confirm('Paket düşürme talebi iptal edilsin mi? Mevcut paketiniz devam eder.')">
+                    @csrf
+                    <button type="submit" class="rounded-md border border-neutral bg-background px-3 py-1.5 text-sm font-semibold hover:border-red-500 hover:text-red-600">Talebi iptal et</button>
+                </form>
+            </div>
+            @endif
             @if($hpBekleyenYukseltme)
             <p class="mb-3 rounded-lg bg-yellow-500/15 p-3 text-sm text-yellow-800 dark:text-yellow-200">
                 Bekleyen bir paket değişikliğiniz var. İlgili fatura ödenince paketiniz güncellenir.
@@ -132,8 +150,7 @@
                     @endif
                     @foreach ([
                         ['yukselt', 'Paket yükseltme', 'ri-arrow-up-circle-line', $hpYonler['yukselt'] > 0, 'Daha büyük bir paket tanımlı değil'],
-                        ['dusur', 'Paket düşürme', 'ri-arrow-down-circle-line', $hpYonler['dusur'] > 0 && !$hpDusTarih,
-                            $hpDusTarih ? 'Paket düşürme yenileme tarihinize ' . $hpSinif::DUSURME_GUN . ' gün kala açılır: ' . $hpDusTarih->translatedFormat('d F Y') . ' tarihinden itibaren' : 'Daha küçük bir paket tanımlı değil'],
+                        ['dusur', 'Paket düşürme', 'ri-arrow-down-circle-line', $hpYonler['dusur'] > 0, 'Daha küçük bir paket tanımlı değil'],
                         ['ozellik', 'Mevcut paketin özelliklerini değiştir', 'ri-equalizer-line', $hpOzellik, 'Bu pakette değiştirilebilir özellik tanımlı değil'],
                     ] as [$hpMod, $hpEtiket, $hpIkon, $hpVar, $hpNeden])
                         @if($hpAktif && $hpVar)
@@ -142,11 +159,8 @@
                             <x-dynamic-component :component="$hpIkon" class="size-5 text-primary" /> {{ $hpEtiket }}
                         </a>
                         @else
-                        <span class="{{ $hpDugme }} opacity-50 cursor-not-allowed" title="{{ $hpAktif ? $hpNeden : 'Hizmet aktif değil ya da bekleyen bir değişiklik var' }}">
+                        <span class="{{ $hpDugme }} opacity-50 cursor-not-allowed" title="{{ $hpAktif ? $hpNeden : ($hpTalep ? 'Bekleyen paket düşürme talebiniz var' : 'Hizmet aktif değil ya da bekleyen bir değişiklik var') }}">
                             <x-dynamic-component :component="$hpIkon" class="size-5" /> {{ $hpEtiket }}
-                            @if($hpMod === 'dusur' && $hpDusTarih && $hpAktif && $hpYonler['dusur'] > 0)
-                            <span class="ms-auto text-xs font-normal">{{ $hpDusTarih->translatedFormat('d M Y') }} itibarıyla</span>
-                            @endif
                         </span>
                         @endif
                     @endforeach
