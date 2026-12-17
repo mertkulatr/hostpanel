@@ -85,9 +85,10 @@
 .ek-m.me .ek-reacts{justify-content:flex-end}
 .ek-react{display:inline-flex;align-items:center;gap:3px;padding:1px 7px;border-radius:999px;border:1px solid var(--ek-line);background:var(--ek-bg);font-size:12.5px;cursor:pointer;color:var(--ek-text)}
 .ek-react.ben{border-color:var(--primary-500);background:var(--ek-pri-soft)}
-.ek-tools{position:absolute;top:-16px;display:none;gap:2px;background:var(--ek-bg);border:1px solid var(--ek-line);border-radius:999px;padding:2px 4px;box-shadow:0 4px 14px rgba(0,0,0,.08);z-index:5}
-.ek-m:not(.me) .ek-tools{right:-8px;transform:translateX(100%)}.ek-m.me .ek-tools{left:-8px;transform:translateX(-100%)}
-.ek-m:hover .ek-tools,.ek-tools:focus-within{display:flex}
+.ek-tools{position:absolute;top:-22px;display:flex;visibility:hidden;opacity:0;transition:opacity .12s,visibility 0s linear .3s;gap:2px;background:var(--ek-bg);border:1px solid var(--ek-line);border-radius:999px;padding:2px 4px;box-shadow:0 4px 14px rgba(0,0,0,.08);z-index:5}
+.ek-m:not(.me) .ek-tools{left:36px}.ek-m.me .ek-tools{right:0}
+.ek-m:hover .ek-tools,.ek-tools:focus-within{visibility:visible;opacity:1;transition-delay:0s}
+.ek-tools::after{content:'';position:absolute;left:0;right:0;bottom:-12px;height:12px}
 .ek-tools button{border:0;background:none;cursor:pointer;width:28px;height:28px;border-radius:50%;font-size:15px;display:inline-flex;align-items:center;justify-content:center;color:var(--ek-muted)}
 .ek-tools button:hover{background:var(--ek-bg3);color:var(--ek-text)}
 .ek-compose{border-top:1px solid var(--ek-line);background:var(--ek-bg);padding:10px 14px 12px;flex:none}

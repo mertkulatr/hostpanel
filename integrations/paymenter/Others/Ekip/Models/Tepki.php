@@ -18,14 +18,19 @@ class Tepki extends Model
         return $this->belongsTo(User::class);
     }
 
-    /** Tepkiyi ekler ya da (varsa) kaldırır. */
+    /** Tepkiyi ekler, değiştirir ya da (aynıysa) kaldırır; kişi başına tek tepki. */
     public static function degistir(string $tur, int $id, int $uid, string $emoji): void
     {
         if (!in_array($emoji, self::EMOJILER, true)) {
             return;
         }
-        $var = static::where(['hedef_tur' => $tur, 'hedef_id' => $id, 'user_id' => $uid, 'emoji' => $emoji])->first();
-        $var ? $var->delete() : static::create(['hedef_tur' => $tur, 'hedef_id' => $id, 'user_id' => $uid, 'emoji' => $emoji]);
+        // Kişi başına tek tepki: aynısına basınca kaldırılır, farklısına basınca eskisinin yerine geçer.
+        $mevcut = static::where(['hedef_tur' => $tur, 'hedef_id' => $id, 'user_id' => $uid])->get();
+        $ayni = $mevcut->contains('emoji', $emoji);
+        static::whereIn('id', $mevcut->pluck('id'))->delete();
+        if (!$ayni) {
+            static::create(['hedef_tur' => $tur, 'hedef_id' => $id, 'user_id' => $uid, 'emoji' => $emoji]);
+        }
     }
 
     /** Görünüm için özet: [emoji => ['sayi' => n, 'ben' => bool, 'kisiler' => 'Ad, Ad']]. */

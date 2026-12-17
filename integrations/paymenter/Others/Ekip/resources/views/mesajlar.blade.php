@@ -113,11 +113,11 @@
                 @if ($dahaVar)
                     <button type="button" class="ek-btn sm" style="align-self:center;margin-bottom:8px" wire:click="daha">Daha eski mesajlar</button>
                 @endif
-                @php $onceki = null; @endphp
+                @php $onceki = null; $sonGun = null; @endphp
                 @foreach ($mesajlar as $m)
-                    @if (!$onceki || !$onceki->created_at->isSameDay($m->created_at))
+                    @if ($sonGun !== $m->created_at->toDateString())
                         <div class="ek-day">{{ $gun($m->created_at) }}</div>
-                        @php $onceki = null; @endphp
+                        @php $onceki = null; $sonGun = $m->created_at->toDateString(); @endphp
                     @endif
                     @if ($m->user_id === null)
                         <div class="ek-sys" wire:key="m-{{ $m->id }}">{{ \Paymenter\Extensions\Others\Ekip\Ekip::ikon('ri-information-line') }} {{ $m->metin }} · {{ $m->created_at->format('H:i') }}</div>
