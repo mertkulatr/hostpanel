@@ -41,16 +41,21 @@ class DepartmanTalepleri extends Page implements HasTable
         return (bool) Auth::user()?->hasPermission('admin.tickets.viewAny');
     }
 
-    /** Kullanıcının rolüne denk gelen departmanlar (büyük/küçük harf duyarsız). */
+    /**
+     * Kullanıcının departmanları: Ekip eklentisindeki departman üyelikleri (müşteri destek departmanları)
+     * ve rolüyle aynı adı taşıyan departman (büyük/küçük harf duyarsız).
+     */
     public static function myDepartments(): array
     {
-        $role = mb_strtolower(trim((string) Auth::user()?->role?->name));
-        if ($role === '') {
-            return [];
+        $ekip = [];
+        if (class_exists(\Paymenter\Extensions\Others\Ekip\Ekip::class) && \Paymenter\Extensions\Others\Ekip\Ekip::aktif()) {
+            $ekip = \Paymenter\Extensions\Others\Ekip\Models\Departman::whereIn('id', \Paymenter\Extensions\Others\Ekip\Ekip::departmanIdleri((int) Auth::id()))
+                ->where('musteri_destegi', true)->pluck('ad')->all();
         }
+        $role = mb_strtolower(trim((string) Auth::user()?->role?->name));
+        $rol = $role === '' ? [] : array_filter((array) config('settings.ticket_departments', []), fn ($d) => mb_strtolower(trim($d)) === $role);
 
-        return array_values(array_filter((array) config('settings.ticket_departments', []),
-            fn ($d) => mb_strtolower(trim($d)) === $role));
+        return array_values(array_unique(array_merge($ekip, $rol)));
     }
 
     public static function getNavigationBadge(): ?string
@@ -70,7 +75,7 @@ class DepartmanTalepleri extends Page implements HasTable
 
         return $deps
             ? 'Rolünüze ait departman (' . implode(', ', $deps) . ') talepleri en üstte. Diğer departmanlar da aşağıda listelenir.'
-            : 'Rolünüzle eşleşen bir departman yok; tüm talepler listeleniyor. Rol adını departman adıyla aynı yaparsanız o departmanın talepleri öne alınır.';
+            : 'Size bağlı bir departman yok; tüm talepler listeleniyor. Ekip › Departmanlar sayfasından bir departmana üye olursanız (ya da rol adınız departman adıyla aynıysa) o departmanın talepleri öne alınır.';
     }
 
     public function table(Table $table): Table

@@ -43,7 +43,7 @@ if ($url !== '') {
 }
 
 // eklentiler: Site düzenleyici ve Türkçe yönetim etkin (tablolar installed() ile oluşur)
-foreach (['SiteEditor' => 'Site düzenleyici', 'Yonetim' => 'Türkçe yönetim', 'Yasal' => 'Yasal metinler'] as $ext => $ad) {
+foreach (['SiteEditor' => 'Site düzenleyici', 'Yonetim' => 'Türkçe yönetim', 'Yasal' => 'Yasal metinler', 'Ekip' => 'Ekip çalışma alanı'] as $ext => $ad) {
     $e = Extension::where('extension', $ext)->where('type', 'other')->first();
     if (!$e) {
         $e = Extension::create(['name' => $ext, 'extension' => $ext, 'type' => 'other', 'enabled' => true]);

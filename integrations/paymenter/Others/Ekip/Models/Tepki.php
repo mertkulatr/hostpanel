@@ -1,0 +1,47 @@
+<?php
+
+namespace Paymenter\Extensions\Others\Ekip\Models;
+
+use App\Models\User;
+use Illuminate\Database\Eloquent\Model;
+
+class Tepki extends Model
+{
+    protected $table = 'ext_ekip_tepkiler';
+
+    protected $guarded = ['id'];
+
+    public const EMOJILER = ['👍', '❤️', '😂', '😮', '😢', '🎉'];
+
+    public function user()
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    /** Tepkiyi ekler ya da (varsa) kaldırır. */
+    public static function degistir(string $tur, int $id, int $uid, string $emoji): void
+    {
+        if (!in_array($emoji, self::EMOJILER, true)) {
+            return;
+        }
+        $var = static::where(['hedef_tur' => $tur, 'hedef_id' => $id, 'user_id' => $uid, 'emoji' => $emoji])->first();
+        $var ? $var->delete() : static::create(['hedef_tur' => $tur, 'hedef_id' => $id, 'user_id' => $uid, 'emoji' => $emoji]);
+    }
+
+    /** Görünüm için özet: [emoji => ['sayi' => n, 'ben' => bool, 'kisiler' => 'Ad, Ad']]. */
+    public static function ozet($tepkiler, int $uid): array
+    {
+        $o = [];
+        foreach ($tepkiler as $t) {
+            $o[$t->emoji] ??= ['sayi' => 0, 'ben' => false, 'kisiler' => []];
+            $o[$t->emoji]['sayi']++;
+            $o[$t->emoji]['ben'] = $o[$t->emoji]['ben'] || $t->user_id === $uid;
+            $o[$t->emoji]['kisiler'][] = $t->user?->name ?? '?';
+        }
+        foreach ($o as &$v) {
+            $v['kisiler'] = implode(', ', $v['kisiler']);
+        }
+
+        return $o;
+    }
+}

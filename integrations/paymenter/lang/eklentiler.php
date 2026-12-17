@@ -9,7 +9,7 @@ $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 use App\Helpers\ExtensionHelper;
 use App\Models\Extension;
 
-foreach (['SiteEditor', 'Yonetim', 'Yasal'] as $ext) {
+foreach (['SiteEditor', 'Yonetim', 'Yasal', 'Ekip'] as $ext) {
     $e = Extension::where('extension', $ext)->where('type', 'other')->first();
     if (!$e) {
         $e = Extension::create(['name' => $ext, 'extension' => $ext, 'type' => 'other', 'enabled' => true]);

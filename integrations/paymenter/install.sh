@@ -9,7 +9,7 @@ tar czf "/root/paymenter-pre-hp-$ts.tgz" -C "$P" extensions themes lang app/Mode
 
 rm -rf "$P/extensions/Servers/Hostpanel"; cp -r "$H/Hostpanel" "$P/extensions/Servers/"
 for g in HavaleEFT Iyzico PayTR; do rm -rf "$P/extensions/Gateways/$g"; cp -r "$H/Gateways/$g" "$P/extensions/Gateways/"; done
-for o in SiteEditor Yonetim Yasal; do rm -rf "$P/extensions/Others/$o"; cp -r "$H/Others/$o" "$P/extensions/Others/"; done
+for o in SiteEditor Yonetim Yasal Ekip; do rm -rf "$P/extensions/Others/$o"; cp -r "$H/Others/$o" "$P/extensions/Others/"; done
 
 # Tema: varsayılan temanın kopyası + Hostpanel dosyaları
 rm -rf "$P/themes/hostpanel"; cp -r "$P/themes/default" "$P/themes/hostpanel"; cp -r "$H/theme/hostpanel/." "$P/themes/hostpanel/"

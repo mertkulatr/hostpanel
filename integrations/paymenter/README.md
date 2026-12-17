@@ -210,3 +210,22 @@ fiyatını topluca günceller:
 - **Yönetim > Yasal metinler > Onay kayıtları**: salt okunur liste; onaylanan sürüm tek tıkla açılır.
 - `install.sh` eklentiyi etkinleştirir ve tablolarını oluşturur (`lang/eklentiler.php`). Tema `cart.blade.php` sepet onay kutusunu içerir.
 - Metinler genel bir şablondur; yayımlamadan önce firma bilgilerini doldurup bir hukukçuya kontrol ettirmeniz önerilir.
+
+## Ekip çalışma alanı (Others/Ekip, 2026-12-17)
+
+Yönetim panelinde en üstte **Ekip** menüsü (yalnızca personel, yani rolü olan hesaplar görür):
+
+- **Akış**: şirket içi duyurular. Gönderi herkese ya da seçilen departmanlara (alt departmanlarıyla) gösterilir; resim/dosya, beğeni ve tepki, yorum. "Önemli" ve "En üste sabitle" işaretleri. Panel ana sayfasında son duyurular, okunmamış mesaj ve bekleyen iç talep sayısı görünür.
+  - `admin.ekip.duyuru` yetkisi: herkese / her departmana yazar, sabitler, başkalarının gönderilerini yönetir.
+  - Departman yöneticisi (yönetici unvanlı): yönettiği departmanlara (ve alt departmanlarına) yazar, önemli işaretler.
+  - Diğer personel: üyesi olduğu departmanlara yazar.
+- **Mesajlar**: birebir sohbet, sohbet grupları (yönetici üye ekler/çıkarır, yönetici yapar, grubu siler; üye gruptan ayrılır) ve her departman için otomatik departman sohbeti. Dosya/resim gönderme (seçerek, sürükleyerek ya da yapıştırarak), mesaja yanıt (resimle yanıt dahil), tepki (👍 ❤️ 😂 😮 😢 🎉), kendi mesajını düzenleme/silme, çevrimiçi bilgisi, sohbet bazında bildirim kapatma.
+- **İç talepler** (departmanlar arası): bir ya da birden çok departmana, istenirse ek kişilerle talep açılır; ilgili müşteri talebine bağlanabilir. Talep sayfasında departman değiştirme/ekleme, kişi ekleme/çıkarma, konu/öncelik, durum (Açık, İşlemde, Beklemede, Çözüldü). Her değişiklik talebin geçmişine yazılır. Çözülürken yazılan **çözüm notu**, "Bilgi bankası (çözülenler)" sekmesinde diğer departmanlar için aranabilir kalır. Talebi açan, eklenen kişiler ve talebin departmanlarının üyeleri görür; `admin.ekip.talepler` yetkisi hepsini görür.
+- **Şirket yapısı**: departmanlar, alt departmanlar, unvanlarıyla üyeler; kişiye tıklayınca mesaj.
+- **Departmanlar** / **Unvanlar** (`admin.ekip.departmanlar` yetkisi): departman ekle/düzenle (üst departman, renk, "müşteri destek departmanı", "iç talep alır"), üye ekle ve unvan ver. Unvanlar (Departman Yöneticisi, Departman Temsilcisi, Uzman, Personel; yenileri eklenebilir) "yönetici yetkisi" taşıyabilir.
+  - "Müşteri destek departmanı" işaretli departmanlar Paymenter'ın talep departmanları ayarına otomatik yazılır; departman adı değişince açık müşteri talepleri de yeni ada geçer. İlk kurulumda mevcut talep departmanları Ekip departmanı olarak içeri alınır.
+  - Yönetim > Departman talepleri sayfası, kişinin Ekip departman üyeliklerini de "departmanım" sayar.
+- **Bildirimler**: üst çubukta zil (15 sn'de bir yoklar). Ses (açık/kapalı), masaüstü bildirimi (sekme arka plandayken) ve "Rahatsız etmeyin" kişi başına ayarlanır. Aynı sohbetten gelen mesajlar tek bildirimde toplanır; sohbeti o an açık olana bildirim gitmez. Bildirim üreten olaylar: mesaj, gruba eklenme, gönderi, yorum, iç talep (yeni, yanıt, durum, departman/kişi değişikliği), departmana eklenme, departmana yeni müşteri talebi, müşteri yanıtı (atanan kişiye, yoksa departmana), özel not.
+- **Müşteri destek talebinde özel notlar**: talep sayfasının altında, müşterinin görmediği notlar (dosya eklenebilir, sabitlenebilir; kendi notunu düzenler/siler). Aynı bölümde "Departmana sor" (bağlı iç talep açar) ve bu talebe bağlı iç talepler listelenir.
+
+Ekler `storage/app/ekip` altında herkese kapalı saklanır, `/admin/ekip/ek/{uuid}` adresinden yalnızca erişimi olan personele sunulur (Yönetim eklentisinin destek eki denetimleri uygulanır). Tablolar `ext_ekip_*`; eklenti kapatılıp kaldırılırsa geri alınır.
