@@ -1,4 +1,4 @@
-# Hostpanel 2.8
+# Hostpanel 2.12
 
 Tek sunucu için hafif ve güvenli bir hosting kontrol paneli (cPanel/Plesk benzeri):
 siteler, PHP 8.1–8.4, SSL, dosya yöneticisi, MariaDB, yedekler, e-posta (mailcow), WordPress, istatistik.
@@ -29,6 +29,31 @@ Güncelleme: panelde **Ayarlar > Güncelleme** (tek tık) veya `sudo bash /opt/h
 (yedek + sağlık kontrolü + otomatik geri dönüş).
 Sunucuya özel ayarlar: `/etc/hostpanel/hostpanel.conf`. E-posta isteniyorsa mailcow ayrıca
 (`/opt/mailcow-dockerized`) kurulur; panel onu otomatik tanır.
+
+### İki sunucu birlikte nasıl çalışır
+
+```
+Müşteri ──► Paymenter (musteri.ornek.com)            Hostpanel (panel.ornek.com)
+            satış sitesi, sepet, fatura,   ── API ──►  hesap, web sitesi, e-posta,
+            Havale/EFT · iyzico · PayTR,    (Bearer    kota, SSL, yedek
+            destek, yönetim, Ekip           anahtar,
+                     │                      IP kısıtlı)
+                     └── "Hostpanel'e giriş" ── tek kullanımlık SSO bağlantısı (120 sn) ──► müşteri paneli
+```
+
+1. Ödeme onaylanınca Paymenter, Hostpanel API'siyle müşteri hesabını, alan adının sitesini ve (pakette varsa)
+   e-postasını açar; müşteriye girmesi gereken DNS kayıtlarını destek talebi olarak gönderir.
+2. Paket değişince kotalar güncellenir, ödeme gecikince hesap askıya alınır, ödenince açılır, hizmet bitince silinir.
+3. Müşteri şifre girmeden, Paymenter'daki hizmet sayfasından kendi Hostpanel'ine geçer.
+
+**Kurulum sırası** (iki ayrı Ubuntu sunucu, iki alan adı):
+
+1. Hostpanel'i aşağıdaki tek komutla kur, yönetici olarak gir (şifre + 2FA kurulum sonunda ekranda).
+2. Hostpanel > **Müşteriler > API ve tek tıkla giriş**: API anahtarı oluştur (İzinli IP'ler: Paymenter sunucusunun IP'si),
+   "Müşteri paneli adresi"ne Paymenter adresini yaz.
+3. Paymenter'ı aşağıdaki komutla `--hostpanel-url https://panel.ornek.com --hostpanel-anahtar hp_...` ekleyerek kur
+   (önceden kurduysan aynı komutu bu iki seçenekle tekrar çalıştırman yeterli; veriye dokunmaz).
+4. Paymenter yönetimi: ürün oluştur (sunucu: Hostpanel, disk/site/posta kutusu), ödeme yöntemini etkinleştir, SMTP'yi gir.
 
 ### Müşteri paneli ve faturalama (Paymenter) — ayrı sunucuya tek komut
 
@@ -133,6 +158,11 @@ nginx :443 ─► uvicorn 127.0.0.1:8000  (app/, kullanıcı: hostpanel, yetkisi
   aşımı (8 sa / 2 sa boşta), DB tabanlı giriş kilidi, 2FA kurtarma kodları, **fail2ban** (sshd, panel girişi,
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
+
+### 2.12.5 (2026-12-22)
+- Temiz Ubuntu 24.04 kurulumunda SSH (socket ile başlatıldığı için) "çalışmayan servis" uyarısı vermiyor.
+- Paymenter: üründe "E-posta alan adını da aç" kapalıyken posta kutusu hakkı 0 (Hostpanel'de sınırsız) gönderiliyordu;
+  artık paketin sınırı gönderilir. Temiz kurulumda kayıt formu alanları (Telefon, Adres, İl…) Türkçe.
 
 ### 2.12.2 (2026-12-15)
 - API: `DELETE /api/v1/accounts/{kullanıcı}/sites/{alan}` — hesabın sitesini kaldırır (paket düşürmeden önce). Dosyalar ve veritabanı dökümleri `yedek klasörü/_deleted` altına arşivlenir; döküm alınamazsa site silinmez (2.12.3).

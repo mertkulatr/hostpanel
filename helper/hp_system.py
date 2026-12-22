@@ -49,6 +49,11 @@ def _service_states():
     res = []
     for i, s in enumerate(SERVICES):
         st = states[i] if i < len(states) else "unknown"
+        if st == "inactive" and s == "ssh":
+            # Ubuntu 22.10+ ssh'yi socket ile başlatır: bağlantı gelene kadar ssh.service durur ama erişim açıktır
+            rc2, out2 = run(["systemctl", "is-active", "ssh.socket"])
+            if out2.strip() == "active":
+                st = "active"
         if st == "inactive" and not _unit_exists(s):
             continue
         res.append({"name": s, "state": st, "actions": sorted(MANAGEABLE.get(s, []))})

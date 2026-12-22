@@ -140,6 +140,13 @@ if (Illuminate\Support\Facades\Schema::hasTable('notifications')) {
     if ($n) echo "eski bildirim: $n\n";
 }
 
+// Paymenter'ın İngilizce varsayılan müşteri alanları (kayıt formu): yalnızca hâlâ varsayılan adındaysa Türkçeleştirilir
+foreach (['phone' => ['Phone', 'Telefon'], 'company_name' => ['Company Name', 'Firma adı'], 'address' => ['Address', 'Adres'],
+          'address2' => ['Address 2', 'Adres (devam)'], 'city' => ['City', 'İl'], 'state' => ['State', 'İlçe'],
+          'zip' => ['ZIP', 'Posta kodu'], 'country' => ['Country', 'Ülke']] as $k => [$en, $tr]) {
+    DB::table('custom_properties')->where('model', App\Models\User::class)->where('key', $k)->where('name', $en)->update(['name' => $tr]);
+}
+
 // Müşteri bilgisi: vergi dairesi ve vergi no / TC kimlik no (isteğe bağlı, faturada "Fatura Sahibi" altında görünür)
 foreach (['tax_office' => ['Vergi dairesi', 'Kurumsal fatura için vergi dairesi.'],
           'tax_number' => ['Vergi no / TC kimlik no', 'Kurumsal ise vergi numarası, bireysel ise TC kimlik numarası.']] as $k => [$ad, $aciklama]) {

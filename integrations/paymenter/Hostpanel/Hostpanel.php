@@ -184,9 +184,10 @@ class Hostpanel extends Server
                 'name' => 'max_mailboxes',
                 'type' => 'number',
                 'label' => 'Posta kutusu hakkı',
+                'description' => 'En az 1. Hostpanel\'de 0 sınırsız anlamına geldiği için e-postasız paket için e-posta içermeyen bir hesap türü seçin.',
                 'default' => 10,
                 'required' => true,
-                'validation' => 'nullable|integer|min:0',
+                'validation' => 'nullable|integer|min:1',
             ] + ($mail ? [] : $kapali('Bu türde e-posta yok')),
             [
                 'name' => 'mailbox_mb',
@@ -271,9 +272,11 @@ class Hostpanel extends Server
         // eski ürünlerdeki mail_quota_mb de ayrı e-posta alanı sayılır
         $mailMb = self::num('mail_disk_mb', $settings, $properties, self::num('mail_quota_mb', $settings, $properties, 0));
         $disk = self::num('disk_mb', $settings, $properties, 0);
-        $kutular = $mail ? self::num('max_mailboxes', $settings, $properties, 10) : 0;
+        // Hostpanel'de max_mailboxes = 0 "sınırsız" demektir: e-posta kapsamındaki hesapta "e-posta da aç" kapalı olsa bile
+        // müşteri sonradan e-posta ekleyebildiği için paketin kutu sınırı her zaman gönderilir (en az 1)
+        $kutular = in_array('mail', $sv, true) ? max(1, self::num('max_mailboxes', $settings, $properties, 10)) : 0;
         // posta kutusu başına kota: e-posta alanı = kişi başı kota × kutu sayısı (web diskine eklenir)
-        $kutuMb = $mail ? self::num('mailbox_mb', $settings, $properties, 0) : 0;
+        $kutuMb = in_array('mail', $sv, true) ? self::num('mailbox_mb', $settings, $properties, 0) : 0;
         if ($kutuMb > 0 && $kutular > 0) {
             $mailMb = $kutuMb * $kutular;
         }
