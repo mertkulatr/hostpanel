@@ -30,7 +30,7 @@
        Bir sorun olursa otomatik olarak önceki sürüme döner. Siteler ve e-posta etkilenmez; panel birkaç saniye yeniden başlar.</p>
     <form method="post" action="/settings/update/apply"><input type="hidden" name="csrf" value="{{ csrf }}">
       <label class="check"><input type="checkbox" name="confirm" value="1" required> Güncellemeyi başlat</label>
-      <button class="btn primary">{{ icon("download") }} {{ st.remote_version or "Son sürüme" }} güncelle</button></form>
+      <button class="btn primary">{{ icon("download") }} {{ (st.src_version if st.pending and not st.behind else st.remote_version) or "Son sürüme" }} güncelle</button></form>
   {% else %}
     <p class="muted">Yüklenecek yeni sürüm yok.</p>
     {% if st.supported and not st.dirty %}

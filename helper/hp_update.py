@@ -96,11 +96,16 @@ def check(force=False):
         rc, core = _git("show", f"{ref}:app/core.py")
         m = VER_RE.search(core) if rc == 0 else None
         data["remote_version"] = m.group(1) if m else ""
+        rc, core = _git("show", "HEAD:app/core.py")
+        m = VER_RE.search(core) if rc == 0 else None
+        data["src_version"] = m.group(1) if m else ""
         rc, dirty = _git("status", "--porcelain", "--untracked-files=no")
         data["dirty"] = bool(dirty.strip()) if rc == 0 else False
     except HelperError as e:
         data["error"] = str(e)
-    data["available"] = bool(data.get("behind")) and not data.get("dirty")
+    # kaynak depo güncel olsa da (ör. değişiklik bu sunucuda yapılıp gönderildiyse) çalışan sürüm eskiyse yayın gerekir
+    data["pending"] = bool(data.get("src_version")) and data["src_version"] != data["version"]
+    data["available"] = (bool(data.get("behind")) or data["pending"]) and not data.get("dirty")
     atomic(STATE, json.dumps(data), 0o600)
     return data
 
@@ -135,7 +140,7 @@ def a_update_apply(p):
         raise HelperError(data.get("error") or "güncelleme desteklenmiyor")
     if data.get("dirty"):
         raise HelperError("kaynak depoda kaydedilmemiş değişiklikler var; güncelleme durduruldu")
-    if not data.get("behind") and not p.get("redeploy"):
+    if not data.get("behind") and not data.get("pending") and not p.get("redeploy"):
         raise HelperError("zaten güncel")
     script = SRC / "update.sh"
     if not script.is_file():

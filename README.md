@@ -161,6 +161,8 @@ nginx :443 ─► uvicorn 127.0.0.1:8000  (app/, kullanıcı: hostpanel, yetkisi
 
 ### 2.12.5 (2026-12-22)
 - Temiz Ubuntu 24.04 kurulumunda SSH (socket ile başlatıldığı için) "çalışmayan servis" uyarısı vermiyor.
+- Ayarlar > Güncelleme: kaynak depo GitHub ile aynı olsa da çalışan panel daha eski sürümdeyse güncelleme gösterilir
+  (önce "yeni sürüm yok" diyordu).
 - Paymenter: üründe "E-posta alan adını da aç" kapalıyken posta kutusu hakkı 0 (Hostpanel'de sınırsız) gönderiliyordu;
   artık paketin sınırı gönderilir. Temiz kurulumda kayıt formu alanları (Telefon, Adres, İl…) Türkçe.
 - Temiz kurulumda Ekip departmanları Türkçe destek departmanlarıyla eşitlenir (önce Paymenter'ın "Support/Sales" varsayılanını alıyordu);
