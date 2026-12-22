@@ -240,3 +240,8 @@ sudo fail2ban-client set hostpanel unbanip <IP>
 ```
 
 Yönetici ekleme / kurtarma: `cd /opt/hostpanel/app && sudo -u hostpanel ../venv/bin/python create_admin.py <ad>`
+
+## Lisans
+
+[MIT](LICENSE). Paymenter entegrasyonu ([`integrations/paymenter`](integrations/paymenter)) Paymenter'ın üzerine kurulan
+eklentilerdir; Paymenter'ın kendisi de MIT lisanslıdır ve kurulum sırasında kendi deposundan indirilir.
