@@ -163,6 +163,8 @@ nginx :443 ─► uvicorn 127.0.0.1:8000  (app/, kullanıcı: hostpanel, yetkisi
 - Temiz Ubuntu 24.04 kurulumunda SSH (socket ile başlatıldığı için) "çalışmayan servis" uyarısı vermiyor.
 - Paymenter: üründe "E-posta alan adını da aç" kapalıyken posta kutusu hakkı 0 (Hostpanel'de sınırsız) gönderiliyordu;
   artık paketin sınırı gönderilir. Temiz kurulumda kayıt formu alanları (Telefon, Adres, İl…) Türkçe.
+- Temiz kurulumda Ekip departmanları Türkçe destek departmanlarıyla eşitlenir (önce Paymenter'ın "Support/Sales" varsayılanını alıyordu);
+  yönetim panosundaki "Increased by …% (last 30 days)" ve "Support" Türkçe; panodaki akış özetinde `**kalın**` işaretleri görünmüyor.
 
 ### 2.12.2 (2026-12-15)
 - API: `DELETE /api/v1/accounts/{kullanıcı}/sites/{alan}` — hesabın sitesini kaldırır (paket düşürmeden önce). Dosyalar ve veritabanı dökümleri `yedek klasörü/_deleted` altına arşivlenir; döküm alınamazsa site silinmez (2.12.3).

@@ -15,7 +15,7 @@
                     @if ($g->onemli)<span class="ek-badge danger">Önemli</span>@endif
                     @if ($g->sabit)<span class="ek-badge warning">Sabit</span>@endif
                     <span class="ek-xs ek-muted">· {{ $g->created_at->diffForHumans() }}</span></span>
-                <span class="ek-small ek-trunc" style="display:block">{{ $g->baslik ? $g->baslik . ' — ' : '' }}{{ \Illuminate\Support\Str::limit((string) $g->metin, 140) }}</span>
+                <span class="ek-small ek-trunc" style="display:block">{{ $g->baslik ? $g->baslik . ' — ' : '' }}{{ \Illuminate\Support\Str::limit(str_replace('**', '', (string) $g->metin), 140) }}</span>
             </span>
         </a>
     @endforeach

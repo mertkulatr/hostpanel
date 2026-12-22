@@ -124,7 +124,7 @@ return [
     'Free' => 'Ücretsiz', 'One time' => 'Tek seferlik', 'Day' => 'Gün', 'Week' => 'Hafta', 'Month' => 'Ay', 'Year' => 'Yıl', 'Hour' => 'Saat', 'Percentage' => 'Yüzde', 'Fixed' => 'Sabit tutar',
     'Fixed amount' => 'Sabit tutar', 'Free setup' => 'Ücretsiz kurulum', 'Yes' => 'Evet', 'No' => 'Hayır', 'All' => 'Tümü', 'None' => 'Yok', 'Success' => 'Başarılı', 'Failed' => 'Başarısız', 'Processing' => 'İşleniyor',
     'Refunded' => 'İade edildi', 'Succeeded' => 'Başarılı', 'Today' => 'Bugün', 'Yesterday' => 'Dün', 'This week' => 'Bu hafta', 'This month' => 'Bu ay', 'This year' => 'Bu yıl', 'Last 7 days' => 'Son 7 gün',
-    'Last 30 days' => 'Son 30 gün', 'Customer' => 'Müşteri', 'Admin' => 'Yönetici', 'Text' => 'Metin', 'Select' => 'Seçim', 'Checkbox' => 'Onay kutusu', 'Radio' => 'Seçenek düğmesi', 'Slider' => 'Kaydırıcı',
+    'Last 30 days' => 'Son 30 gün', 'Support' => 'Destek', 'Customer' => 'Müşteri', 'Admin' => 'Yönetici', 'Text' => 'Metin', 'Select' => 'Seçim', 'Checkbox' => 'Onay kutusu', 'Radio' => 'Seçenek düğmesi', 'Slider' => 'Kaydırıcı',
     'Number Input' => 'Sayı', 'Text Input' => 'Metin', 'Textarea' => 'Çok satırlı metin', 'Dropdown' => 'Açılır liste',
     // ayarlar sayfası sekmeleri
     'Theme' => 'Tema', 'Security' => 'Güvenlik', 'Social' => 'Sosyal', 'Mail' => 'E-posta', 'Credit' => 'Bakiye', 'Tax' => 'Vergi', 'Cronjob' => 'Zamanlanmış görevler', 'Other' => 'Diğer',

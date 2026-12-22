@@ -25,6 +25,32 @@ if (!$old || array_diff($old, ['Support', 'Sales']) === []) {
     DB::table('tickets')->where('department', 'Sales')->update(['department' => 'Hosting Satış']);
     DB::table('tickets')->where('department', 'Support')->update(['department' => 'Web Destek']);
 }
+// Ekip eklentisi bu adımdan önce etkinleşip Paymenter'ın varsayılan departmanlarını (Support, Sales) aldıysa,
+// henüz üyesi olmayan bu varsayılanları Türkçe departmanlarla değiştir (departman sohbetleriyle birlikte)
+if (Illuminate\Support\Facades\Schema::hasTable('ext_ekip_departmanlar')) {
+    $ekip = DB::table('ext_ekip_departmanlar')->pluck('ad', 'id')->all();
+    $bos = !DB::table('ext_ekip_uyeler')->exists() && !DB::table('ext_ekip_talep_departman')->exists();
+    if ($bos && $ekip && array_diff($ekip, ['Support', 'Sales']) === []) {
+        $now = now();
+        $ad = ['Sales' => 'Hosting Satış', 'Support' => 'Web Destek'];
+        foreach ($ekip as $id => $eski) {
+            DB::table('ext_ekip_departmanlar')->where('id', $id)->update(['ad' => $ad[$eski], 'updated_at' => $now]);
+            DB::table('ext_ekip_sohbetler')->where('departman_id', $id)->update(['ad' => $ad[$eski], 'updated_at' => $now]);
+        }
+        foreach ($deps as $i => $d) {
+            $mevcut = DB::table('ext_ekip_departmanlar')->where('ad', $d)->value('id');
+            if ($mevcut) {
+                DB::table('ext_ekip_departmanlar')->where('id', $mevcut)->update(['sira' => $i + 1]);
+                continue;
+            }
+            $id = DB::table('ext_ekip_departmanlar')->insertGetId(['ad' => $d, 'musteri_destegi' => true, 'talep_alir' => true,
+                'renk' => 'primary', 'sira' => $i + 1, 'created_at' => $now, 'updated_at' => $now]);
+            DB::table('ext_ekip_sohbetler')->insert(['tur' => 'grup', 'ad' => $d, 'departman_id' => $id,
+                'aciklama' => 'Departman sohbeti: üyeler otomatik eklenir.', 'created_at' => $now, 'updated_at' => $now]);
+        }
+        echo "Ekip departmanları: " . implode(', ', $deps) . "\n";
+    }
+}
 // departman rolleri: rol adı = departman adı -> "Departman talepleri" sayfasında o departman öne alınır
 $staff = ['admin.tickets.viewAny', 'admin.tickets.update', 'admin.tickets.create', 'admin.users.viewAny', 'admin.services.viewAny', 'admin.invoices.viewAny', 'admin.orders.viewAny'];
 foreach (['Hosting Satış', 'Web Destek', 'Mail Destek'] as $r) {

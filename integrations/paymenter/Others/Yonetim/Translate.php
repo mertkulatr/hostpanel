@@ -148,6 +148,12 @@ class Translate
                 if (isset(self::$dict[$t])) {
                     return '>' . str_replace(trim($raw), e(self::$dict[$t]), $raw) . '<';
                 }
+                // kontrol paneli kutuları: "Increased by 12.50% (last 30 days)"
+                if (preg_match('/^(Increased|Decreased) by ([\d.,]+)% \(last (24 hours|7 days|30 days|365 days)\)$/', $t, $d)) {
+                    $sure = ['24 hours' => '24 saatte', '7 days' => '7 günde', '30 days' => '30 günde', '365 days' => '365 günde'][$d[3]];
+
+                    return '>' . str_replace(trim($raw), 'Son ' . $sure . ' %' . $d[2] . ($d[1] === 'Increased' ? ' artış' : ' düşüş'), $raw) . '<';
+                }
                 // Filament kalıpları: "Invoice oluştur", "Product düzenle" (Türkçe harf içerenler)
                 if (!str_contains($raw, '=') && !str_contains($raw, '"') && preg_match('/[çğıöşüÇĞİÖŞÜ]/u', $t)) {
                     $new = preg_replace_callback(self::$wordsRe, fn ($w) => self::$wordsMap[$w[1]], $raw);
