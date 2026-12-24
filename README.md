@@ -1,6 +1,6 @@
 # Hostpanel 2.12
 
-Tek sunucu için hafif ve güvenli bir hosting kontrol paneli (cPanel/Plesk benzeri):
+Tek sunucu için hafif ve güvenli bir hosting kontrol paneli:
 siteler, PHP 8.1–8.4, SSL, dosya yöneticisi, MariaDB, yedekler, e-posta (mailcow), WordPress, istatistik.
 
 ## Kurulum (tek komut)
