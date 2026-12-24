@@ -20,6 +20,7 @@
     $taxObj = config('settings.tax_enabled') ? \App\Classes\Settings::tax() : null;
     $rate = $taxObj ? (float) $taxObj->rate : 0;
     $taxName = $taxObj->name ?? 'KDV';
+    $hpDemo = class_exists(\Paymenter\Extensions\Others\Yonetim\Demo::class) && \Paymenter\Extensions\Others\Yonetim\Demo::aktif();
     $excl = $rate > 0 && config('settings.tax_type', 'inclusive') === 'exclusive';
 @endphp
 <section @if(!empty($d['anchor'])) id="{{ $d['anchor'] }}" @endif class="hp-section scroll-mt-24 bg-background" x-data="{ sekme: '{{ $ilk }}' }">
@@ -95,7 +96,9 @@
                     <div class="hp-features mt-6 text-sm text-base/75">{!! $product->description !!}</div>
                     @endif
                     <div class="mt-auto pt-7">
-                        @if ($canBuy)
+                        @if ($hpDemo)
+                        <span class="hp-btn w-full cursor-default border border-neutral text-base/60">Örnek paket</span>
+                        @elseif ($canBuy)
                         <a href="{{ route('products.checkout', ['category' => $product->category, 'product' => $product->slug]) }}" wire:navigate
                             class="{{ $hl ? 'hp-btn-primary' : 'hp-btn-ghost' }} w-full">{{ $d['button'] ?? 'Hemen al' }}</a>
                         @else

@@ -69,7 +69,7 @@
             </div>
 
             <div class="flex flex-row items-center">
-                <livewire:components.cart />
+                @unless (class_exists(\Paymenter\Extensions\Others\Yonetim\Demo::class) && \Paymenter\Extensions\Others\Yonetim\Demo::aktif())<livewire:components.cart />@endunless
 
                 <div class="items-center hidden md:flex mr-1">
                     <livewire:components.locale-switch />
@@ -104,7 +104,7 @@
                             {{ __('navigation.login') }}
                         </x-button.secondary>
                     </a>
-                    @if(!config('settings.registration_disabled', false))
+                    @if(!config('settings.registration_disabled', false) && !(class_exists(\Paymenter\Extensions\Others\Yonetim\Demo::class) && \Paymenter\Extensions\Others\Yonetim\Demo::aktif()))
                     <a href="{{ route('register') }}" wire:navigate>
                         <x-button.primary>
                             {{ __('navigation.register') }}
@@ -231,7 +231,7 @@
 
                             @else
                             <div class="flex flex-col gap-3 mb-3">
-                                @if(!config('settings.registration_disabled', false))
+                                @if(!config('settings.registration_disabled', false) && !(class_exists(\Paymenter\Extensions\Others\Yonetim\Demo::class) && \Paymenter\Extensions\Others\Yonetim\Demo::aktif()))
                                 <a href="{{ route('register') }}" wire:navigate>
                                     <x-button.primary>
                                         {{ __('navigation.register') }}

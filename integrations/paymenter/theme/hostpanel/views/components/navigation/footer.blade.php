@@ -1,5 +1,6 @@
 @props(['compact' => false])
 @php
+    $hpDemo = class_exists(\Paymenter\Extensions\Others\Yonetim\Demo::class) && \Paymenter\Extensions\Others\Yonetim\Demo::aktif();
     $hpPages = class_exists(\Paymenter\Extensions\Others\SiteEditor\Models\Page::class) ? \Paymenter\Extensions\Others\SiteEditor\Models\Page::links('show_in_footer') : collect();
     $hpYasal = class_exists(\Paymenter\Extensions\Others\Yasal\Models\Metin::class) && \Paymenter\Extensions\Others\Yasal\Yasal::aktif()
         ? \Paymenter\Extensions\Others\Yasal\Models\Metin::yayinda('altbilgi') : collect();
@@ -54,15 +55,21 @@
                 @else
                 <li><a href="{{ route('login') }}" wire:navigate class="text-base/70 hover:text-primary">Müşteri girişi</a></li>
                 @endauth
-                @if(!config('settings.tickets_disabled', false))
+                @if(!config('settings.tickets_disabled', false) && (!$hpDemo || auth()->check()))
                 <li><a href="{{ route('tickets.create') }}" wire:navigate class="text-base/70 hover:text-primary">Destek talebi</a></li>
                 @endif
             </ul>
         </div>
 
         <div>
-            <h3 class="text-sm font-bold uppercase tracking-wider text-base/50">İletişim</h3>
+            <h3 class="text-sm font-bold uppercase tracking-wider text-base/50">{{ $hpDemo ? 'Proje' : 'İletişim' }}</h3>
             <ul class="mt-4 space-y-3 text-sm text-base/70">
+                @if ($hpDemo)
+                <li><a href="{{ \Paymenter\Extensions\Others\Yonetim\Demo::github() }}" target="_blank" rel="noopener" class="hover:text-primary">GitHub</a></li>
+                @if (\Paymenter\Extensions\Others\Yonetim\Demo::rehber() !== '')
+                <li><a href="{{ \Paymenter\Extensions\Others\Yonetim\Demo::rehber() }}" target="_blank" rel="noopener" class="hover:text-primary">Kurulum rehberi</a></li>
+                @endif
+                @else
                 @if (filled(theme('contact_phone')))
                 <li class="flex gap-2"><x-ri-phone-line class="size-5 shrink-0 text-primary" /><a href="tel:{{ preg_replace('/[^\d+]/', '', theme('contact_phone')) }}" class="hover:text-primary">{{ theme('contact_phone') }}</a></li>
                 @endif
@@ -74,6 +81,7 @@
                 @endif
                 @if (blank(theme('contact_phone')) && blank(theme('contact_email')) && blank(theme('contact_address')))
                 <li class="text-base/50">İletişim bilgilerini Ayarlar &gt; Tema bölümünden ekleyin.</li>
+                @endif
                 @endif
             </ul>
         </div>

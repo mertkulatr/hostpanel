@@ -15,6 +15,9 @@ for o in SiteEditor Yonetim Yasal Ekip; do rm -rf "$P/extensions/Others/$o"; cp 
 rm -rf "$P/themes/hostpanel"; cp -r "$P/themes/default" "$P/themes/hostpanel"; cp -r "$H/theme/hostpanel/." "$P/themes/hostpanel/"
 # SEO: ürün sayfasında ürün adı sayfanın h1 başlığı olur
 sed -i 's|<h2 class="text-3xl font-bold">{{ \$product->name }}</h2>|<h1 class="text-3xl font-bold">{{ $product->name }}</h1>|' "$P/themes/hostpanel/views/products/show.blade.php"
+# Demo modunda ürün sayfasındaki satın alma düğmeleri gizlenir (Yonetim/Demo.php)
+sed -i 's/@if (\$product->stock !== 0 \&\& \$product->price()->available)/@if (!\\Paymenter\\Extensions\\Others\\Yonetim\\Demo::aktif() \&\& $product->stock !== 0 \&\& $product->price()->available)/' "$P/themes/hostpanel/views/products/show.blade.php"
+sed -i "s/@if(!config('settings.registration_disabled', false))/@if(!config('settings.registration_disabled', false) \&\& !\\\\Paymenter\\\\Extensions\\\\Others\\\\Yonetim\\\\Demo::aktif())/" "$P/themes/hostpanel/views/auth/login.blade.php"
 # HostPanel logosu, favicon ve paylaşım görseli (public/marka); robots.txt artık uygulamadan gelir (Yonetim/Seo.php)
 rm -rf "$P/public/marka"; cp -r "$H/marka" "$P/public/marka"
 if [ -f "$P/public/robots.txt" ]; then mv "$P/public/robots.txt" "/root/paymenter-robots.txt.pre-hp-$ts"; fi

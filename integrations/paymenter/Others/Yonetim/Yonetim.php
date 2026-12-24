@@ -68,6 +68,8 @@ class Yonetim extends Extension
 
         // Destek ekleri: güvenli türler + ekranda önizleme (Destek.php)
         Destek::kaydet();
+        // Demo modu: yeni üyelik ve sipariş kapalı (Demo.php)
+        Demo::kaydet();
         // Sipariş sayfası: promosyon kodu, sepete ekle / hemen al (Siparis.php)
         Siparis::kaydet();
         // Adres / vergi bilgisi değişince ödenmemiş faturalar güncellenir (Fatura.php)

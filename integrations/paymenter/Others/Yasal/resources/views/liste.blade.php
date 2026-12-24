@@ -1,5 +1,6 @@
 <div class="container my-10 md:my-14">
     <div class="mx-auto max-w-4xl">
+        @include('yasal::demo-notu')
         <h1 class="text-3xl font-extrabold tracking-tight md:text-4xl">Yasal bilgiler</h1>
         <p class="mt-2 text-base/70">Hizmetlerimizi kullanırken geçerli olan sözleşmeler, politikalar ve kişisel verilerin korunmasına ilişkin metinler.</p>
         <div class="mt-8 grid gap-4 sm:grid-cols-2">

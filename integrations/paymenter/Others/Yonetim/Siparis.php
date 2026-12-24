@@ -23,7 +23,7 @@ class Siparis
     public static function kaydet(): void
     {
         \Livewire\on('call', function ($component, $method, $params, $context, $returnEarly) {
-            if (!$component instanceof Checkout || !in_array($method, ['hpKupon', 'hpSepet'], true)) {
+            if (!$component instanceof Checkout || !in_array($method, ['hpKupon', 'hpSepet'], true) || Demo::aktif()) {
                 return;
             }
             $kod = trim((string) ($params[0] ?? ''));

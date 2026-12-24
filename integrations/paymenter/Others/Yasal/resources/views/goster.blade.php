@@ -10,6 +10,7 @@
             </nav>
         </aside>
         <article class="hp-card p-6 md:p-10 lg:col-span-9">
+            @include('yasal::demo-notu')
             @if (!$metin->yayinda)
             <div class="mb-4 rounded-lg bg-warning/15 px-4 py-2 text-sm text-warning">Bu metin yayında değil; yalnızca yöneticiler görebilir.</div>
             @endif

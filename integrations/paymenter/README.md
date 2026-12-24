@@ -135,6 +135,9 @@ hesabın `mail_mb` değeri olur: site kotası web diskinin tamamıdır, e-posta 
 - **E-posta → web paketi:** yükseltme ödenince alan adının sitesi Hostpanel'de otomatik açılır (Hostpanel 2.12 gerekir).
 - **Fatura tasarımı (Yapılandırma > Fatura tasarımı):** logo, renkler, logo altı yazı, Hizmeti sağlayan, Ödeme koşulları, proforma /
   fatura başlığı ve alt notu, imza görseli ve adı. PDF ile müşteri panelindeki fatura aynı şablonla çizilir; sayfada son faturayla önizleme.
+- **Demo modu (Yapılandırma > Demo modu):** siteyi yalnızca tanıtım için gösterir. Yeni üyelik ve sipariş sunucu tarafında
+  kapanır, vitrinde demo şeridi ve "örnek paket" notu çıkar, site arama motorlarına kapanır. Mevcut müşterilerin girişi, faturaları
+  ve hizmetleri etkilenmez; kapatınca site eski haline döner.
 - **Döviz kurları (Yapılandırma > Döviz kurları):** TCMB döviz satış kuru her gün 09:05 ve 15:45'te çekilir; USD ve EUR para birimleri
   oluşturulur ve tüm TL fiyatlardan (ürün + seçenek) USD/EUR fiyatları üretilir (isteğe bağlı kur farkı payı). Ana sayfadaki paketlerin
   üstünde kur şeridi ve ₺ / $ / € düğmeleri; seçilen para biriminde fiyatlar gösterilir, hizmet ücretlerinin yanında yaklaşık karşılığı yazar.

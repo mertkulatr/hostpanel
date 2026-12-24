@@ -240,6 +240,16 @@ class Seo
             $out['jsonld'][] = array_filter($u, fn ($v) => $v !== null && $v !== '');
         }
 
+        // Demo modunda site dizine eklenmez; ürün/fiyat ve iletişim verisi arama motorlarına verilmez
+        if (Demo::aktif()) {
+            $out['robots'] = 'noindex, nofollow';
+            $out['jsonld'] = [];
+            if ($ad === 'home') {
+                $out['title'] = $marka . ' | Tanıtım demosu';
+                $out['description'] = 'Ücretsiz ve açık kaynak Hostpanel yazılımının tanıtım demosu. Satış yapılmaz, yeni üyelik alınmaz.';
+            }
+        }
+
         return $out;
     }
 

@@ -87,6 +87,7 @@
         @endif
         <div class="{{ (isset($sidebar) && $sidebar) ? 'md:ml-64 rtl:ml-0 rtl:md:mr-64' : '' }} flex flex-col flex-grow overflow-auto">
             <main id="icerik" class="{{ $hpTopbar ? 'mt-16 md:mt-[6.25rem]' : 'mt-16' }} grow">
+                @unless ($hpSidebar)<x-demo-serit />@endunless
                 {{ $slot }}
             </main>
             <x-notification />
@@ -97,7 +98,7 @@
         </div>
         <x-impersonating />
     </div>
-    @if (filled(theme('whatsapp')))
+    @if (filled(theme('whatsapp')) && !(class_exists(\Paymenter\Extensions\Others\Yonetim\Demo::class) && \Paymenter\Extensions\Others\Yonetim\Demo::aktif()))
     <a href="https://wa.me/{{ preg_replace('/\D/', '', theme('whatsapp')) }}" target="_blank" rel="noopener" aria-label="WhatsApp"
         class="fixed bottom-5 right-5 z-30 flex size-14 items-center justify-center rounded-full bg-[#25D366] text-white shadow-xl transition hover:scale-105">
         <x-ri-whatsapp-line class="size-7" />
