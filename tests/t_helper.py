@@ -160,6 +160,51 @@ if step in ("all", "db"):
     sqltext = gzip.decompress(spool_get(e["token"])).decode()
     assert "INSERT INTO `t1`" in sqltext and "CREATE DATABASE" not in sqltext
 
+if step in ("all", "db"):
+    # 2.12.6: gelen SQL yalnızca kendi veritabanında, sitenin kendi kullanıcısıyla çalışır
+    import subprocess
+    def root_sql(q):
+        return subprocess.run(["mariadb", "-NBe", q], capture_output=True, text=True).stdout.strip()
+    def sure(name, cond, info=""):
+        global fails
+        if cond: print(f"ok   {name}")
+        else:
+            fails += 1; print(f"FAIL {name} {info}")
+    def imp(db, text):
+        return wait(ok("db_import", domain=D, name=db, token=spool_put(text.encode()), filename="x.sql"))
+    def login(user, pw):
+        return subprocess.run(["mariadb", "--no-defaults", "-u", user, "-NBe", "SELECT 1", user], capture_output=True,
+                              text=True, env={"PATH": "/usr/bin:/bin", "MYSQL_PWD": pw}).returncode == 0
+    a = "hptest_app"
+    sure("yetki yalnizca kendi veritabanina", root_sql(f"SELECT Db FROM mysql.db WHERE User='{a}'") == r"hptest\\_app",
+         root_sql(f"SELECT Db FROM mysql.db WHERE User='{a}'"))
+    b = ok("db_create", domain=D, name="ikinci")
+    j = imp(a, f"CREATE TABLE `{b['name']}`.`olmamali` (id int);\n")
+    sure("baska veritabanina yazan SQL reddedildi", j["status"] == "failed" and "denied" in " ".join(j["log"]), j["log"])
+    sure("diger veritabani degismedi", root_sql(f"SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA='{b['name']}'") == "0")
+    pw = ok("db_password", domain=D, name=a)["password"]
+    auth = root_sql(f"SHOW CREATE USER '{a}'@'localhost'")
+    j = imp(a, "/*!50013 SET @x=1 */;\nCREATE TABLE d1 (id int, v varchar(60));\n"
+               "INSERT INTO d1 VALUES (1,'CREATE DEFINER=`veri`@`satiri` kalir');\n"
+               "/*!50003 CREATE*/ /*!50017 DEFINER=`eski`@`%`*/ /*!50003 TRIGGER tr1 BEFORE INSERT ON d1 FOR EACH ROW SET NEW.id=NEW.id+1 */;\n"
+               "CREATE DEFINER=`eski`@`localhost` SQL SECURITY DEFINER VIEW v1 AS SELECT * FROM d1;\n")
+    sure("baska sunucunun dokumu (view + trigger) ice aktarildi", j["status"] == "done", j["log"])
+    own = root_sql(f"SELECT DEFINER FROM information_schema.VIEWS WHERE TABLE_SCHEMA='{a}' UNION "
+                   f"SELECT DEFINER FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA='{a}'")
+    sure("nesnelerin sahibi site kullanicisi", own == f"{a}@localhost", own)
+    sure("veri satirina dokunulmadi", "DEFINER=`veri`" in root_sql(f"SELECT v FROM {a}.d1"))
+    sure("site sifresi calismaya devam ediyor, gecici giris kaldirildi",
+         login(a, pw) and root_sql(f"SHOW CREATE USER '{a}'@'localhost'") == auth)
+    # eski kurulumdan kalan yetki geçişte düzelir
+    sys.path.insert(0, "/usr/local/lib/hp-test")
+    import hp_db
+    root_sql(rf"REVOKE ALL PRIVILEGES ON `hptest\_app`.* FROM '{a}'@'localhost'; GRANT ALL PRIVILEGES ON `{a}`.* TO '{a}'@'localhost'")
+    r = hp_db.fix_grants()
+    sure("eski yetki duzeltildi", a in r["fixed"] and root_sql(f"SELECT Db FROM mysql.db WHERE User='{a}'") == r"hptest\\_app"
+         and login(a, pw) and not hp_db.fix_grants()["fixed"], r)
+    root_sql(f"DROP VIEW {a}.v1; DROP TABLE {a}.d1")
+    ok("db_delete", domain=D, name=b["name"])
+
 if step in ("all", "cron"):
     j = ok("cron_add", domain=D, schedule="*/5 * * * *", command="php /var/www/hptest.invalid/public_html/dir1/a.php")
     bad("cron_add", "yeni satir", domain=D, schedule="* * * * *", command="echo a\n* * * * * root x")
@@ -197,6 +242,28 @@ if step in ("all", "ext"):
         else:
             fails += 1; print(f"FAIL {name} {info}")
     ok("file_write", domain=D, path="public_html/index.html", content="ANA-ICERIK\n")
+    # 2.12.6: nginx, sahibi farklı bir dosyayı gösteren sembolik linki izlemez
+    pub, owner_ = f"/var/www/{D}/public_html", pwd.getpwnam(ok("site_get", domain=D)["user"])
+    other = "/var/www/html/hp-test-baska.txt"
+    os.makedirs("/var/www/html", exist_ok=True)
+    open(other, "w").write("BASKASININ")
+    for ln, target in (("kendi.txt", f"{pub}/index.html"), ("baska.txt", other)):
+        os.symlink(target, f"{pub}/{ln}"); os.lchown(f"{pub}/{ln}", owner_.pw_uid, owner_.pw_gid)
+    c, _, body = http(D, "/kendi.txt")
+    expect("sitenin kendi sembolik linki calisir", c == "200" and "ANA-ICERIK" in body, c)
+    c, _, body = http(D, "/baska.txt")
+    expect("baskasinin dosyasini gosteren link sunulmaz", c != "200" and "BASKASININ" not in body, c)
+    for f_ in (f"{pub}/kendi.txt", f"{pub}/baska.txt", other):
+        os.unlink(f_)
+    sys.path.insert(0, "/usr/local/lib/hp-test")
+    import hp_sites
+    vh = f"/etc/nginx/sites-available/{D}"
+    full = open(vh).read()
+    open(vh, "w").write(full.replace(hp_sites.SYMLINK_GUARD + "\n", ""))
+    changed = hp_sites.refresh_vhosts()
+    expect("eski vhost gecisle yenilendi", changed == [D] and hp_sites.SYMLINK_GUARD in open(vh).read()
+           and not hp_sites.refresh_vhosts(), changed)
+    bad("nginx_custom_save", "koruma kapatilamaz", domain=D, content="disable_symlinks off;")
     ok("alias_add", domain=D, name="hpalias.invalid", mode="serve")
     ok("alias_add", domain=D, name="hpredir.invalid", mode="redirect")
     bad("alias_add", "tekrar", domain=D, name="hpalias.invalid", mode="serve")

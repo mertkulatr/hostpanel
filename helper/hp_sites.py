@@ -10,7 +10,7 @@ from pathlib import Path
 
 from hp_core import (
     CONFIG_LOCK, CUSTOM_DIR, PANEL_DOMAIN, NGX_AVAIL, NGX_ENABLED, PHP_DIR, STATE_DIR, WEB_ROOT, BACKUP_DIR,
-    HelperError, atomic, check_bool, check_domain, check_php, check_int, installed_php, load,
+    HelperError, all_states, atomic, check_bool, check_domain, check_php, check_int, installed_php, load,
     must, run, save, sp, uname, start_job,
 )
 
@@ -27,7 +27,7 @@ INI_RULES = {
 FORBIDDEN = re.compile(
     r"(^|[;{}])\s*(include|alias|root|listen|server_name|load_module|perl\w*|"
     r"js_\w+|\w*lua\w*|env|user|daemon|pid|fastcgi_pass|uwsgi_pass|scgi_pass|"
-    r"ssl_certificate\w*|access_log|error_log|client_body_temp_path|proxy_temp_path)\b", re.M)
+    r"ssl_certificate\w*|disable_symlinks|access_log|error_log|client_body_temp_path|proxy_temp_path)\b", re.M)
 FORBIDDEN_TEXT = re.compile(r"PHP_(ADMIN_)?VALUE", re.I)
 EXEC_FUNCS = "exec,passthru,shell_exec,system,proc_open,popen,pcntl_exec,dl"
 
@@ -180,11 +180,16 @@ def _headers(web, https):
     return h
 
 
+# nginx www-data olarak çalışır: sahibi farklı bir dosyayı gösteren sembolik linkler izlenmez (siteler arası ayrım)
+SYMLINK_GUARD = "    disable_symlinks if_not_owner;"
+
+
 def _site_body(st, https=False):
     d = st["domain"] if isinstance(st, dict) else st
     st = st if isinstance(st, dict) else {}
     head = [
         f"    root {WEB_ROOT}/{d}/public_html;",
+        SYMLINK_GUARD,
         "    index index.php index.html;",
         f"    access_log /var/log/nginx/{d}.access.log;",
         f"    error_log /var/log/nginx/{d}.error.log;",
@@ -244,6 +249,7 @@ def _site_body(st, https=False):
 def _acme(d):
     return ["    location ^~ /.well-known/acme-challenge/ {",
             f"        root {WEB_ROOT}/{d}/public_html;",
+            "    " + SYMLINK_GUARD,
             "    }"]
 
 
@@ -326,6 +332,24 @@ def apply_vhost(st):
             atomic(vhost, old)
     atomic(vhost, render_site(st))
     nginx_test_reload(restore)
+
+
+def refresh_vhosts():
+    """2.12.6 öncesi üretilmiş vhost'lara sembolik link korumasını ekler; nginx -t başarısızsa hepsi geri alınır."""
+    with CONFIG_LOCK:
+        old = {}
+        for st in all_states():
+            f = NGX_AVAIL / st["domain"]
+            if f.is_file() and SYMLINK_GUARD.strip() not in f.read_text():
+                old[f] = f.read_text()
+                atomic(f, render_site(st))
+
+        def restore():
+            for f, text in old.items():
+                atomic(f, text)
+        if old:
+            nginx_test_reload(restore)
+        return [f.name for f in old]
 
 
 def fpm_reload(v):

@@ -109,6 +109,21 @@ def janitor():
         time.sleep(600)
 
 
+def migrate():
+    """Eski sürümden kalan yapılandırmayı bir kez düzeltir. Açılışta MariaDB hazır olmayabilir; yeniden denenir."""
+    todo = {"vhost": hp_sites.refresh_vhosts, "yetki": hp_db.fix_grants}
+    for _ in range(30):
+        for name in list(todo):
+            try:
+                print(f"gecis {name}: {todo[name]()}", flush=True)
+                del todo[name]
+            except Exception as e:  # noqa: BLE001
+                print(f"gecis {name} basarisiz, yeniden denenecek: {e}", flush=True)
+        if not todo:
+            return
+        time.sleep(10)
+
+
 def main():
     global ALLOWED_UIDS
     ALLOWED_UIDS = {0, panel_uid()}
@@ -130,6 +145,8 @@ def main():
     shutil.chown(SOCK, "root", "hostpanel")
     os.chmod(SOCK, 0o660)
     threading.Thread(target=janitor, daemon=True).start()
+    if os.environ.get("HP_MIGRATE", "1") == "1":
+        threading.Thread(target=migrate, daemon=True, name="migrate").start()
     if os.environ.get("HP_NOTIFY_LOOP", "1") == "1":
         threading.Thread(target=hp_notify.loop, daemon=True, name="notify").start()
     if os.environ.get("HP_QUOTA_LOOP", "1") == "1":

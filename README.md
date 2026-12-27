@@ -159,6 +159,15 @@ nginx :443 ─► uvicorn 127.0.0.1:8000  (app/, kullanıcı: hostpanel, yetkisi
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.12.6 (2026-12-28) — güvenlik güncellemesi
+Birden fazla müşteri barındıran sunucularda hemen güncellenmesi önerilir. Güncelleme mevcut siteleri ve
+veritabanı yetkilerini açılışta kendiliğinden düzeltir; elle işlem gerekmez.
+- SQL içe aktarma, yedekten geri yükleme ve klonlama, sitenin kendi veritabanı kullanıcısının yetkisiyle çalışır.
+  Dökümdeki `DEFINER` ifadeleri kaldırılır (view/trigger sahibi site kullanıcısı olur). Başka bir veritabanına geçen
+  (`USE`, `CREATE DATABASE`) dosyalar reddedilir. Güncel MariaDB istemcisi gerekir.
+- Veritabanı yetkileri yalnızca tam o veritabanını kapsar.
+- nginx, sahibi farklı bir dosyayı gösteren sembolik linkleri izlemez.
+
 ### 2.12.5 (2026-12-22)
 - Temiz Ubuntu 24.04 kurulumunda SSH (socket ile başlatıldığı için) "çalışmayan servis" uyarısı vermiyor.
 - Ayarlar > Güncelleme: kaynak depo GitHub ile aynı olsa da çalışan panel daha eski sürümdeyse güncelleme gösterilir

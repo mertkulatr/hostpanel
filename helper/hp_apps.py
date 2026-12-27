@@ -1,5 +1,6 @@
 """Tek tıkla uygulama kurulumu (WordPress)."""
 import hashlib
+import io
 import os
 import re
 import secrets
@@ -126,8 +127,8 @@ def _wp_job(job, d, title, admin, email, pw):
     ok = False
     if rc == 0 and out.strip() == "200":
         try:
-            rows = hp_db.sql(f"SELECT COUNT(*) FROM `{db['name']}`.`wp_users`;")
-            ok = bool(rows) and int(rows[0][0]) >= 1
+            n = hp_db.load_sql(db["name"], db["user"], io.BytesIO(b"SELECT COUNT(*) FROM `wp_users`;\n")).strip()
+            ok = n.isdigit() and int(n) >= 1
         except HelperError:
             ok = False
     if ok:

@@ -17,7 +17,7 @@ up() {
   mkdir -p /tmp/hp-test-conf && chmod 700 /tmp/hp-test-conf
   # ayrı yapılandırma dizini: testler canlı bildirim/uzak yedek ayarlarına dokunmaz
   HP_JOBS=/tmp/hp-test-jobs.json HP_SOCK=/run/hostpanel/test.sock HP_CONF_DIR=/tmp/hp-test-conf \
-    HP_NOTIFY_LOOP=0 HP_QUOTA_LOOP=0 HP_REMOTE_TEST_LOCAL=1 HP_UPDATE_UNIT=hostpanel-update-test HP_UPDATE_LOG=/tmp/hp-test-update.log \
+    HP_MIGRATE=0 HP_NOTIFY_LOOP=0 HP_QUOTA_LOOP=0 HP_REMOTE_TEST_LOCAL=1 HP_UPDATE_UNIT=hostpanel-update-test HP_UPDATE_LOG=/tmp/hp-test-update.log \
     nohup python3 $T/helper.py > /tmp/hp-test.log 2>&1 < /dev/null &
   cp /opt/hostpanel/data/panel.db /opt/hostpanel/data/panel-test.db
   chown hostpanel:hostpanel /opt/hostpanel/data/panel-test.db; chmod 600 /opt/hostpanel/data/panel-test.db

@@ -1,4 +1,5 @@
 """Site klonlama: dosyalar, veritabanları ve ayarlar yeni bir alan adına kopyalanır (staging)."""
+import io
 import os
 import re
 import subprocess
@@ -46,8 +47,9 @@ def _wp_config_update(job, dst, mapping):
     tp = prefix.group(1) if prefix else "wp_"
     scheme = "https" if st.get("ssl") else "http"
     try:
-        hp_db.sql(f"UPDATE `{new['name']}`.`{tp}options` SET option_value='{scheme}://{dst}' "
-                  f"WHERE option_name IN ('siteurl','home');")
+        hp_db.load_sql(new["name"], new["user"], io.BytesIO(
+            f"UPDATE `{tp}options` SET option_value='{scheme}://{dst}' "
+            f"WHERE option_name IN ('siteurl','home');\n".encode()))
         job.log(f"WordPress: wp-config.php ve siteurl/home -> {scheme}://{dst}")
     except HelperError as e:
         job.log(f"WordPress siteurl guncellenemedi: {e}")
@@ -67,6 +69,8 @@ def _clone_job(job, src, dst, copy_dbs):
         apply_vhost(d)
         save(d)
         fpm_reload(d["php"])
+    if (WEB_ROOT / src / "public_html").is_symlink():
+        raise HelperError("kaynak sitenin public_html dizini sembolik link; klonlanamaz")
     job.log("Dosyalar kopyalaniyor...")
     must(["rsync", "-a", "--delete", f"{WEB_ROOT / src}/public_html/", f"{WEB_ROOT / dst}/public_html/"],
          "dosyalar kopyalanamadi", timeout=7200)
@@ -88,12 +92,15 @@ def _clone_job(job, src, dst, copy_dbs):
             dump = subprocess.Popen(["mariadb-dump", "--single-transaction", "--quick", "--routines",
                                      "--triggers", "--default-character-set=utf8mb4", db["name"]],
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            imp = subprocess.run(["mariadb", "--default-character-set=utf8mb4", new["name"]],
-                                 stdin=dump.stdout, capture_output=True, timeout=7200)
+            ierr = ""
+            try:
+                hp_db.load_sql(new["name"], new["user"], dump.stdout)
+            except HelperError as e:
+                ierr = str(e)
             dump.stdout.close()
             derr = dump.stderr.read().decode("utf-8", "replace")
-            if dump.wait() != 0 or imp.returncode != 0:
-                raise HelperError(f"{db['name']} kopyalanamadi: {(derr + imp.stderr.decode('utf-8', 'replace'))[-400:]}")
+            if dump.wait() != 0 or ierr:
+                raise HelperError(f"{db['name']} kopyalanamadi: {(derr + ierr)[-400:]}")
             mapping[db["name"]] = new
         _wp_config_update(job, dst, mapping)
     creds = [{"from": k, "name": v["name"], "user": v["user"], "password": v["password"]}

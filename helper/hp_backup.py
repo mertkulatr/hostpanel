@@ -1,4 +1,5 @@
 """Site yedekleri: dosyalar + veritabanları tek arşivde; geri yükleme, saklama, zamanlama."""
+import gzip
 import json
 import os
 import re
@@ -228,7 +229,7 @@ def _restore_job(job, d, name, files, dbs):
                 run(["chown", "-R", f"{u}:{u}", str(WEB_ROOT / d)], timeout=1200)
                 for sub in ("", "public_html"):
                     path = WEB_ROOT / d / sub
-                    if path.is_dir():
+                    if path.is_dir() and not path.is_symlink():
                         os.chown(path, os.stat(path).st_uid, _gid("www-data"))
                         os.chmod(path, 0o750)
                 du_forget(WEB_ROOT / d)
@@ -249,17 +250,19 @@ def _restore_job(job, d, name, files, dbs):
                                   f"COLLATE utf8mb4_unicode_ci;\n"
                                   f"CREATE USER IF NOT EXISTS '{dbname}'@'localhost' "
                                   f"IDENTIFIED BY '{pw}';\n"
-                                  f"GRANT ALL PRIVILEGES ON `{dbname}`.* TO '{dbname}'@'localhost';")
+                                  f"{hp_db.grant_sql(dbname)}")
                         st["dbs"].append({"name": dbname, "user": dbname})
                         save(st)
                         job.log(f"{dbname} yeniden olusturuldu. YENI kullanici sifresi: {pw}")
                     job.log(f"Veritabani geri yukleniyor: {dbname}")
                     hp_db.sql(f"DROP DATABASE IF EXISTS `{dbname}`; CREATE DATABASE `{dbname}` "
                               f"CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;")
-                    rc, out = run(["sh", "-c", 'gunzip -c "$1" | mariadb --default-character-set=utf8mb4 "$2"',
-                                   "sh", str(f), dbname], timeout=7200)
-                    if rc:
-                        raise HelperError(f"{dbname} geri yuklenemedi: {out[-400:]}")
+                    dbuser = next(x["user"] for x in st["dbs"] if x["name"] == dbname)
+                    try:
+                        with gzip.open(f, "rb") as dump:
+                            hp_db.load_sql(dbname, dbuser, dump)
+                    except HelperError as e:
+                        raise HelperError(f"{dbname} geri yuklenemedi: {e}")
                 job.log("Veritabanlari geri yuklendi.")
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
