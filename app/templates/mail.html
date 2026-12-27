@@ -2,7 +2,7 @@
 {% from "_macros.html" import icon %}
 {% block title %}E-posta{% endblock %}
 {% block crumb %}E-posta{% endblock %}
-{% block actions %}{% if ms.hostname %}<a class="btn ghost sm" href="https://{{ ms.hostname }}/SOGo/" target="_blank" rel="noopener">{{ icon("mail") }} Webmail</a>
+{% block actions %}{% if ms.installed and ms.hostname %}<a class="btn ghost sm" href="https://{{ ms.hostname }}/SOGo/" target="_blank" rel="noopener">{{ icon("mail") }} Webmail</a>
 <a class="btn ghost sm" href="https://{{ ms.hostname }}/admin" target="_blank" rel="noopener">{{ icon("external") }} mailcow</a>{% endif %}{% endblock %}
 {% block body %}
 {% if not ms.installed %}

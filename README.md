@@ -167,6 +167,7 @@ veritabanı yetkilerini açılışta kendiliğinden düzeltir; elle işlem gerek
   (`USE`, `CREATE DATABASE`) dosyalar reddedilir. Güncel MariaDB istemcisi gerekir.
 - Veritabanı yetkileri yalnızca tam o veritabanını kapsar.
 - nginx, sahibi farklı bir dosyayı gösteren sembolik linkleri izlemez.
+- Arayüz: kaydırma çubukları temaya uyar; mailcow kurulu değilken Webmail/mailcow düğmeleri gösterilmez.
 
 ### 2.12.5 (2026-12-22)
 - Temiz Ubuntu 24.04 kurulumunda SSH (socket ile başlatıldığı için) "çalışmayan servis" uyarısı vermiyor.
