@@ -11,6 +11,7 @@ from fastapi.responses import PlainTextResponse, RedirectResponse
 
 from fastapi.responses import HTMLResponse
 
+import seckeys
 from core import (
     COOKIE, DUMMY, TTL, audit, call, current, ip_of, need, open_session, ph, portal_url, q, redirect, render,
     set_cookie, token_hash, _safe_next,
@@ -77,7 +78,8 @@ def use_recovery(row, code):
 def login_page(request: Request):
     if current(request):
         return redirect("/")
-    return render(request, "login.html", next=_safe_next(request.query_params.get("next", "/")))
+    return render(request, "login.html", next=_safe_next(request.query_params.get("next", "/")),
+                  keys=seckeys.available())
 
 
 @router.post("/login")
@@ -98,7 +100,7 @@ def login(request: Request, username: str = Form(""), password: str = Form(""),
     except Exception:
         ok = False
     counter = None
-    used_recovery = False
+    used_recovery = key_step = False
     if ok and row["suspended"]:
         audit(uname, request, "login:askida")
         return render(request, "login.html", _status=403, next=next,
@@ -106,29 +108,48 @@ def login(request: Request, username: str = Form(""), password: str = Form(""),
     if ok and (row["role"] or "admin") != "admin" and not row["totp_on"]:
         # müşteri/bayi 2FA'yı açmadıysa yalnızca şifre (yönetici için 2FA her zaman zorunlu)
         counter = row["totp_last"] or 0
+    elif ok and not otp.strip() and (row["role"] or "admin") == "admin" and not row["key_required"] \
+            and seckeys.available() and seckeys.usable(row["id"]):
+        # kod boş bırakıldı: 2FA kodu yerine kayıtlı güvenlik anahtarı istenir
+        counter, key_step = row["totp_last"] or 0, True
     elif ok:
         counter = totp_counter(row["totp_secret"], otp)
         ok = counter is not None and counter > (row["totp_last"] or 0)
         if not ok and use_recovery(row, otp):
             ok, used_recovery, counter = True, True, row["totp_last"] or 0
+        # yönetici "her girişte anahtar iste" dediyse kod da anahtar da gerekir. Panelin adresi değiştiyse
+        # (o adreste çalışan anahtar yoksa) kilitlenmemek için şifre + 2FA yeter.
+        key_step = ok and bool(row["key_required"]) and bool(seckeys.usable(row["id"]))
     if not ok:
         fail(ku)
         fail(ki)
         audit(uname, request, "login:HATA")
         print(f"hostpanel login failed ip={ip} user={uname!r}", file=sys.stderr, flush=True)
         return render(request, "login.html", _status=401, next=next, err="Giriş bilgileri hatalı.")
-    q("DELETE FROM login_fail WHERE key IN (?, ?)", (ku, ki))
-    now = int(time.time())
-    q("UPDATE admins SET totp_last = ?, last_login = ? WHERE id = ?", (counter, now, row["id"]))
+    q("UPDATE admins SET totp_last = ? WHERE id = ?", (counter, row["id"]))
     if ph.check_needs_rehash(row["pw_hash"]):
         q("UPDATE admins SET pw_hash = ? WHERE id = ?", (ph.hash(password), row["id"]))
+    if key_step:
+        tok = seckeys.pending_new(row["id"], "login", {"next": _safe_next(next)})
+        resp = redirect("/login/key")
+        resp.set_cookie(seckeys.COOKIE, tok, max_age=seckeys.PENDING_TTL, httponly=True, secure=True,
+                        samesite="strict", path="/login")
+        return resp
+    return finish_login(request, row, "login:kurtarma-kodu" if used_recovery else "login", "", _safe_next(next))
+
+
+def finish_login(request, row, action, detail, dest):
+    """Bütün adımlar geçildi: hatalı deneme sayacını sıfırla, oturumu aç, bildir."""
+    ip = ip_of(request)
+    q("DELETE FROM login_fail WHERE key IN (?, ?)", ("u:" + row["username"].lower(), "i:" + ip))
     tok = open_session(request, row)
-    audit(uname, request, "login:kurtarma-kodu" if used_recovery else "login")
+    audit(row["username"], request, action, detail)
     try:
-        call("notify_event", kind="login", user=uname, ip=ip, ua=request.headers.get("user-agent", "")[:200])
+        call("notify_event", kind="login", user=row["username"], ip=ip,
+             ua=request.headers.get("user-agent", "")[:200])
     except (RuntimeError, OSError):
         pass
-    return set_cookie(redirect(_safe_next(next)), tok)
+    return set_cookie(redirect(dest), tok)
 
 
 # ---------------- tek tıkla giriş (müşteri sayfasından / bayiden) ----------------

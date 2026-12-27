@@ -253,6 +253,169 @@ cookie.clear(); cookie.update(saved_cookie)
 code, h, text = get("/account")
 check("kalan kod 9", "<b>9</b> / 10" in text)
 
+# 2.13: guvenlik anahtari (gercek imza atan sahte FIDO2 anahtari)
+import base64, hashlib, struct
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
+from fido2 import cbor
+from fido2.cose import ES256
+
+RP = re.search(r"^PANEL_DOMAIN=[\"']?([^\"'\s]+)", open("/etc/hostpanel/hostpanel.conf").read(), re.M).group(1).lower()
+PW = "TestSifre12345"
+USER = os.environ.get("HP_USER", "tester")
+b64 = lambda b: base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+
+
+class FakeKey:
+    def __init__(self):
+        self.priv, self.cid, self.n = ec.generate_private_key(ec.SECP256R1()), os.urandom(32), 0
+
+    def _auth(self, rp, flags):
+        self.n += 1
+        return hashlib.sha256(rp.encode()).digest() + bytes([flags]) + struct.pack(">I", self.n)
+
+    def _client(self, typ, challenge, origin):
+        return json.dumps({"type": typ, "challenge": challenge, "origin": origin, "crossOrigin": False}).encode()
+
+    def _out(self, resp):
+        return json.dumps({"id": b64(self.cid), "rawId": b64(self.cid), "type": "public-key",
+                           "response": resp, "clientExtensionResults": {}})
+
+    def create(self, o, origin=None):
+        cred = bytes(16) + struct.pack(">H", 32) + self.cid + cbor.encode(ES256.from_cryptography_key(self.priv.public_key()))
+        att = cbor.encode({"fmt": "none", "attStmt": {}, "authData": self._auth(RP, 0x45) + cred})
+        return self._out({"clientDataJSON": b64(self._client("webauthn.create", o["challenge"], origin or f"https://{RP}")),
+                          "attestationObject": b64(att)})
+
+    def get(self, o, origin=None, rp=None, flags=5):
+        cd, ad = self._client("webauthn.get", o["challenge"], origin or f"https://{RP}"), self._auth(rp or RP, flags)
+        sig = self.priv.sign(ad + hashlib.sha256(cd).digest(), ec.ECDSA(hashes.SHA256()))
+        return self._out({"clientDataJSON": b64(cd), "authenticatorData": b64(ad), "signature": b64(sig)})
+
+
+def key_start(name, pw=PW, csrf=None):
+    code, h, c = req("POST", "/account/keys/start", {"csrf": csrf or CSRF, "name": name, "current": pw})
+    return code, json.loads(c) if c.startswith(b"{") else {}
+
+
+def key_add(key, name, **kw):
+    code, d = key_start(name)
+    return req("POST", "/account/keys/finish", {"csrf": CSRF, "credential": key.create(d["options"], **kw)})[1].get("location", "")
+
+
+def step1(otp=""):
+    cookie.clear()
+    code, h, c = req("POST", "/login", {"username": USER, "password": PW, "otp": otp, "next": "/sites"})
+    return code, h.get("location")
+
+
+def opts():
+    code, h, c = req("GET", "/login/key")
+    m = re.search(r'data-options="([^"]+)"', c.decode())
+    return json.loads(html.unescape(m.group(1))) if m else None
+
+
+def step2(**data):
+    code, h, c = req("POST", "/login/key", data)
+    return code, h.get("location"), "hp_session" in cookie
+
+
+import html
+def reset_fails():
+    import sqlite3
+    d = sqlite3.connect("/opt/hostpanel/data/panel-test.db", timeout=10); d.execute("DELETE FROM login_fail"); d.commit(); d.close()
+
+
+def dbx(sql, *a):
+    import sqlite3
+    d = sqlite3.connect("/opt/hostpanel/data/panel-test.db", timeout=10)
+    r = d.execute(sql, a).fetchall(); d.commit(); d.close()
+    return r
+
+
+saved_cookie = dict(cookie)
+check("anahtar yokken bos kodla giris olmaz", step1()[0] == 401)
+code, h, c = req("GET", "/login/key")
+check("ilk adimsiz anahtar sayfasi login'e doner", code == 303 and h.get("location") == "/login")
+cookie.clear(); cookie.update(saved_cookie)
+k1, k2 = FakeKey(), FakeKey()
+check("anahtar eklemede csrf zorunlu", key_start("x", csrf="yanlis")[0] == 403)
+code, d = key_start("Birinci", pw="yanlis")
+check("anahtar eklemede sifre zorunlu", code == 400 and "options" not in d, d)
+code, d = key_start("Birinci")
+check("ekleme secenekleri", code == 200 and d["options"]["rp"]["id"] == RP and isinstance(d["options"]["user"]["id"], str)
+      and "alg" in d["options"]["pubKeyCredParams"][0], d)
+check("yanlis adresten kayit reddedildi", "err=" in key_add(k1, "Birinci", origin="https://sahte.example"))
+check("anahtar eklendi", "ok=" in key_add(k1, "Birinci"))
+check("ayni anahtar ikinci kez eklenemez", "err=" in key_add(k1, "Tekrar"))
+check("baslatilmadan bitirilemez", "err=" in req("POST", "/account/keys/finish", {"csrf": CSRF, "credential": "{}"})[1].get("location", ""))
+check("anahtar hesapta gorunuyor", "Birinci" in get("/account")[2])
+check("tek anahtarla zorunlu yapilamaz", "err=" in req("POST", "/account/keys/require", {"csrf": CSRF, "current": PW, "on": "1"})[1].get("location", ""))
+saved_cookie = dict(cookie)
+
+check("bos kod -> anahtar adimi", step1() == (303, "/login/key") and "hp_session" not in cookie)
+check("anahtar adimi oturum sayilmaz", req("GET", "/")[0] == 303)
+o = opts()
+check("yalnizca kayitli anahtar istenir", [x["id"] for x in o["allowCredentials"]] == [b64(k1.cid)], o)
+good = k1.get(o)
+check("anahtarla giris", step2(credential=good) == (303, "/sites", True) and req("GET", "/")[0] == 200)
+step1(); opts()
+check("eski yanit tekrar kullanilamaz", step2(credential=good)[::2] == (401, False))
+check("sahte site adresi reddedildi", step2(credential=k1.get(opts(), origin="https://sahte.example"))[::2] == (401, False))
+check("http adresi reddedildi", step2(credential=k1.get(opts(), origin=f"http://{RP}"))[::2] == (401, False))
+reset_fails()
+check("baska rp reddedildi", step2(credential=k1.get(opts(), rp="sahte.example"))[::2] == (401, False))
+check("dokunulmadan reddedildi", step2(credential=k1.get(opts(), flags=0))[::2] == (401, False))
+check("kayitsiz anahtar reddedildi", step2(credential=k2.get(opts()))[::2] == (401, False))
+reset_fails()
+f = FakeKey(); f.cid = k1.cid; f.n = 500
+check("yanlis imza reddedildi", step2(credential=f.get(opts()))[::2] == (401, False))
+check("bozuk veri reddedildi", step2(credential='{"id":1}')[::2] == (401, False) and step2(credential="[]")[::2] == (401, False))
+reset_fails()
+n, k1.n = k1.n, 0
+check("geri giden sayac reddedildi", step2(credential=k1.get(opts()))[::2] == (401, False))
+k1.n = n
+check("hatadan sonra dogru anahtarla giris", step2(credential=k1.get(opts())) == (303, "/sites", True))
+check("basarili giris bekleyen kaydi siler", dbx("SELECT COUNT(*) FROM key_pending WHERE kind='login' AND token_hash=?",
+      hashlib.sha256(cookie.get("hp_key", "").encode()).hexdigest())[0][0] == 0)
+step1(); o = opts()
+for i in range(5):
+    step2(credential="{}")
+check("5 hatadan sonra kilit", step2(credential=k1.get(o))[::2] == (429, False))
+reset_fails()
+step1()
+check("kurtarma koduyla anahtar adimi gecilir", step2(recovery=codes[1]) == (303, "/sites", True))
+step1()
+check("kullanilmis kurtarma kodu gecmez", step2(recovery=codes[1])[::2] == (401, False))
+dbx("UPDATE key_pending SET expires = 1 WHERE kind = 'login'")
+check("suresi dolan adim gecersiz", step2(recovery=codes[2]) == (303, step2()[1], False))
+reset_fails()
+
+cookie.clear(); cookie.update(saved_cookie)
+check("ikinci anahtar eklendi", "ok=" in key_add(k2, "Ikinci"))
+check("zorunlulukta sifre sorulur", "err=" in req("POST", "/account/keys/require", {"csrf": CSRF, "current": "x", "on": "1"})[1].get("location", ""))
+post("/account/keys/require", {"current": PW, "on": "1"})
+check("zorunluluk hesapta gorunuyor", "her girişte zorunlu" in get("/account")[2])
+check("yoneticiler listesinde anahtar", "zorunlu</span>" in get("/admins")[2])
+ids_ = re.findall(r"/account/keys/(\d+)/delete", get("/account")[2])
+check("zorunluyken ikinin altina inilemez", "err=" in req("POST", f"/account/keys/{ids_[0]}/delete", {"csrf": CSRF, "current": PW})[1].get("location", ""))
+check("zorunluyken bos kod gecmez", step1()[0] == 401)
+check("zorunluyken kod da anahtar da gerekir", step1(codes[3]) == (303, "/login/key") and "hp_session" not in cookie)
+check("ikinci anahtarla giris", step2(credential=k2.get(opts())) == (303, "/sites", True))
+dbx("UPDATE admin_keys SET rp_id = 'eski.example'")
+check("adres degisince kilitlenmez (sifre + kod)", step1(codes[4]) == (303, "/sites") and "hp_session" in cookie)
+check("adres degisince bos kod gecmez", step1()[0] == 401)
+cookie.clear(); cookie.update(saved_cookie)
+check("eski adres uyarisi", "Panelin adresi değişmiş" in get("/account")[2])
+dbx("UPDATE admin_keys SET rp_id = ?", RP)
+post("/account/keys/require", {"current": PW, "on": "0"})
+check("silmede sifre sorulur", "err=" in req("POST", f"/account/keys/{ids_[0]}/delete", {"csrf": CSRF, "current": "x"})[1].get("location", ""))
+for i in ids_:
+    post(f"/account/keys/{i}/delete", {"current": PW})
+check("anahtarlar silinince bos kod gecmez", step1()[0] == 401)
+reset_fails()
+cookie.clear(); cookie.update(saved_cookie)
+
 # hesap/yonetici
 code, h, c = req("POST", "/account/password", {"csrf": CSRF, "current": "yanlis", "new": "a", "new2": "a"})
 check("yanlis mevcut sifre reddedildi", "err=" in (h.get("location") or ""))
@@ -264,7 +427,10 @@ loc = post("/admins", {"username": "gecici", "password": "GeciciSifre123"})
 code, h, text = get(loc)
 check("yeni yonetici QR", "<svg" in text and "2FA anahtarı" in text)
 aid = re.findall(r'/admins/(\d+)/delete" class="inline" data-confirm="gecici', text)
+if aid:
+    dbx("INSERT INTO admin_keys(admin_id, name, cred_id, cred, rp_id) VALUES(?, 'g', 'ab', x'00', 'x')", aid[0])
 post(f"/admins/{aid[0]}/delete", {}) if aid else check("gecici admin id", False)
+check("silinen yoneticinin anahtarlari da silinir", dbx("SELECT COUNT(*) FROM admin_keys WHERE cred_id = 'ab'")[0][0] == 0)
 
 # 2.5: temalar
 for t in ("lavanta", "nane", "seftali", "gokyuzu", "gece", "dark", "light"):

@@ -7,6 +7,7 @@ import qrcode.image.svg
 from fastapi import APIRouter, Form, Request
 from markupsafe import Markup
 
+import seckeys
 from core import act, audit, call, need, ph, put_secret, q, redirect, render
 from routes.auth import recovery_hash, totp_counter
 
@@ -101,7 +102,9 @@ def account(request: Request):
         pending = {"secret": me["pending_totp"], "qr": qr_svg(uri)}
     import json
     left = len(json.loads(me["recovery"])) if me["recovery"] else None
-    return render(request, "account.html", u, me=me, pending=pending, recovery_left=left)
+    return render(request, "account.html", u, me=me, pending=pending, recovery_left=left,
+                  keys_on=seckeys.available(), keys=seckeys.listing(u["admin_id"]), key_rp=seckeys.rp_id(),
+                  keys_ok=len(seckeys.usable(u["admin_id"])), keys_min=seckeys.MIN_REQUIRED)
 
 
 @router.post("/account/theme")
@@ -184,7 +187,8 @@ def recovery_codes(request: Request, csrf: str = Form("")):
 @router.get("/admins")
 def admins_page(request: Request):
     u = need(request)
-    rows = q("SELECT id, username, created, last_login FROM admins WHERE COALESCE(role,'admin') = 'admin' ORDER BY id")
+    rows = q("SELECT id, username, created, last_login, key_required, "
+             "(SELECT COUNT(*) FROM admin_keys k WHERE k.admin_id = admins.id) AS keys FROM admins WHERE COALESCE(role,'admin') = 'admin' ORDER BY id")
     return render(request, "admins.html", u, rows=rows, me_id=u["admin_id"])
 
 
@@ -221,6 +225,7 @@ def admin_delete(request: Request, aid: int, csrf: str = Form("")):
     if not row:
         return redirect("/admins", err="Bulunamadı")
     q("DELETE FROM sessions WHERE admin_id = ?", (aid,))
+    seckeys.forget(aid)  # numara yeniden kullanılabilir; anahtarlar yeni hesaba geçmesin
     q("DELETE FROM admins WHERE id = ?", (aid,))
     audit(u["username"], request, "admin_delete", row["username"])
     return redirect("/admins", ok=f"{row['username']} silindi")

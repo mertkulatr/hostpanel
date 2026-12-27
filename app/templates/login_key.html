@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+{% block title %}Güvenlik anahtarı{% endblock %}
+{% block body %}
+<div class="login-wrap">
+  <div class="card login">
+    <div class="login-brand"><span class="logo lg">H</span><div><h1>Güvenlik anahtarı</h1><p class="muted">Girişi tamamlamak için son adım</p></div></div>
+    {% if options %}
+    <form method="post" action="/login/key" data-key-login data-no-lock data-options="{{ options }}">
+      <input type="hidden" name="credential">
+      <p>Anahtarını tak ve dokun; Windows Hello kullanıyorsan PIN'ini ya da parmak izini gir.</p>
+      <button class="btn primary block" autofocus>{{ icon("key") }} Anahtarı kullan</button>
+      <p class="hint" data-key-msg role="status"></p>
+    </form>
+    {% else %}<div class="alert warn">{{ icon("alert") }}<span>Güvenlik anahtarı desteği şu an çalışmıyor. Kurtarma koduyla girebilirsin.</span></div>{% endif %}
+    <details class="mt"{% if not options %} open{% endif %}><summary>Anahtarım yanımda değil</summary>
+      <form method="post" action="/login/key" class="mt">
+        <label class="field"><span>Kurtarma kodu</span><input name="recovery" maxlength="12" autocomplete="off" placeholder="abcd-2345" required></label>
+        <button class="btn block">Kurtarma koduyla gir</button></form></details>
+    <a class="btn ghost block mt" href="/login">Baştan başla</a>
+  </div>
+</div>
+{% endblock %}

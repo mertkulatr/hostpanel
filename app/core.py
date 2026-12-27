@@ -17,7 +17,7 @@ from fastapi.templating import Jinja2Templates
 
 import helper_client as helper
 
-VERSION = "2.12.6"
+VERSION = "2.13.0"
 BASE = Path(__file__).resolve().parent
 DB = os.environ.get("HP_DB", "/opt/hostpanel/data/panel.db")
 SPOOL = Path(os.environ.get("HP_SPOOL", "/opt/hostpanel/data/spool"))
@@ -86,11 +86,16 @@ def init_db():
         data TEXT NOT NULL, expires INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
     CREATE INDEX IF NOT EXISTS audit_ts ON audit(ts);
+    CREATE TABLE IF NOT EXISTS admin_keys(id INTEGER PRIMARY KEY, admin_id INTEGER NOT NULL, name TEXT NOT NULL,
+        cred_id TEXT UNIQUE NOT NULL, cred BLOB NOT NULL, rp_id TEXT NOT NULL,
+        sign_count INTEGER NOT NULL DEFAULT 0, created INTEGER, last_used INTEGER);
+    CREATE TABLE IF NOT EXISTS key_pending(token_hash TEXT NOT NULL, kind TEXT NOT NULL, admin_id INTEGER NOT NULL,
+        data TEXT NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY(token_hash, kind));
     """)
     migrations = {
         "admins": [("totp_last", "INTEGER DEFAULT 0"), ("created", "INTEGER"),
                    ("last_login", "INTEGER"), ("pending_totp", "TEXT"), ("recovery", "TEXT"),
-                   ("theme", "TEXT")],
+                   ("theme", "TEXT"), ("key_required", "INTEGER DEFAULT 0")],
         "sessions": [("ip", "TEXT"), ("ua", "TEXT"), ("created", "INTEGER"),
                      ("last_seen", "INTEGER")],
     }

@@ -1,4 +1,4 @@
-# Hostpanel 2.12
+# Hostpanel 2.13
 
 Tek sunucu için hafif ve güvenli bir hosting kontrol paneli:
 siteler, PHP 8.1–8.4, SSL, dosya yöneticisi, MariaDB, yedekler, e-posta (mailcow), WordPress, istatistik.
@@ -159,6 +159,14 @@ nginx :443 ─► uvicorn 127.0.0.1:8000  (app/, kullanıcı: hostpanel, yetkisi
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.13.0 (2026-12-28) — güvenlik anahtarı
+- Yöneticiler **Hesabım > Güvenlik anahtarları** bölümünden FIDO2 USB anahtar veya Windows Hello ekleyebilir. İsteğe bağlıdır;
+  anahtar eklemeyen hesapların girişi değişmez.
+- Anahtar varsa 2FA kodu yerine kullanılabilir (kod boş bırakılır). En az iki anahtarla "Her girişte anahtar iste"
+  açılabilir: şifre + 2FA kodu + anahtar. Anahtar yanında değilken kurtarma kodu geçerlidir.
+- Anahtar ekleme, kaldırma ve zorunluluk ayarı mevcut şifreyi ister.
+- Anahtarlar panelin alan adına bağlıdır; alan adı değişirse yeniden eklenir.
+
 ### 2.12.6 (2026-12-28) — güvenlik güncellemesi
 Birden fazla müşteri barındıran sunucularda hemen güncellenmesi önerilir. Güncelleme mevcut siteleri ve
 veritabanı yetkilerini açılışta kendiliğinden düzeltir; elle işlem gerekmez.
@@ -252,6 +260,7 @@ sudo fail2ban-client set hostpanel unbanip <IP>
 ```
 
 Yönetici ekleme / kurtarma: `cd /opt/hostpanel/app && sudo -u hostpanel ../venv/bin/python create_admin.py <ad>`
+Güvenlik anahtarlarını kaybeden yönetici için: `cd /opt/hostpanel/app && sudo -u hostpanel ../venv/bin/python reset_keys.py <ad>`
 
 ## Lisans
 

@@ -271,3 +271,55 @@
     });
   });
 })();
+
+// Güvenlik anahtarı (FIDO2 / Windows Hello): ekleme ve giriş
+(function () {
+  "use strict";
+  const add = document.querySelector("form[data-key-add]");
+  const login = document.querySelector("form[data-key-login]");
+  if (!add && !login) return;
+  const dec = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  const enc = (b) => btoa(Array.from(new Uint8Array(b), (x) => String.fromCharCode(x)).join(""))
+    .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const ids = (l) => (l || []).map((c) => Object.assign({}, c, { id: dec(c.id) }));
+  const reason = (e) => ({
+    NotAllowedError: "İşlem iptal edildi ya da süre doldu. Tekrar dene.",
+    InvalidStateError: "Bu anahtar zaten kayıtlı.",
+    SecurityError: "Bu adreste güvenlik anahtarı kullanılamaz; paneli kendi alan adıyla aç.",
+  })[e.name] || e.message || "Anahtar kullanılamadı.";
+  const run = (form, msg, work) => form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = form.querySelector("button");
+    if (btn.disabled) return;
+    if (!window.PublicKeyCredential) { msg.textContent = "Bu tarayıcı güvenlik anahtarını desteklemiyor."; return; }
+    btn.disabled = true;
+    msg.textContent = "Anahtar bekleniyor…";
+    try {
+      const c = await work();
+      const r = { clientDataJSON: enc(c.response.clientDataJSON) };
+      ["attestationObject", "authenticatorData", "signature", "userHandle"].forEach((k) => {
+        if (c.response[k]) r[k] = enc(c.response[k]);
+      });
+      form.elements.credential.value = JSON.stringify({ id: c.id, rawId: enc(c.rawId), type: c.type, response: r, clientExtensionResults: {} });
+      if (form.elements.current) form.elements.current.disabled = true;  // şifre ilk adımda doğrulandı
+      form.submit();
+    } catch (err) { msg.textContent = reason(err); btn.disabled = false; }
+  });
+  if (login) {
+    run(login, login.querySelector("[data-key-msg]"), () => {
+      const o = JSON.parse(login.dataset.options);
+      return navigator.credentials.get({ publicKey: Object.assign({}, o, { challenge: dec(o.challenge), allowCredentials: ids(o.allowCredentials) }) });
+    });
+  }
+  if (add) {
+    run(add, add.parentNode.querySelector("[data-key-msg]"), async () => {
+      const res = await fetch("/account/keys/start", { method: "POST", body: new FormData(add), headers: { "X-Requested-With": "fetch" } });
+      const d = await res.json().catch(() => ({}));
+      if (!d.options) throw new Error(d.error || (d.errors || [])[0] || "Oturum kapanmış olabilir. Sayfayı yenile.");
+      const o = d.options;
+      return navigator.credentials.create({ publicKey: Object.assign({}, o, {
+        challenge: dec(o.challenge), user: Object.assign({}, o.user, { id: dec(o.user.id) }), excludeCredentials: ids(o.excludeCredentials),
+      }) });
+    });
+  }
+})();

@@ -48,6 +48,37 @@
   {% endif %}
 </section>
 </div>
+{% if role == "admin" %}
+<section class="card" id="anahtarlar">
+  <div class="card-h"><h3>{{ icon("key") }} Güvenlik anahtarları <span class="count">{{ keys|length }}</span></h3>{% if me.key_required and keys_ok %}<span class="badge ok">her girişte zorunlu</span>{% endif %}</div>
+  <p>USB güvenlik anahtarı (FIDO2, ör. YubiKey) veya Windows Hello ekle. Gizli anahtar cihazdan çıkmaz ve yalnızca bu panelin adresinde (<code>{{ key_rp }}</code>) çalışır.</p>
+  {% if me.key_required and not keys_ok %}<div class="alert warn">{{ icon("alert") }}<span>Panelin adresi değişmiş; eski anahtarlar bu adreste çalışmaz ve girişte istenmiyor. Anahtarlarını yeniden ekle.</span></div>{% endif %}
+  {% if keys %}<table class="table"><thead><tr><th>Ad</th><th>Eklenme</th><th>Son kullanım</th><th></th></tr></thead><tbody>
+  {% for k in keys %}<tr><td><b>{{ k.name }}</b>{% if k.rp_id != key_rp %} <span class="badge warn">eski adres: {{ k.rp_id }}</span>{% endif %}</td>
+    <td class="muted">{{ k.created|dt }}</td><td class="muted">{{ k.last_used|dt }}</td>
+    <td class="r"><details class="pop" data-title="{{ k.name }} kaldırılsın mı?"><summary class="btn ghost xs" title="Kaldır">{{ icon("trash") }}</summary><div class="pop-body">
+      <form method="post" action="/account/keys/{{ k.id }}/delete"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <label class="field"><span>Mevcut şifre</span><input name="current" type="password" autocomplete="current-password" required></label>
+        <button class="btn danger">Kaldır</button></form></div></details></td></tr>{% endfor %}
+  </tbody></table>{% endif %}
+  {% if keys_on %}
+  <form method="post" action="/account/keys/finish" class="form-grid mt" data-key-add data-no-lock><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="credential">
+    <label class="field"><span>Anahtarın adı</span><input name="name" maxlength="40" placeholder="ör. Mavi USB anahtar" required autocomplete="off"></label>
+    <label class="field"><span>Mevcut şifre</span><input name="current" type="password" autocomplete="current-password" required></label>
+    <div class="field"><span>&nbsp;</span><button class="btn primary">{{ icon("plus") }} Anahtar ekle</button></div></form>
+  <p class="hint" data-key-msg role="status"></p>
+  {% else %}<p class="hint">Güvenlik anahtarı desteği bu sunucuda hazır değil; paneli yeniden güncelle.</p>{% endif %}
+  {% if keys_ok or me.key_required %}
+  <h4>Girişte anahtar</h4>
+  <p>{% if me.key_required %}Şifre ve 2FA kodundan sonra anahtar da istenir.{% else %}Zorunlu değil: 2FA kodunla ya da kodu boş bırakıp anahtarınla girebilirsin.{% endif %}</p>
+  {% if me.key_required or keys_ok >= keys_min %}
+  <form method="post" action="/account/keys/require" class="row"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="on" value="{{ '0' if me.key_required else '1' }}">
+    <input name="current" type="password" placeholder="Mevcut şifre" aria-label="Mevcut şifre" autocomplete="current-password" required><button class="btn">{{ "Zorunluluğu kaldır" if me.key_required else "Her girişte anahtar iste" }}</button></form>
+  {% if recovery_left is none or recovery_left == 0 %}<p class="hint">Önce kurtarma kodu oluşturman önerilir: anahtarların yanında değilken yalnızca onlarla girebilirsin.</p>{% endif %}
+  {% else %}<p class="hint">Her girişte zorunlu yapmak için en az {{ keys_min }} anahtar gerekir; biri kaybolursa diğeriyle girersin.</p>{% endif %}
+  {% endif %}
+</section>
+{% endif %}
 <section class="card">
   <div class="card-h"><h3>{{ icon("key") }} Kurtarma kodları</h3></div>
   {% if recovery_left is none %}<p>Henüz kurtarma kodu oluşturulmadı. Telefonunu kaybedersen panele girebilmek için kod oluşturup güvenli bir yerde sakla.</p>
