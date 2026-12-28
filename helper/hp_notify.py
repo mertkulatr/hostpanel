@@ -36,6 +36,7 @@ EVENTS = {
     "quota": "Bir site disk kotasına yaklaştığında veya dolduğunda (site sahibine de gider)",
     "mail": "Bir posta kutusu veya alan adı günlük gönderim sınırına yaklaştığında",
     "attack": "Bir site saldırı altındayken",
+    "logarc": "İmzalı log arşivi paketlenemediğinde, damgalanamadığında veya bozulduğunda",
     "update": "Yeni Hostpanel sürümü çıktığında",
     "login": "Panele her giriş yapıldığında",
 }
@@ -213,6 +214,10 @@ def checks(cfg=None):
             found.append(("disk", f"disk:{mount}", f"Disk alanı azaldı ({mount}: %{free * 100 // total} boş)",
                           f"{mount} bölümünde {free // 1024 ** 3} GB boş alan kaldı "
                           f"(toplam {total // 1024 ** 3} GB).\nEski yedekleri ve logları temizlemeyi düşün."))
+    import hp_logarc
+    for key, text in hp_logarc.problems():
+        found.append(("logarc", f"logarc:{key}", f"Log arşivi: {text}"[:150],
+                      f"İmzalı log arşivinde sorun var: {text}\n\nPanelde Log arşivi sayfasından bakabilirsin."))
     units = ["nginx", "mariadb", "hostpanel"] + [f"php{v}-fpm" for v in installed_php()]
     for extra in ("fail2ban", "docker", "postfix", "dovecot", "rspamd", "hostpanel-mailpolicy", "hostpanel-webmail",
                   "hostpanel-mailimport"):

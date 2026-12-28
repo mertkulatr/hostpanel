@@ -2,7 +2,7 @@
 # Hostpanel uçtan uca testleri. Canlı servislere dokunmaz: helper'ın kopyası ayrı sokette, panelin kopyası ayrı
 # portta, panel veritabanının kopyasıyla çalışır. Test siteleri (*.invalid) gerçek nginx/php-fpm/MariaDB
 # üzerinde oluşturulur ve sonunda silinir. "all" takımları aynı anda, birbirinden ayrı ortamlarda çalıştırır.
-#   sudo bash /opt/hostpanel-src/tests/run.sh [helper|panel|accounts|mail|transfer|firewall|all]
+#   sudo bash /opt/hostpanel-src/tests/run.sh [helper|panel|accounts|mail|transfer|logarc|firewall|all]
 #   sudo bash /opt/hostpanel-src/tests/run.sh up|down      # elle denemek için ortam (port 8001)
 set -uo pipefail
 SRC=/opt/hostpanel-src
@@ -15,9 +15,9 @@ if [ "$WHAT" = firewall ]; then   # kendi ağ alanını ve nginx sürecini açar
 fi
 if [ "$WHAT" = all ]; then
   LOGS=$(mktemp -d); rc=0; pids=()
-  for s in helper panel accounts mail transfer firewall; do bash "$0" "$s" > "$LOGS/$s.log" 2>&1 & pids+=($!); done
+  for s in helper panel accounts mail transfer logarc firewall; do bash "$0" "$s" > "$LOGS/$s.log" 2>&1 & pids+=($!); done
   for p in "${pids[@]}"; do wait "$p" || rc=1; done
-  for s in helper panel accounts mail transfer firewall; do echo "######## $s"; cat "$LOGS/$s.log"; done
+  for s in helper panel accounts mail transfer logarc firewall; do echo "######## $s"; cat "$LOGS/$s.log"; done
   rm -rf "$LOGS"
   echo; [ $rc = 0 ] && echo "=== TUM TESTLER GECTI ===" || echo "=== TESTLERDE HATA VAR ==="
   exit $rc
@@ -28,6 +28,7 @@ case "$WHAT" in
   panel) I=panel; PORT=8002; DOMS="hptest2 hpdemo";;
   accounts) I=accounts; PORT=8003; DOMS="hpcust1 hpcust2 hpcust1b hpres1";;
   mail) I=mail; PORT=8004; DOMS="";;
+  logarc) I=logarc; PORT=8006; DOMS="hplog1 hplog2";;
   transfer) I=transfer; PORT=8005; DOMS="hpaktar1 hpaktar2 hpaktar3";;
   up|down) I=manual; PORT=8001; DOMS="hptest hpclone hptest2 hpdemo hpcust1 hpcust2 hpcust1b";;
   *) echo "bilinmeyen test: $WHAT"; exit 2;;
@@ -51,7 +52,7 @@ up() {
     echo '{"active":true,"host":"mail.hptest.invalid"}' > $L/conf/mail-own.json
   fi
   # ayrı yapılandırma dizini: testler canlı bildirim/uzak yedek ayarlarına dokunmaz
-  HP_FW_ROOT=$L/fw HP_JOBS=$L/jobs.json HP_MIGRATE=0 HP_NOTIFY_LOOP=0 HP_QUOTA_LOOP=0 HP_REMOTE_TEST_LOCAL=1 HP_XFER_TEST=1 HP_WEBMAIL_SOCK=$HP_SOCK.webmail \
+  HP_FW_ROOT=$L/fw HP_JOBS=$L/jobs.json HP_MIGRATE=0 HP_NOTIFY_LOOP=0 HP_QUOTA_LOOP=0 HP_REMOTE_TEST_LOCAL=1 HP_XFER_TEST=1 HP_LOGARC_TAG=$I HP_LOGARC_CA=$L/kok.pem HP_LOGARC_TSA=http://127.0.0.1:8016 HP_WEBMAIL_SOCK=$HP_SOCK.webmail \
     HP_UPDATE_UNIT=hostpanel-update-test-$I HP_UPDATE_LOG=$L/update.log \
     nohup python3 $T/helper.py > $L/helper.log 2>&1 < /dev/null &
   sqlite3 /opt/hostpanel/data/panel.db ".backup '$HP_TEST_DB'"
@@ -76,6 +77,8 @@ EOF
 down() {
   pkill -f "^python3 $T/helper.py"; pkill -f "uvicorn main:app --app-dir $T/app"; sleep 0.5
   rm -rf $T $HP_TEST_DB $HP_TEST_DB-journal $HP_SOCK $HP_SOCK.webmail $L
+  if [ -e /etc/nginx/conf.d/hostpanel-log-$I.conf ]; then rm -f /etc/nginx/conf.d/hostpanel-log-$I.conf; nginx -t 2>/dev/null && systemctl reload nginx; fi
+  rm -rf /var/lib/hostpanel-log-$I /var/log/hostpanel-5651-$I
   for d in $DOMS; do
     rm -rf /var/backups/hostpanel/$d.invalid /var/backups/hostpanel/_deleted/$d.invalid-*
     rm -f /var/log/nginx/$d.invalid.*

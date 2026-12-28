@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, csrf_input %}
+{% block title %}Log arşivi{% endblock %}
+{% block crumb %}Log arşivi{% endblock %}
+{% block body %}
+<div class="site-head"><div><h1>İmzalı log arşivi</h1>
+  <p class="muted">Erişim kayıtları her gece paketlenir, özetlenir ve bir önceki güne zincirlenir. Sonradan değiştirilen ya da silinen bir gün hemen belli olur.</p></div></div>
+{% if a %}
+{% set c = a.conf %}
+{% for k, t in a.problems %}<div class="alert err">{{ icon("alert") }}<span>{{ t }}</span></div>{% endfor %}
+<section class="card">
+  <div class="card-h"><h3>{{ icon("shield") }} Durum</h3>{% if c.enabled %}<span class="badge ok">kayıt açık</span>{% else %}<span class="badge">kapalı</span>{% endif %}</div>
+  <dl class="kv">
+    <dt>Arşiv</dt><dd>{{ a.total }} gün, {{ a.size|size }}{% if c.enabled %} <span class="muted">(bugünkü web kaydı {{ a.today|size }})</span>{% endif %}</dd>
+    <dt>Zaman damgası</dt><dd>{% if c.tsa.enabled %}<span class="badge ok">açık</span>{% if a.errors and a.errors.damga %} <span class="badge danger">hata</span> {{ a.errors.damga.msg }}{% endif %}{% else %}<span class="badge warn">kapalı</span> <span class="muted">Kamu SM hesabı girilince açılır</span>{% endif %}</dd>
+    <dt>Harici kopya</dt><dd>{% if c.remote %}<span class="badge ok">açık</span>{% if a.errors and a.errors.uzak %} <span class="badge danger">hata</span> {{ a.errors.uzak.msg }}{% endif %}{% else %}<span class="badge warn">kapalı</span>{% endif %}</dd>
+    <dt>Son doğrulama</dt><dd>{% if a.verify %}{% if a.verify.bad %}<span class="badge danger">{{ a.verify.bad|length }} sorun</span>{% else %}<span class="badge ok">sağlam</span>{% endif %} {{ a.verify.ts|dt }}, {{ a.verify.days }} gün{% else %}<span class="muted">henüz yok</span>{% endif %}</dd>
+  </dl>
+  {% if a.verify and a.verify.bad %}<ul class="plain">{% for b in a.verify.bad[:10] %}<li class="text-danger">{{ b }}</li>{% endfor %}</ul>{% endif %}
+  {% if a.total or c.enabled %}<div class="row wrap mt">
+    <form method="post" action="/logarchive/verify" class="inline">{{ csrf_input(csrf) }}<button class="btn sm" {% if not a.total %}disabled{% endif %}>{{ icon("check") }} Hepsini doğrula</button></form>
+    <form method="post" action="/logarchive/run" class="inline">{{ csrf_input(csrf) }}<button class="btn ghost sm">{{ icon("refresh") }} Bekleyenleri şimdi işle</button></form></div>{% endif %}
+</section>
+
+<form method="post" action="/logarchive">{{ csrf_input(csrf) }}
+<div class="grid two">
+<section class="card">
+  <div class="card-h"><h3>{{ icon("settings") }} Arşiv</h3></div>
+  <label class="check"><input type="checkbox" name="enabled" value="1" {% if c.enabled %}checked{% endif %}> Erişim kayıtlarını imzalı arşivde sakla</label>
+  <label class="field mt"><span>Saklama süresi (gün)</span><input name="keep_days" type="number" min="{{ a.keep_min }}" max="{{ a.keep_max }}" value="{{ c.keep_days }}" required></label>
+  <p class="hint">5651 sayılı Kanun yer sağlayıcılar için bir yıldan az, iki yıldan fazla olmayan bir süre öngörür. Süresi dolan günler kendiliğinden silinir.</p>
+  <label class="check mt"><input type="checkbox" name="remote" value="1" {% if c.remote %}checked{% endif %} {% if not a.remote and not c.remote %}disabled{% endif %}> Her günü harici sunucuya kopyala</label>
+  <p class="hint">{% if a.remote %}Hedef: {{ a.remote.type|upper }}, <code>{{ a.remote.path }}</code>. Oradaki kopyanın üstüne hiçbir zaman yazılmaz.{% else %}Önce <a href="/settings/remote">Ayarlar &gt; Uzak yedek</a> bölümünde hedef sunucuyu tanımla.{% endif %}</p>
+</section>
+<section class="card">
+  <div class="card-h"><h3>{{ icon("clock") }} TÜBİTAK Kamu SM zaman damgası</h3></div>
+  <p class="muted">Damga, kaydın o tarihte var olduğunu resmî olarak kanıtlar. Kurumsal hesap gerekir ve ücretlidir; günde bir damga harcanır. Kamu SM'ye yalnızca özet değeri gider.</p>
+  <div class="form-grid two-col"><label class="field"><span>Müşteri numarası</span><input name="tsa_user" inputmode="numeric" value="{{ c.tsa.user }}" autocomplete="off"></label>
+    <label class="field"><span>Parola</span><input name="tsa_password" type="password" autocomplete="new-password" placeholder="{{ '•••••• kayıtlı' if c.tsa.has_password else '' }}"></label></div>
+  <label class="check mt"><input type="checkbox" name="tsa_enabled" value="1" {% if c.tsa.enabled %}checked{% endif %}> Her günün tutanağını damgala</label>
+  <p class="hint">Kamu SM'nin servisi şifresiz http kullanır; parolan ağda açık gitmez ama kısa bir parola tahmin edilebilir. En az 16 karakterlik rastgele bir parola seç.</p>
+</section>
+</div>
+<div class="row wrap mb"><button class="btn primary">{{ icon("check") }} Kaydet</button>{% if c.tsa.has_password %}<button class="btn ghost" formaction="/logarchive/test" formnovalidate>Kayıtlı Kamu SM hesabını dene</button>{% endif %}</div>
+</form>
+
+{% if a.total %}
+<section class="card">
+  <div class="card-h"><h3>{{ icon("search") }} Kayıt ara ve dışa aktar</h3></div>
+  <p class="muted">Resmî bir talep geldiğinde ilgili kayıtları tutanakları ve damgalarıyla tek ZIP olarak indir. Alan adı alt adları da kapsar; e-posta adresi posta kayıtlarında aranır.</p>
+  <form method="post" action="/logarchive/export">{{ csrf_input(csrf) }}
+    <div class="form-grid two-col"><label class="field"><span>Başlangıç</span><input type="date" name="from" value="{{ yesterday }}" max="{{ yesterday }}" required></label>
+      <label class="field"><span>Bitiş</span><input type="date" name="to" value="{{ yesterday }}" max="{{ yesterday }}" required></label>
+      <label class="field"><span>IP adresi <small class="muted">(isteğe bağlı)</small></span><input name="ip" placeholder="203.0.113.5 ya da 203.0.113.0/24"></label>
+      <label class="field"><span>Alan adı veya e-posta <small class="muted">(isteğe bağlı)</small></span><input name="text" placeholder="ornek.com"></label></div>
+    <label class="check mt"><input type="checkbox" name="full" value="1"> <span>Özgün günlük paketleri de ekle <span class="muted">(bütün müşterilerin kayıtlarını içerir)</span></span></label>
+    <div class="mt"><button class="btn primary">{{ icon("download") }} Dışa aktar</button></div></form>
+</section>
+<section class="card">
+  <div class="card-h"><h3>{{ icon("list") }} Günler</h3><span class="count">{{ a.total }}</span></div>
+  <div class="table-wrap"><table class="table compact"><thead><tr><th>Gün</th><th class="r">Kayıt</th><th class="r">Paket</th><th>Zaman damgası</th><th>Harici kopya</th><th>Tutanak özeti (SHA-256)</th></tr></thead><tbody>
+  {% for d in a.days %}<tr><td class="nowrap"><b>{{ d.day }}</b>{% if d.warn %} <span class="badge warn">eksik kaynak</span>{% endif %}</td><td class="r">{{ d.lines }}</td><td class="r nowrap">{{ d.size|size }}</td>
+    <td class="sm">{% if d.stamp and d.stamp.ok %}<span class="badge ok">damgalı</span> {{ d.stamp.ts|dt }}{% elif d.stamp %}<span class="badge danger">kökü tanınmadı</span>{% elif d.cover %}<span class="muted">{{ d.cover }} damgası kapsıyor</span>{% else %}<span class="muted">yok</span>{% endif %}</td>
+    <td class="sm">{% if d.remote %}{{ d.remote|dt }}{% else %}<span class="muted">yok</span>{% endif %}</td><td><code title="{{ d.sha }}">{{ d.sha[:16] }}…</code></td></tr>{% endfor %}
+  </tbody></table></div>
+  {% if a.days|length < a.total %}<p><a href="/logarchive?all=1">Bütün günleri göster</a></p>{% endif %}
+</section>
+{% elif c.enabled %}<section class="card"><p class="empty">İlk paket bu gece yarısından sonra oluşur.</p></section>{% endif %}
+
+<section class="card">
+  <div class="card-h"><h3>{{ icon("file") }} Neler saklanır?</h3></div>
+  <ul class="plain">
+    <li><b>Web:</b> bütün siteler, panel ve webmail için kaynak ve hedef IP, port, zaman, istenen sayfa, işlem (GET, POST) ve sonuç. İçerik ve form verisi saklanmaz.</li>
+    <li><b>E-posta:</b> gönderen, alıcı, bağlanan adres ve sonuç. İletilerin içeriği saklanmaz.</li>
+    <li><b>Girişler:</b> panel girişleri ve işlemleri, SSH bağlantıları.</li>
+    <li>Kayıtlar kişisel veridir: yalnızca sunucu yöneticisi görür, her dışa aktarma işlem kaydına yazılır.</li>
+    <li>Bu bölüm kayıt saklama ve bütünlük için araç sağlar. Yer sağlayıcı bildirimi ve KVKK yükümlülükleri ayrıca yerine getirilmelidir.</li>
+  </ul>
+</section>
+{% endif %}
+{% endblock %}

@@ -25,6 +25,8 @@
   </div>
   <div class="row mt">
     {% if j.domain %}<a class="btn ghost sm" href="/sites/{{ j.domain }}">{{ icon("globe") }} {{ j.domain }}</a>{% endif %}
+    {% if j.kind == "logexport" and j.status == "done" %}<a class="btn sm primary" href="/logarchive/export/{{ j.id }}">{{ icon("download") }} ZIP dosyasını indir</a>{% endif %}
+    {% if j.kind in ("logexport", "logarc") %}<a class="btn sm" href="/logarchive">{{ icon("file") }} Log arşivine dön</a>{% endif %}
     {% if j.kind == "transfer" %}<a class="btn sm" href="/transfer">{{ icon("server") }} Sunucu aktarımına dön</a>{% endif %}
     <a class="btn ghost sm" href="/jobs">Tüm işler</a>
   </div>

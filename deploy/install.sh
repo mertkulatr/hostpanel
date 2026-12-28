@@ -73,7 +73,7 @@ say "1/8 Sistem paketleri"
 apt-get $LOCK $APT_NET update -q >/dev/null || true
 $APT install --no-install-recommends \
   nginx mariadb-server mariadb-client certbot python3-certbot-nginx \
-  python3 python3-venv python3-pip python3-systemd sqlite3 rsync curl git zip unzip tar openssl \
+  python3 python3-venv python3-pip python3-systemd python3-cryptography sqlite3 rsync curl git zip unzip tar openssl \
   cron fail2ban nftables dnsutils acl ca-certificates logrotate gnupg lsb-release rclone openssh-client >/dev/null
 systemctl enable --now nginx mariadb cron >/dev/null 2>&1
 

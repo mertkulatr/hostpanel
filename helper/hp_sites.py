@@ -249,11 +249,14 @@ SYMLINK_GUARD = "    disable_symlinks if_not_owner;"
 def _site_body(st, https=False):
     d = st["domain"] if isinstance(st, dict) else st
     st = st if isinstance(st, dict) else {}
+    import hp_logarc
+    archive = hp_logarc.site_line() if hp_logarc.for_site(d) else []
     head = [
         f"    root {WEB_ROOT}/{d}/public_html;",
         SYMLINK_GUARD,
         "    index index.php index.html;",
         f"    access_log /var/log/nginx/{d}.access.log;",
+        *archive,
         f"    error_log /var/log/nginx/{d}.error.log;",
     ]
     if st.get("suspended"):
@@ -295,7 +298,7 @@ def _site_body(st, https=False):
                  "        expires 7d;",
                  '        add_header Cache-Control "public";',
                  *["    " + x for x in hdrs],
-                 "        access_log off;",
+                 *(["    " + x for x in archive] or ["        access_log off;"]),
                  "        try_files $uri =404;",
                  "    }"]
     body += [

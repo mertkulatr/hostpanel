@@ -179,6 +179,19 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.21.0 (2026-12-28) — imzalı log arşivi
+Yeni **Log arşivi** sayfası, 5651 sayılı Kanun kapsamındaki kayıt yükümlülüğü için log imzalama ve saklama desteği verir (tek başına
+uyumluluk sağlamaz: yer sağlayıcı bildirimi ve KVKK yükümlülükleri ayrıca yerine getirilmelidir). Varsayılan kapalıdır.
+- **Kayıtlar**: bütün siteler, panel ve webmail için kaynak/hedef IP ve port, zaman, sayfa, işlem ve sonuç; e-posta trafiği (mailcow dahil),
+  panel girişleri ve SSH. Statik dosya önbelleği açık sitelerde de eksiksizdir. İçerik ve form verisi kaydedilmez.
+- **Bütünlük**: her gece bir önceki gün paketlenir; tutanağı paketin ve bir önceki tutanağın SHA-256 özetini taşır. Değiştirilen ya da
+  silinen gün doğrulamada çıkar. Okunamayan kaynak tutanağa yazılır.
+- **TÜBİTAK Kamu SM zaman damgası** (isteğe bağlı, kendi hesabınla): günde bir damga, yalnızca özet gönderilir. Damgasız geçen günler
+  zincirle sonraki damganın kapsamına girer. Hesap, damga harcamadan denenebilir.
+- **Harici kopya**: Ayarlar > Uzak yedek'teki sunucuya, ayrı klasöre (`<yol>-log`); uzaktaki dosyanın üstüne yazılmaz.
+- **Dışa aktarma**: tarih, IP/ağ, alan adı veya e-posta adresine göre; tutanaklar, damgalar ve Hostpanel gerektirmeyen doğrulama
+  komutlarıyla tek ZIP. Saklama süresi 1-2 yıl arasında seçilir. Paketlenemeyen gün, alınamayan damga ve bozulan arşiv bildirilir.
+
 ### 2.20.1 (2026-12-28) — canlı doğrulama ayarlara dokunmaz
 - `tests/verify-live.sh` kayıtlı bildirim ve uzak yedek ayarlarının üstüne deneme değeri yazıyordu. Artık canlıda hiçbir ayarı
   kaydetmez, öncesini ve sonrasını karşılaştırır, fark bulursa hata verir. Doğrulamanın girişleri için e-posta gönderilmez.
