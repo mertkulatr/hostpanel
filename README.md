@@ -88,7 +88,7 @@ Ayrıntılar ve seçenekler: [`integrations/paymenter/README.md`](integrations/p
 nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hostpanel, yetkisiz, ağ portu yok)
                     │ unix soket /run/hostpanel/helper.sock (yalnızca root + hostpanel)
                     ▼
-              helper/helper.py (root)  ─► nginx, php-fpm, certbot, MariaDB, crontab, apt, docker/mailcow API
+              helper/helper.py (root)  ─► nginx, php-fpm (site başına servis), certbot, MariaDB, crontab, apt, docker/mailcow API
                     │
                     └─► fileworker.py  (site kullanıcısına düşürülmüş yetkiyle dosya işlemleri)
 ```
@@ -178,6 +178,14 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   aşımı (8 sa / 2 sa boşta), DB tabanlı giriş kilidi, 2FA kurtarma kodları, **fail2ban** (sshd, panel girişi,
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
+
+### 2.18.0 (2026-12-28) — her siteye kendi PHP servisi
+- Her site artık kendi `hostpanel-phpX.Y@KULLANICI` servisinde çalışır. Bir sitenin açılması, silinmesi veya PHP ayarının
+  değişmesi öteki siteleri **ne keser ne bekletir**; opcache belleği de site başına ayrıdır.
+- Servisler sürümün ana servisine (`phpX.Y-fpm`) bağlıdır: PHP güncellenince veya sunucu yeniden başlayınca kendiliğinden başlar.
+- Boş duran site yaklaşık 11 MB bellek tutar. Çalışmayan site servisi Sistem sayfasında ve bildirimlerde görünür.
+- Eski siteler güncellemeden sonra kendiliğinden ve kesintisiz taşınır. Havuz dosyaları: `/etc/php/X.Y/fpm/hostpanel.d/`,
+  günlükler: `/var/log/hostpanel-php/`.
 
 ### 2.17.2 (2026-12-28) — PHP yeniden yüklenirken istekler kesilmez
 - Site açma, silme, PHP sürümü/ayarı değiştirme gibi işlemler PHP'yi yeniden yükler. Eskiden o sürümdeki **bütün** sitelerin o an

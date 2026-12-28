@@ -156,7 +156,7 @@ def check_custom(text):
 
 
 def pool_path(v, u):
-    return Path(f"/etc/php/{v}/fpm/pool.d/{u}.conf")
+    return Path(f"/etc/php/{v}/fpm/hostpanel.d/{u}.conf")
 
 
 POOL_DEFAULTS = {"max_children": 8, "idle_timeout": 20, "max_requests": 500, "request_timeout": 0}
@@ -175,8 +175,9 @@ def render_pool(d, u, v, ini, block_exec=True, pool=None):
     pl = dict(POOL_DEFAULTS)
     pl.update(pool or {})
     lines = [
+        "; Hostpanel", "[global]", f"error_log = {FPM_LOG}/{u}.log", f"process_control_timeout = {FPM_WAIT}s",
         f"[{u}]", f"user = {u}", f"group = {u}",
-        f"listen = /run/php/php{v}-fpm-{u}.sock",
+        f"listen = {fpm_sock(v, u)}",
         "listen.owner = www-data", "listen.group = www-data", "listen.mode = 0660",
         "pm = ondemand", f"pm.max_children = {int(pl['max_children'])}",
         f"pm.process_idle_timeout = {int(pl['idle_timeout'])}s",
@@ -442,17 +443,8 @@ def fpm_wait_all():
     return n
 
 
-def fpm_signal(v):
-    """Yeniden yüklemeyi başlatır, bitmesini beklemez; fpm_ready için günlükteki yeri döndürür."""
-    log = Path(f"/var/log/php{v}-fpm.log")
-    pos = log.stat().st_size if log.exists() else 0
-    must(["systemctl", "reload-or-restart", f"php{v}-fpm"], "php-fpm yuklenemedi")
-    return pos
-
-
-def fpm_ready(v, pos):
-    """Süren istekler bitip yeni yapılandırma devreye girene kadar bekler; yeni sitenin soketi ancak o zaman oluşur."""
-    log = Path(f"/var/log/php{v}-fpm.log")
+def fpm_wait_ready(log, pos):
+    """Süren istekler bitip yeni yapılandırma devreye girene kadar bekler. pos: yeniden yüklemeden önceki günlük boyu."""
     end = time.monotonic() + FPM_WAIT + 3
     while time.monotonic() < end:
         try:
@@ -468,9 +460,148 @@ def fpm_ready(v, pos):
     return False
 
 
+def _reload(unit, log):
+    pos = log.stat().st_size if log.exists() else 0
+    must(["systemctl", "reload-or-restart", unit], "php-fpm yuklenemedi")
+    fpm_wait_ready(log, pos)
+
+
 def fpm_reload(v):
+    """Sürümün ana servisini yeniden yükler; systemd bunu o sürümdeki bütün site servislerine de iletir."""
     ensure_fpm_wait(v)   # sonradan kurulan PHP sürümü için
-    fpm_ready(v, fpm_signal(v))
+    _reload(f"php{v}-fpm", Path(f"/var/log/php{v}-fpm.log"))
+
+
+# ---------------- site başına PHP servisi ----------------
+# Her sitenin kendi php-fpm ana süreci vardır: bir sitenin ayarı değişince ötekiler beklemez, kesilmez, opcache'i de ayrıdır.
+# Sürümün ana servisine (phpX.Y-fpm) bağlıdırlar: PHP paketi güncellenip servis yeniden başlatılınca onlar da başlar.
+
+FPM_LOG = Path("/var/log/hostpanel-php")
+UNIT_DIR = Path("/etc/systemd/system")
+SITE_UNIT = """# Hostpanel tarafindan yonetilir
+[Unit]
+Description=Hostpanel PHP {v} (%i)
+PartOf=php{v}-fpm.service
+After=network.target php{v}-fpm.service
+ReloadPropagatedFrom=php{v}-fpm.service
+StartLimitIntervalSec=60
+StartLimitBurst=10
+
+[Service]
+Type=notify
+ExecStart=/usr/sbin/php-fpm{v} --nodaemonize --fpm-config /etc/php/{v}/fpm/hostpanel.d/%i.conf
+ExecReload=/bin/kill -USR2 $MAINPID
+KillMode=mixed
+KillSignal=SIGQUIT
+TimeoutStopSec={stop}
+Restart=on-failure
+RestartSec=2
+ProtectSystem=full
+PrivateDevices=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictRealtime=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK AF_UNIX
+RestrictNamespaces=true
+
+[Install]
+WantedBy=php{v}-fpm.service
+"""
+LOGROTATE = """# Hostpanel tarafindan yonetilir
+/var/log/hostpanel-php/*.log {
+    monthly
+    rotate 3
+    missingok
+    notifempty
+    compress
+    copytruncate
+}
+"""
+
+
+def site_unit(v, u):
+    return f"hostpanel-php{v}@{u}.service"
+
+
+def fpm_sock(v, u):
+    return f"/run/php/php{v}-site-{u}.sock"
+
+
+def ensure_site_unit(v):
+    pool_path(v, "x").parent.mkdir(mode=0o755, exist_ok=True)
+    FPM_LOG.mkdir(mode=0o750, exist_ok=True)
+    rot = Path("/etc/logrotate.d/hostpanel-php")
+    if not rot.exists() or rot.read_text() != LOGROTATE:
+        atomic(rot, LOGROTATE)
+    f = UNIT_DIR / f"hostpanel-php{v}@.service"
+    text = SITE_UNIT.format(v=v, stop=FPM_WAIT + 5)
+    if not f.exists() or f.read_text() != text:
+        atomic(f, text)
+        must(["systemctl", "daemon-reload"], "systemd yenilenemedi")
+
+
+def pool_test(v, u):
+    must([f"php-fpm{v}", "-t", "-y", str(pool_path(v, u))], "php-fpm yapilandirmasi hatali")
+
+
+def pool_start(v, u):
+    """Servisi açılışta da başlayacak şekilde çalıştırır. Type=notify olduğundan döndüğünde soket hazırdır."""
+    ensure_site_unit(v)
+    unit = site_unit(v, u)
+    run(["systemctl", "reset-failed", unit])
+    must(["systemctl", "enable", "--now", unit], "sitenin PHP servisi baslatilamadi", timeout=60)
+
+
+def pool_reload(st):
+    _reload(site_unit(st["php"], st["user"]), FPM_LOG / f"{st['user']}.log")
+
+
+def pool_stop(v, u):
+    unit = site_unit(v, u)
+    run(["systemctl", "disable", "--now", unit], timeout=60)
+    run(["systemctl", "reset-failed", unit])
+    pool_path(v, u).unlink(missing_ok=True)
+    Path(fpm_sock(v, u)).unlink(missing_ok=True)
+
+
+def split_pools():
+    """2.18 öncesinde bir sürümdeki bütün siteler tek php-fpm'deydi; her birini kendi servisine taşır.
+    Önce yeni servis açılır, sonra nginx ona geçer, eski havuz en son kapanır: site bu sırada yanıt vermeyi sürdürür."""
+    moved, old_versions, errors = [], set(), []
+    for d in [s["domain"] for s in all_states()]:
+        with CONFIG_LOCK:
+            if not sp(d).exists():   # liste alındıktan sonra silinmiş
+                continue
+            try:
+                st = load(d)
+                v, u = st["php"], st["user"]
+                legacy = Path(f"/etc/php/{v}/fpm/pool.d/{u}.conf")
+                snip, want = PHP_DIR / f"{d}.conf", f"fastcgi_pass unix:{fpm_sock(v, u)};\n"
+                if not legacy.exists() and pool_path(v, u).exists() and snip.read_text() == want:
+                    ensure_site_unit(v)
+                    continue
+                ensure_site_unit(v)
+                atomic(pool_path(v, u), render_pool(d, u, v, st["ini"], st.get("block_exec", True), pool_settings(st)))
+                pool_test(v, u)
+                pool_start(v, u)
+                old = snip.read_text()
+                atomic(snip, want)
+                workers = nginx_workers()
+                nginx_test_reload(lambda: atomic(snip, old))
+                nginx_switched(workers)
+                if legacy.exists():
+                    legacy.unlink()
+                    old_versions.add(v)
+                moved.append(d)
+            except Exception as e:  # noqa: BLE001  (bir sitenin sorunu ötekileri durdurmasın)
+                errors.append(f"{d}: {e}")
+    for v in old_versions:
+        with CONFIG_LOCK:
+            fpm_reload(v)
+    if errors:
+        raise HelperError("; ".join(errors)[:800])
+    return moved
 
 
 def nginx_test_reload(restore=None):
@@ -483,15 +614,31 @@ def nginx_test_reload(restore=None):
     must(["systemctl", "reload", "nginx"], "nginx yuklenemedi")
 
 
+def nginx_workers():
+    """İstek almayı sürdüren nginx işçileri (kapanmakta olanlar sayılmaz)."""
+    rc, out = run(["ps", "-C", "nginx", "-o", "pid=,args="])
+    return {ln.split()[0] for ln in out.splitlines() if "worker process" in ln and "shutting down" not in ln}
+
+
+def nginx_switched(before):
+    """"systemctl reload nginx" hemen döner; eski işçiler kısa süre daha eski ayarla istek alır. before'daki işçiler
+    bırakana kadar bekler ki kapatılacak PHP soketine yeni istek gitmesin."""
+    end = time.monotonic() + 8
+    while before & nginx_workers() and time.monotonic() < end:
+        time.sleep(0.05)
+    time.sleep(0.3)
+
+
 def rewrite_pool(st):
     path = pool_path(st["php"], st["user"])
     old = path.read_text()
     atomic(path, render_pool(st["domain"], st["user"], st["php"], st["ini"],
                              st.get("block_exec", True), pool_settings(st)))
-    rc, out = run([f"php-fpm{st['php']}", "-t"])
-    if rc:
+    try:
+        pool_test(st["php"], st["user"])
+    except HelperError:
         atomic(path, old)
-        raise HelperError(f"php-fpm hatasi: {out[-500:]}")
+        raise
 
 
 # ---------------- disk kullanımı (önbellekli) ----------------
@@ -606,15 +753,16 @@ def a_site_create(p):
         shutil.chown(idx, u, "www-data")
         os.chmod(idx, 0o644)
 
-        pool = pool_path(v, u)
-        atomic(pool, render_pool(d, u, v, {}))
-        undo.append(lambda: pool.unlink(missing_ok=True))
-        must([f"php-fpm{v}", "-t"], "php-fpm yapilandirmasi hatali")
+        ensure_site_unit(v)
+        undo.append(lambda: pool_stop(v, u))
+        atomic(pool_path(v, u), render_pool(d, u, v, {}))
+        pool_test(v, u)
+        pool_start(v, u)
 
         custom, snip, vhost = CUSTOM_DIR / f"{d}.conf", PHP_DIR / f"{d}.conf", NGX_AVAIL / d
         atomic(custom, "client_max_body_size 64m;\n")
         undo.append(lambda: custom.unlink(missing_ok=True))
-        atomic(snip, f"fastcgi_pass unix:/run/php/php{v}-fpm-{u}.sock;\n")
+        atomic(snip, f"fastcgi_pass unix:{fpm_sock(v, u)};\n")
         undo.append(lambda: snip.unlink(missing_ok=True))
         atomic(vhost, render_site({"domain": d, "web": dict(WEB_NEW_SITE)}))
         undo.append(lambda: vhost.unlink(missing_ok=True))
@@ -625,7 +773,6 @@ def a_site_create(p):
         save({"domain": d, "user": u, "php": v, "ini": {}, "block_exec": True, "web": dict(WEB_NEW_SITE),
               "dbs": [], "cron": [], "backup": {"auto": auto_bk, "keep": 7},
               "created": int(time.time())})
-        fpm_reload(v)
         must(["systemctl", "reload", "nginx"], "nginx yuklenemedi")
         run(["fail2ban-client", "reload", "hostpanel-scan"], timeout=30)  # yeni logu izlemeye al
     except Exception:
@@ -657,19 +804,15 @@ def a_site_delete(p):
             with open(dbdir / f"{db['name']}.sql.gz", "wb") as fh:
                 hp_db.dump_to(db["name"], fh)
     (NGX_ENABLED / d).unlink(missing_ok=True)
-    for f in (NGX_AVAIL / d, CUSTOM_DIR / f"{d}.conf", PHP_DIR / f"{d}.conf",
-              pool_path(v, u)):
+    for f in (NGX_AVAIL / d, CUSTOM_DIR / f"{d}.conf", PHP_DIR / f"{d}.conf"):
         f.unlink(missing_ok=True)
     run(["systemctl", "reload", "nginx"])
-    try:
-        pos = fpm_signal(v)
-    except HelperError:
-        pos = None
     run(["crontab", "-r", "-u", u])
-    run(["pkill", "-u", u])   # silinen sitenin istekleri beklenmez, diğer sitelerinki beklenir
+    run(["pkill", "-u", u])   # silinen sitenin süren istekleri beklenmez
+    pool_stop(v, u)
+    (FPM_LOG / f"{u}.log").unlink(missing_ok=True)
+    run(["pkill", "-u", u])
     time.sleep(0.5)
-    if pos is not None:
-        fpm_ready(v, pos)
     try:
         import hp_quota
         hp_quota.clear(u)
@@ -707,26 +850,27 @@ def a_site_set_php(p):
     old_v, u = st["php"], st["user"]
     if v == old_v:
         return {"php": v}
-    newpool, oldpool = pool_path(v, u), pool_path(old_v, u)
     snip = PHP_DIR / f"{d}.conf"
     old_snip = snip.read_text()
-    atomic(newpool, render_pool(d, u, v, st["ini"], st.get("block_exec", True), pool_settings(st)))
-    rc, out = run([f"php-fpm{v}", "-t"])
-    if rc:
-        newpool.unlink(missing_ok=True)
-        raise HelperError(f"php-fpm hatasi: {out[-500:]}")
-    fpm_reload(v)
-    atomic(snip, f"fastcgi_pass unix:/run/php/php{v}-fpm-{u}.sock;\n")
+    ensure_site_unit(v)
+    atomic(pool_path(v, u), render_pool(d, u, v, st["ini"], st.get("block_exec", True), pool_settings(st)))
+    try:
+        pool_test(v, u)
+        pool_start(v, u)
+    except HelperError:
+        pool_stop(v, u)
+        raise
+    atomic(snip, f"fastcgi_pass unix:{fpm_sock(v, u)};\n")
 
     def restore():
         atomic(snip, old_snip)
-        newpool.unlink(missing_ok=True)
-        fpm_reload(v)
+        pool_stop(v, u)
+    workers = nginx_workers()
     nginx_test_reload(restore)
-    oldpool.unlink(missing_ok=True)
+    nginx_switched(workers)
     st["php"] = v
     save(st)
-    fpm_reload(old_v)
+    pool_stop(old_v, u)
     return {"php": v}
 
 
@@ -744,7 +888,7 @@ def a_site_set_ini(p):
     st["ini"] = ini
     rewrite_pool(st)
     save(st)
-    fpm_reload(st["php"])
+    pool_reload(st)
     return {"ini": ini}
 
 
@@ -754,7 +898,7 @@ def a_site_set_hardening(p):
     st["block_exec"] = check_bool(p.get("block_exec"))
     rewrite_pool(st)
     save(st)
-    fpm_reload(st["php"])
+    pool_reload(st)
     return {"block_exec": st["block_exec"]}
 
 

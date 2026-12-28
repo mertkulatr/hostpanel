@@ -345,7 +345,7 @@ if step in ("all", "ext"):
     c, _, body = http(D, "/gizli/")
     expect("koruma kalkinca 200", c == "200" and "KORUMALI-PHP" in body, c)
     ok("site_pool", domain=D, max_children=3, idle_timeout=15, max_requests=200, request_timeout=60)
-    pool = open(f"/etc/php/8.3/fpm/pool.d/{ok('site_get', domain=D)['user']}.conf").read()
+    pool = open(f"/etc/php/8.3/fpm/hostpanel.d/{ok('site_get', domain=D)['user']}.conf").read()
     expect("havuz ayari yazildi", "pm.max_children = 3" in pool and "request_terminate_timeout = 60s" in pool)
     bad("site_pool", "sinir disi", domain=D, max_children=999)
     # PHP yeniden yüklenirken süren istek yarıda kesilmemeli; panel de yükleme bitmeden dönmemeli
@@ -364,6 +364,84 @@ if step in ("all", "ext"):
     th.join()
     expect("yeniden yuklemede suren istek kesilmez", got["r"][0] == "200" and "YAVAS-TAMAM" in got["r"][2], got["r"][0])
     expect("yukleme bitince site hemen yanit verir", c == "200" and took < 12, f"{c} {took:.1f} sn")
+    # site başına PHP servisi
+    U = ok("site_get", domain=D)["user"]
+    unit = f"hostpanel-php8.3@{U}"
+
+    def sh(cmd):
+        return os.popen(cmd).read().strip()
+
+    def pid(n):
+        return sh(f"systemctl show -p MainPID --value {n}")
+    expect("site servisi calisir ve acilista baslar",
+           sh(f"systemctl is-active {unit}; systemctl is-enabled {unit}").split() == ["active", "enabled"])
+    a, m = pid(unit), pid("php8.3-fpm")
+    ok("site_pool", domain=D, max_children=3, idle_timeout=15, max_requests=200, request_timeout=60)
+    expect("site ayari ana PHP servisine dokunmaz", pid("php8.3-fpm") == m and pid(unit) == a
+           and "Reloading" not in sh("journalctl -u php8.3-fpm --since '-1 sec' -o cat"))
+    got.clear()
+    th = threading.Thread(target=lambda: got.update(r=http(D, "/yavas.php")))
+    th.start()
+    time.sleep(1)
+    r = call("service_action", name=unit, action="restart")
+    expect("site servisi panelden yeniden baslatilir", r["ok"], r)
+    th.join()
+    expect("servis yeniden baslarken suren istek kesilmez", "YAVAS-TAMAM" in got["r"][2], got["r"][0])
+    expect("servis yeniden basladi", pid(unit) != a and http(D, "/")[0] == "200")
+    bad("service_action", "olmayan site", name="hostpanel-php8.3@yok", action="restart")
+    # PHP paketi güncellemesi ana servisi yeniden başlatır ya da durdurup açar; site servisi onu izlemeli
+    ok("site_set_php", domain=D, php="8.2")
+    u2 = f"hostpanel-php8.2@{U}"
+    expect("surum degisince eski servis kapanir",
+           sh(f"systemctl is-active {unit}") == "inactive" and sh(f"systemctl is-active {u2}") == "active")
+    a = pid(u2)
+    call("service_action", name="php8.2-fpm", action="restart")
+    time.sleep(1)
+    expect("ana servis yeniden baslayinca site servisi de baslar", pid(u2) not in (a, "0") and http(D, "/yavas.php")[0] == "200")
+    os.system("systemctl stop php8.2-fpm")
+    time.sleep(0.5)
+    off = sh(f"systemctl is-active {u2}")
+    os.system("systemctl start php8.2-fpm")
+    time.sleep(1)
+    expect("ana servis durup acilinca site servisi de acilir", off == "inactive" and http(D, "/yavas.php")[0] == "200", off)
+    ok("site_set_php", domain=D, php="8.3")
+    # eski düzenden (ortak havuz) geçiş
+    sn, legacy = f"/etc/nginx/hostpanel/php/{D}.conf", f"/etc/php/8.3/fpm/pool.d/{U}.conf"
+    os.system(f"systemctl disable --now {unit} 2>/dev/null")
+    os.unlink(f"/etc/php/8.3/fpm/hostpanel.d/{U}.conf")
+    with open(legacy, "w") as fh:
+        fh.write(f"[{U}]\nuser={U}\ngroup={U}\nlisten=/run/php/php8.3-fpm-{U}.sock\nlisten.owner=www-data\n"
+                 "pm=ondemand\npm.max_children=5\n")
+    with open(sn, "w") as fh:
+        fh.write(f"fastcgi_pass unix:/run/php/php8.3-fpm-{U}.sock;\n")
+    os.system("systemctl reload php8.3-fpm; systemctl reload nginx")
+    time.sleep(1)
+    expect("eski duzen kuruldu", "YAVAS-TAMAM" in http(D, "/yavas.php")[2])
+    codes, stop = [], threading.Event()
+    with open(f"/var/www/{D}/public_html/hiz.php", "w") as fh:
+        fh.write("<?php echo 'HIZ';")
+    os.chmod(f"/var/www/{D}/public_html/hiz.php", 0o644)
+
+    def probe():
+        while not stop.is_set():
+            codes.append(http(D, "/hiz.php")[0])
+            time.sleep(0.03)
+    th = threading.Thread(target=probe)
+    th.start()
+    out = sh(f"cd {os.environ['HP_T']} && python3 -c 'import hp_sites; print(hp_sites.split_pools())' 2>&1")
+    n = len(codes)
+    ok("site_set_php", domain=D, php="8.2")
+    ok("site_set_php", domain=D, php="8.3")
+    stop.set()
+    th.join()
+    expect("surum degisirken kesinti yok", len(codes) > n + 5 and set(codes[n:]) == {"200"}, f"{len(codes) - n} istek {set(codes[n:])}")
+    codes = codes[:n]
+    expect("gecis siteyi tasidi", D in out and not os.path.exists(legacy) and f"php8.3-site-{U}.sock" in open(sn).read(), out)
+    expect("gecis sirasinda kesinti yok", len(codes) > 5 and set(codes) == {"200"}, f"{len(codes)} istek {set(codes)}")
+    expect("gecis sonrasi servis calisir", sh(f"systemctl is-active {unit}") == "active")
+    out = sh(f"cd {os.environ['HP_T']} && python3 -c 'import hp_sites; print(hp_sites.split_pools())' 2>&1")
+    expect("ikinci gecis bir sey yapmaz", out == "[]", out)
+    os.unlink(f"/var/www/{D}/public_html/hiz.php")
     os.unlink(slow)
     st = ok("site_stats", domain=D, days=7, refresh=True)
     expect("istatistik istekleri sayar", st and st["requests"] >= 10 and st["visitors"] >= 1, st and st["requests"])

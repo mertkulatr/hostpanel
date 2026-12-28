@@ -8,9 +8,9 @@ import time
 from pathlib import Path
 
 from hp_core import (
-    APT_ENV, GLOBAL_DIR, HelperError, atomic, check_php, installed_php, must, run, start_job,
+    APT_ENV, GLOBAL_DIR, HelperError, all_states, atomic, check_php, installed_php, must, run, start_job,
 )
-from hp_sites import INI_RULES, check_ini, fpm_reload
+from hp_sites import INI_RULES, check_ini, fpm_reload, site_unit
 
 SERVICES = ["nginx", "mariadb", "php8.1-fpm", "php8.2-fpm", "php8.3-fpm", "php8.4-fpm",
             "docker", "hostpanel", "hostpanel-helper", "fail2ban", "ssh", "cron", "smbd",
@@ -60,7 +60,18 @@ def _service_states():
         if st == "inactive" and not _unit_exists(s):
             continue
         res.append({"name": s, "state": st, "actions": sorted(MANAGEABLE.get(s, []))})
+    res += [{"name": n, "state": st, "actions": ["restart"]} for n, st in stopped_site_units()]
     return res
+
+
+def stopped_site_units():
+    """Çalışmayan site PHP servisleri: [(ad, durum)]. Çalışanlar listeyi doldurmasın diye gösterilmez."""
+    units = [site_unit(s["php"], s["user"]) for s in all_states()]
+    if not units:
+        return []
+    rc, out = run(["systemctl", "is-active"] + units)
+    return [(n.removesuffix(".service"), st) for n, st in zip(units, out.splitlines())
+            if st not in ("active", "reloading", "activating")]
 
 
 def _unit_exists(name):
@@ -133,6 +144,9 @@ def a_sys_status(p):
 
 def a_service_action(p):
     name, action = p.get("name"), p.get("action")
+    if action == "restart" and any(name == site_unit(s["php"], s["user"]).removesuffix(".service") for s in all_states()):
+        must(["systemctl", "restart", name], f"{name} {action} basarisiz", timeout=90)
+        return {"name": name, "action": action}
     if name not in MANAGEABLE or action not in MANAGEABLE[name]:
         raise HelperError("bu servis icin izin verilmeyen islem")
     if name == "nginx":

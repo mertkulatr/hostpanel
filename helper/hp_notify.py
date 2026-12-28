@@ -217,8 +217,13 @@ def checks(cfg=None):
         rc, _ = run(["systemctl", "is-enabled", "--quiet", extra])
         if rc == 0:
             units.append(extra)
+    import hp_system
     rc, out = run(["systemctl", "is-active"] + units)
-    for name, state in zip(units, out.splitlines()):
+    states = list(zip(units, out.splitlines()))
+    if hp_system.stopped_site_units():
+        time.sleep(8)   # site o an siliniyor ya da yeniden başlıyor olabilir; geçici durum bildirilmez
+        states += hp_system.stopped_site_units()
+    for name, state in states:
         if state.strip() not in ("active", "reloading", "activating"):
             found.append(("service", f"svc:{name}", f"{name} servisi çalışmıyor ({state.strip()})",
                           f"{name} servisi şu an '{state.strip()}' durumunda.\n"

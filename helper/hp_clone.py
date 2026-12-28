@@ -9,7 +9,7 @@ from hp_core import (
 )
 import hp_db
 import hp_files
-from hp_sites import a_site_create, apply_vhost, du_forget, fpm_reload, rewrite_pool
+from hp_sites import a_site_create, apply_vhost, du_forget, pool_reload, rewrite_pool
 from hp_siteext import _used_names
 
 COPY_KEYS = ("ini", "block_exec", "pool", "web")
@@ -93,7 +93,7 @@ def _clone_job(job, src, dst, copy_dbs):
         rewrite_pool(d)
         apply_vhost(d)
         save(d)
-        fpm_reload(d["php"])
+        pool_reload(d)
     if (WEB_ROOT / src / "public_html").is_symlink():
         raise HelperError("kaynak sitenin public_html dizini sembolik link; klonlanamaz")
     job.log("Dosyalar kopyalaniyor...")

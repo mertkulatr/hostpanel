@@ -16,7 +16,7 @@ from hp_core import (
     check_int, load, run, save,
 )
 from hp_sites import (
-    HTPASSWD_DIR, PAGES_DIR, POOL_DEFAULTS, POOL_LIMITS, WEB_DEFAULTS, apply_vhost, fpm_reload,
+    HTPASSWD_DIR, PAGES_DIR, POOL_DEFAULTS, POOL_LIMITS, WEB_DEFAULTS, apply_vhost, pool_reload,
     htpasswd_path, pool_settings, rewrite_pool, web_settings,
 )
 
@@ -232,7 +232,7 @@ def a_site_pool(p):
             st["pool"] = old
         raise
     save(st)
-    fpm_reload(st["php"])
+    pool_reload(st)
     return pool_settings(st)
 
 
