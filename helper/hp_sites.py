@@ -1,9 +1,11 @@
 """Site yaşam döngüsü: oluşturma, silme, PHP, ini, nginx, SSL, güvenlik, loglar, DNS."""
+import errno
 import json
 import os
 import re
 import shutil
 import socket
+import stat
 import threading
 import time
 from pathlib import Path
@@ -78,11 +80,66 @@ def check_ini(ini, rules=None):
     return out
 
 
+FORBIDDEN_NAME = re.compile(
+    r"include|alias|root|listen|server_name|load_module|perl\w*|js_\w+|\w*lua\w*|env|user|daemon|pid|"
+    r"(fastcgi|uwsgi|scgi|grpc|memcached)_pass|ssl_\w+|disable_symlinks|access_log|error_log|\w+_temp_path|\w+_store|"
+    r"auth_basic_user_file|xslt_stylesheet|dav_\w+|proxy_ssl_certificate\w*")
+
+
+def directive_names(text):
+    """nginx'in okuduğu gibi: her direktifin adını (tırnak ve kaçışlar çözülmüş) döndürür."""
+    names, word, first, i, n = [], None, True, 0, len(text)
+    while i < n:
+        c = text[i]
+        if word is None:
+            if c.isspace():
+                i += 1
+                continue
+            if c == "#":
+                while i < n and text[i] != "\n":
+                    i += 1
+                continue
+            if c in ";{}":
+                first = True
+                i += 1
+                continue
+            word = ""
+            if c in "\"'":
+                i += 1
+                while i < n and text[i] != c:
+                    if text[i] == "\\" and i + 1 < n:
+                        i += 1
+                    word += text[i]
+                    i += 1
+                i += 1
+                if first:
+                    names.append(word)
+                word, first = None, False
+                continue
+        if c.isspace() or c == ";" or (c == "{" and not word.endswith("$")):
+            if first:
+                names.append(word)
+            word, first = None, False
+            continue
+        if c == "\\" and i + 1 < n:
+            i += 1
+            c = text[i]
+        word += c
+        i += 1
+    if word and first:
+        names.append(word)
+    return names
+
+
 def check_custom(text):
     if not isinstance(text, str) or len(text) > 20000 or "\x00" in text:
         raise HelperError("gecersiz icerik")
     if FORBIDDEN.search(text):
         raise HelperError("izin verilmeyen direktif (include, root, fastcgi_pass, log yollari vb.)")
+    # yukarıdaki desen tırnaklı / kaçışlı yazılmış adları görmez; nginx ise kabul eder
+    bad = next((x for x in directive_names(text) if FORBIDDEN_NAME.fullmatch(x.lower())), None)
+    if bad:
+        raise HelperError(f"izin verilmeyen direktif: {bad[:40]}")
     if FORBIDDEN_TEXT.search(text):
         raise HelperError("PHP_VALUE / PHP_ADMIN_VALUE kullanilamaz; PHP ayarlarini panelden yap")
     depth = 0
@@ -765,9 +822,32 @@ LOG_KINDS = {
 }
 
 
+def open_nofollow(base, *parts):
+    """base altindaki dosyayi, yolun hicbir parcasinda sembolik link izlemeden acar (site sahibi dizini
+    baska bir yere yonlendiremesin). Boru ve aygit dosyalarini reddeder."""
+    fd = os.open(base, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        for i, name in enumerate(parts):
+            last = i == len(parts) - 1
+            new = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | (0 if last else os.O_DIRECTORY),
+                          dir_fd=fd)
+            os.close(fd)
+            fd = new
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(errno.EINVAL, "duz dosya degil")
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
 def tail_file(path, lines, max_bytes=512 * 1024):
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        if path.is_relative_to(WEB_ROOT):
+            rel = path.relative_to(WEB_ROOT).parts
+            fd = open_nofollow(WEB_ROOT / rel[0], *rel[1:])
+        else:
+            fd = open_nofollow(path.parent, path.name)
     except FileNotFoundError:
         return ""
     except OSError as e:

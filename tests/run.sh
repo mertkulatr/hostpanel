@@ -1,32 +1,51 @@
 #!/usr/bin/env bash
-# Hostpanel uçtan uca testleri. Canlı servislere dokunmaz: helper'ın kopyası ayrı sokette
-# (/run/hostpanel/test.sock), panelin kopyası 127.0.0.1:8001'de, panel veritabanının kopyasıyla çalışır.
-# Test siteleri (*.invalid) gerçek nginx/php-fpm/MariaDB üzerinde oluşturulur ve sonunda silinir.
-#   sudo bash /opt/hostpanel-src/tests/run.sh [helper|panel|all]
+# Hostpanel uçtan uca testleri. Canlı servislere dokunmaz: helper'ın kopyası ayrı sokette, panelin kopyası ayrı
+# portta, panel veritabanının kopyasıyla çalışır. Test siteleri (*.invalid) gerçek nginx/php-fpm/MariaDB
+# üzerinde oluşturulur ve sonunda silinir. "all" takımları aynı anda, birbirinden ayrı ortamlarda çalıştırır.
+#   sudo bash /opt/hostpanel-src/tests/run.sh [helper|panel|accounts|mail|all]
+#   sudo bash /opt/hostpanel-src/tests/run.sh up|down      # elle denemek için ortam (port 8001)
 set -uo pipefail
 SRC=/opt/hostpanel-src
-T=/usr/local/lib/hp-test
 WHAT=${1:-all}
 [ "$(id -u)" = 0 ] || { echo "root olarak çalıştır"; exit 1; }
+
+if [ "$WHAT" = all ]; then
+  LOGS=$(mktemp -d); rc=0; pids=()
+  for s in helper panel accounts mail; do bash "$0" "$s" > "$LOGS/$s.log" 2>&1 & pids+=($!); done
+  for p in "${pids[@]}"; do wait "$p" || rc=1; done
+  for s in helper panel accounts mail; do echo "######## $s"; cat "$LOGS/$s.log"; done
+  rm -rf "$LOGS"
+  echo; [ $rc = 0 ] && echo "=== TUM TESTLER GECTI ===" || echo "=== TESTLERDE HATA VAR ==="
+  exit $rc
+fi
+
+case "$WHAT" in
+  helper) I=helper; PORT=8001; DOMS="hptest hpclone";;
+  panel) I=panel; PORT=8002; DOMS="hptest2 hpdemo";;
+  accounts) I=accounts; PORT=8003; DOMS="hpcust1 hpcust2 hpcust1b hpres1";;
+  mail) I=mail; PORT=8004; DOMS="";;
+  up|down) I=manual; PORT=8001; DOMS="hptest hpclone hptest2 hpdemo hpcust1 hpcust2 hpcust1b";;
+  *) echo "bilinmeyen test: $WHAT"; exit 2;;
+esac
+T=/usr/local/lib/hp-test-$I
+L=/tmp/hp-test-$I
+export HP_T=$T HP_SOCK=/run/hostpanel/test-$I.sock HP_TEST_DB=/opt/hostpanel/data/panel-test-$I.db
+export HP_CONF_DIR=$L/conf HP_BASE=http://127.0.0.1:$PORT
 
 up() {
   down quiet
   mkdir -p $T && cp -r $SRC/helper/. $T/ && cp -r $SRC/app $T/app
   find $T -name __pycache__ -prune -exec rm -rf {} +
   chmod -R u=rwX,go=rX $T
-  mkdir -p /tmp/hp-test-conf && chmod 700 /tmp/hp-test-conf
+  mkdir -p $L/conf && chmod 700 $L
   # ayrı yapılandırma dizini: testler canlı bildirim/uzak yedek ayarlarına dokunmaz
-  HP_JOBS=/tmp/hp-test-jobs.json HP_SOCK=/run/hostpanel/test.sock HP_CONF_DIR=/tmp/hp-test-conf \
-    HP_MIGRATE=0 HP_NOTIFY_LOOP=0 HP_QUOTA_LOOP=0 HP_REMOTE_TEST_LOCAL=1 HP_UPDATE_UNIT=hostpanel-update-test HP_UPDATE_LOG=/tmp/hp-test-update.log \
-    nohup python3 $T/helper.py > /tmp/hp-test.log 2>&1 < /dev/null &
-  cp /opt/hostpanel/data/panel.db /opt/hostpanel/data/panel-test.db
-  chown hostpanel:hostpanel /opt/hostpanel/data/panel-test.db; chmod 600 /opt/hostpanel/data/panel-test.db
-  sleep 1.5
-  (cd /tmp && sudo -u hostpanel env HP_DB=/opt/hostpanel/data/panel-test.db HP_SOCK=/run/hostpanel/test.sock \
-    nohup /opt/hostpanel/venv/bin/uvicorn main:app --app-dir $T/app --host 127.0.0.1 --port 8001 \
-    > /tmp/hp-panel-test.log 2>&1 < /dev/null &)
-  sleep 2.5
-  sudo -u hostpanel env HP_DB=/opt/hostpanel/data/panel-test.db /opt/hostpanel/venv/bin/python - <<EOF
+  HP_JOBS=$L/jobs.json HP_MIGRATE=0 HP_NOTIFY_LOOP=0 HP_QUOTA_LOOP=0 HP_REMOTE_TEST_LOCAL=1 \
+    HP_UPDATE_UNIT=hostpanel-update-test-$I HP_UPDATE_LOG=$L/update.log \
+    nohup python3 $T/helper.py > $L/helper.log 2>&1 < /dev/null &
+  sqlite3 /opt/hostpanel/data/panel.db ".backup '$HP_TEST_DB'"
+  chown hostpanel:hostpanel $HP_TEST_DB; chmod 600 $HP_TEST_DB
+  for _ in $(seq 1 50); do [ -S $HP_SOCK ] && break; sleep 0.1; done
+  sudo -u hostpanel env HP_DB=$HP_TEST_DB /opt/hostpanel/venv/bin/python - <<EOF
 import sys, time; sys.path.insert(0, "$T/app")
 from core import q, ph, init_db
 init_db()
@@ -36,33 +55,34 @@ q("INSERT INTO admins(username,pw_hash,totp_secret,created,totp_last) VALUES(?,?
 q("INSERT INTO admins(username,pw_hash,totp_secret,created,totp_last) VALUES(?,?,?,?,0)",
   ("tester", ph.hash("TestSifre12345"), "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP", int(time.time())))
 EOF
+  (cd /tmp && exec sudo -u hostpanel env HP_DB=$HP_TEST_DB HP_SOCK=$HP_SOCK \
+    /opt/hostpanel/venv/bin/uvicorn main:app --app-dir $T/app --host 127.0.0.1 --port $PORT) \
+    > $L/panel.log 2>&1 < /dev/null &
+  for _ in $(seq 1 100); do curl -s -o /dev/null $HP_BASE/login && break; sleep 0.1; done
 }
 
 down() {
-  pkill -f "^python3 $T/helper.py" ; pkill -f "^/opt/hostpanel/venv/bin/python3 /opt/hostpanel/venv/bin/uvicorn main:app --app-dir $T" ; sleep 1
-  rm -rf $T /opt/hostpanel/data/panel-test.db /run/hostpanel/test.sock /tmp/hp-test-conf /tmp/hp-test-update.log
-  rm -rf /var/backups/hostpanel/_deleted/*.invalid* /var/backups/hostpanel/_deleted/*.invalid-*
-  for d in hptest hptest2 hpdemo hpclone hpcust1 hpcust2 hpcust1b; do rm -rf /var/backups/hostpanel/$d.invalid; rm -f /var/log/nginx/$d.invalid.*; done
+  pkill -f "^python3 $T/helper.py"; pkill -f "uvicorn main:app --app-dir $T/app"; sleep 0.5
+  rm -rf $T $HP_TEST_DB $HP_TEST_DB-journal $HP_SOCK $L
+  for d in $DOMS; do
+    rm -rf /var/backups/hostpanel/$d.invalid /var/backups/hostpanel/_deleted/$d.invalid-*
+    rm -f /var/log/nginx/$d.invalid.*
+  done
   [ "${1:-}" = quiet ] || echo "test ortami kaldirildi"
 }
 
 if [ "$WHAT" = down ]; then down; exit 0; fi
 up
-if [ "$WHAT" = up ]; then echo "test ortami hazir: http://127.0.0.1:8001 (tester / TestSifre12345)"; exit 0; fi
+if [ "$WHAT" = up ]; then disown -a; echo "test ortami hazir: $HP_BASE (tester / TestSifre12345)"; exit 0; fi
 rc=0
-if [ "$WHAT" = helper ] || [ "$WHAT" = all ]; then
-  python3 $SRC/tests/t_helper.py all || rc=1
-  python3 $SRC/tests/t_helper.py create >/dev/null; python3 $SRC/tests/t_helper.py wp || rc=1
-fi
-if [ "$WHAT" = panel ] || [ "$WHAT" = all ]; then
-  /opt/hostpanel/venv/bin/python $SRC/tests/t_panel.py || rc=1
-fi
-if [ "$WHAT" = accounts ] || [ "$WHAT" = all ]; then
-  /opt/hostpanel/venv/bin/python $SRC/tests/t_accounts.py || rc=1
-fi
-grep -q Traceback /tmp/hp-panel-test.log && { echo "PANEL LOGUNDA TRACEBACK:"; grep -B2 -A20 Traceback /tmp/hp-panel-test.log | head -60; rc=1; }
-grep -q Traceback /tmp/hp-test.log && { echo "HELPER LOGUNDA TRACEBACK:"; grep -A20 Traceback /tmp/hp-test.log | head -40; }
-rm -f /tmp/hp-test-jobs.json
+case "$WHAT" in
+  helper)
+    python3 $SRC/tests/t_helper.py all || rc=1
+    python3 $SRC/tests/t_helper.py create >/dev/null; python3 $SRC/tests/t_helper.py wp || rc=1;;
+  *) /opt/hostpanel/venv/bin/python $SRC/tests/t_$WHAT.py || rc=1;;
+esac
+grep -q Traceback $L/panel.log && { echo "PANEL LOGUNDA TRACEBACK:"; grep -B2 -A20 Traceback $L/panel.log | head -60; rc=1; }
+grep -q Traceback $L/helper.log && { echo "HELPER LOGUNDA TRACEBACK:"; grep -A20 Traceback $L/helper.log | head -40; }
 down
-echo; [ $rc = 0 ] && echo "=== TUM TESTLER GECTI ===" || echo "=== TESTLERDE HATA VAR ==="
+echo; [ $rc = 0 ] && echo "=== $WHAT: GECTI ===" || echo "=== $WHAT: HATA VAR ==="
 exit $rc

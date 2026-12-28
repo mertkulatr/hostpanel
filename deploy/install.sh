@@ -178,6 +178,7 @@ systemctl daemon-reload
 systemctl enable hostpanel-helper hostpanel hostpanel-backup.timer >/dev/null 2>&1
 systemctl restart hostpanel-helper; sleep 1; systemctl restart hostpanel
 systemctl start hostpanel-backup.timer
+chmod 600 "$DST"/data/panel.db* 2>/dev/null || true
 
 say "6/8 nginx, phpMyAdmin, fail2ban"
 bash "$SRC/deploy/system-setup.sh"
@@ -195,7 +196,7 @@ say "8/8 İlk yönetici ve sağlık kontrolü"
 ok=0
 for _ in $(seq 1 20); do
   sleep 1
-  if [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/login)" = 200 ] \
+  if [ "$(curl -s -o /dev/null -w '%{http_code}' --unix-socket /run/hostpanel-web/panel.sock http://localhost/login)" = 200 ] \
      && python3 "$DST/helper/hpctl.py" ping >/dev/null 2>&1; then ok=1; break; fi
 done
 [ $ok = 1 ] || { journalctl -u hostpanel -u hostpanel-helper -n 40 --no-pager; die "panel başlamadı"; }

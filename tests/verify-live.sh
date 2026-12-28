@@ -11,8 +11,24 @@ q("DELETE FROM admins WHERE username=?", ("hp-verify",))
 q("INSERT INTO admins(username,pw_hash,totp_secret,created,totp_last) VALUES(?,?,?,?,0)",
   ("hp-verify", ph.hash("TestSifre12345"), "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP", int(time.time())))
 P
+# Panel yalnızca nginx'in açabildiği bir soketi dinler; test boyunca geçici bir köprü kurulur
+python3 -I - <<'P' &
+import socket, threading
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("127.0.0.1", 8009)); s.listen(64)
+def pump(a, b):
+    try:
+        while (d := a.recv(65536)): b.sendall(d)
+    except OSError: pass
+    try: b.shutdown(socket.SHUT_WR)
+    except OSError: pass
+while True:
+    c, _ = s.accept()
+    u = socket.socket(socket.AF_UNIX); u.connect("/run/hostpanel-web/panel.sock")
+    threading.Thread(target=pump, args=(c, u), daemon=True).start(); threading.Thread(target=pump, args=(u, c), daemon=True).start()
+P
+BRIDGE=$!; trap 'kill $BRIDGE 2>/dev/null' EXIT; sleep 0.5
 SINCE=$(date '+%Y-%m-%d %H:%M:%S')
-HP_BASE=http://127.0.0.1:8000 HP_USER=hp-verify /opt/hostpanel/venv/bin/python /opt/hostpanel-src/tests/t_panel.py > /tmp/hp-verify.log 2>&1
+HP_BASE=http://127.0.0.1:8009 HP_USER=hp-verify HP_TEST_DB=/opt/hostpanel/data/panel.db /opt/hostpanel/venv/bin/python /opt/hostpanel-src/tests/t_panel.py > /tmp/hp-verify.log 2>&1
 rc=$?
 grep -vE '^ok ' /tmp/hp-verify.log | tail -5
 tb=$(journalctl -u hostpanel -u hostpanel-helper --since "$SINCE" --no-pager | grep -ci traceback)

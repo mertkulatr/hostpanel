@@ -39,6 +39,22 @@ def fail(key):
       "ON CONFLICT(key) DO UPDATE SET n = n + 1", (key, now))
 
 
+def confirm_password(request, u, password):
+    """Açık kalmış bir oturumla hesap ele geçirilemesin diye şifre tekrar istenir. Hata metni döner."""
+    key = f"p:{u['admin_id']}"
+    if locked(key):
+        return "Çok fazla hatalı deneme. 15 dakika sonra tekrar dene."
+    me = q("SELECT pw_hash FROM admins WHERE id = ?", (u["admin_id"],), one=True)
+    try:
+        ph.verify(me["pw_hash"], password)
+    except Exception:  # noqa: BLE001
+        fail(key)
+        audit(u["username"], request, "sifre_onayi:HATA", "mevcut sifre yanlis")
+        return "Mevcut şifre yanlış"
+    q("DELETE FROM login_fail WHERE key = ?", (key,))
+    return ""
+
+
 def totp_counter(secret, code):
     """Kodu doğrula ve kullanılan zaman sayacını döndür (tekrar kullanımı engellemek için)."""
     code = (code or "").strip().replace(" ", "")
@@ -70,8 +86,16 @@ def use_recovery(row, code):
     if h not in codes:
         return False
     codes.remove(h)
-    q("UPDATE admins SET recovery = ? WHERE id = ?", (json.dumps(codes), row["id"]))
-    return True
+    # yalnızca okunduğu haliyle duruyorsa: aynı kod aynı anda iki istekte kullanılamaz
+    return bool(q("UPDATE admins SET recovery = ? WHERE id = ? AND recovery = ? RETURNING id",
+                  (json.dumps(codes), row["id"], row["recovery"])))
+
+
+def known_ip(username, ip):
+    """Bu kullanıcı bu adresten son 30 günde başarıyla girmiş mi?"""
+    return bool(q("SELECT 1 FROM audit WHERE admin = ? AND ip = ? AND ts > ? AND action IN "
+                  "('login', 'login:anahtar', 'login:kurtarma-kodu') LIMIT 1",
+                  (username, ip, int(time.time()) - 30 * 86400), one=True))
 
 
 @router.get("/login")
@@ -87,7 +111,8 @@ def login(request: Request, username: str = Form(""), password: str = Form(""),
           otp: str = Form(""), next: str = Form("/")):
     ip = ip_of(request)
     uname = username.strip()[:64]
-    ku, ki = "u:" + uname.lower(), "i:" + ip
+    # Hesap kilidi, daha önce girdiğin adresten bağımsız sayılır: başkası yanlış şifre deneyerek seni kilitleyemez
+    ku, ki = "u:" + uname.lower() + ("|" + ip if known_ip(uname, ip) else ""), "i:" + ip
     if locked(ku) or locked(ki):
         print(f"hostpanel login locked ip={ip} user={uname!r}", file=sys.stderr, flush=True)
         return render(request, "login.html", _status=429, next=next,
@@ -120,13 +145,17 @@ def login(request: Request, username: str = Form(""), password: str = Form(""),
         # yönetici "her girişte anahtar iste" dediyse kod da anahtar da gerekir. Panelin adresi değiştiyse
         # (o adreste çalışan anahtar yoksa) kilitlenmemek için şifre + 2FA yeter.
         key_step = ok and bool(row["key_required"]) and bool(seckeys.usable(row["id"]))
+        if ok and not used_recovery:
+            # kod tek kullanımlık: aynı anda gelen ikinci istek reddedilir
+            ok = bool(q("UPDATE admins SET totp_last = ? WHERE id = ? AND COALESCE(totp_last, 0) < ? RETURNING id",
+                        (counter, row["id"], counter)))
+            key_step = key_step and ok
     if not ok:
         fail(ku)
         fail(ki)
         audit(uname, request, "login:HATA")
         print(f"hostpanel login failed ip={ip} user={uname!r}", file=sys.stderr, flush=True)
         return render(request, "login.html", _status=401, next=next, err="Giriş bilgileri hatalı.")
-    q("UPDATE admins SET totp_last = ? WHERE id = ?", (counter, row["id"]))
     if ph.check_needs_rehash(row["pw_hash"]):
         q("UPDATE admins SET pw_hash = ? WHERE id = ?", (ph.hash(password), row["id"]))
     if key_step:
@@ -141,7 +170,8 @@ def login(request: Request, username: str = Form(""), password: str = Form(""),
 def finish_login(request, row, action, detail, dest):
     """Bütün adımlar geçildi: hatalı deneme sayacını sıfırla, oturumu aç, bildir."""
     ip = ip_of(request)
-    q("DELETE FROM login_fail WHERE key IN (?, ?)", ("u:" + row["username"].lower(), "i:" + ip))
+    name = "u:" + row["username"].lower()
+    q("DELETE FROM login_fail WHERE key IN (?, ?, ?)", (name, name + "|" + ip, "i:" + ip))
     tok = open_session(request, row)
     audit(row["username"], request, action, detail)
     try:

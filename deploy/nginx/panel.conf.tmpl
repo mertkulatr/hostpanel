@@ -1,4 +1,7 @@
 # hostpanel paneli - deploy/system-setup.sh tarafindan /etc/hostpanel/hostpanel.conf'tan uretilir; elle duzenleme
+# Giriş ve API denemeleri için hız sınırı (istemci IP'si başına)
+limit_req_zone $binary_remote_addr zone=hp_login:5m rate=30r/m;
+limit_req_zone $binary_remote_addr zone=hp_api:5m rate=20r/s;
 server {
     listen 80;
     listen [::]:80;
@@ -25,7 +28,7 @@ server {
     # phpMyAdmin (/veritabani/): yalnizca gecerli panel oturumu ile
     location = /_hp_auth {
         internal;
-        proxy_pass http://127.0.0.1:8000/auth/check;
+        proxy_pass http://unix:/run/hostpanel-web/panel.sock:/auth/check;
         proxy_pass_request_body off;
         proxy_set_header Content-Length "";
         proxy_set_header Host $host;
@@ -63,8 +66,27 @@ server {
         }
     }
 
+    location ^~ /login {
+        limit_req zone=hp_login burst=20 nodelay;
+        limit_req_status 429;
+        client_max_body_size 64k;
+        proxy_pass http://unix:/run/hostpanel-web/panel.sock;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+    location ^~ /api/ {
+        limit_req zone=hp_api burst=60 nodelay;
+        limit_req_status 429;
+        client_max_body_size 1m;
+        proxy_pass http://unix:/run/hostpanel-web/panel.sock;
+        proxy_read_timeout 900;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+    }
     location / {
-        proxy_pass http://127.0.0.1:8000;
+        proxy_pass http://unix:/run/hostpanel-web/panel.sock;
         proxy_read_timeout 900;
         proxy_send_timeout 900;
         proxy_request_buffering on;

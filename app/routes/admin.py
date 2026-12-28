@@ -9,7 +9,7 @@ from markupsafe import Markup
 
 import seckeys
 from core import act, audit, call, need, ph, put_secret, q, redirect, render
-from routes.auth import recovery_hash, totp_counter
+from routes.auth import confirm_password, recovery_hash, totp_counter
 
 router = APIRouter()
 ISSUER = "Hostpanel"
@@ -123,11 +123,9 @@ def change_password(request: Request, csrf: str = Form(""), current: str = Form(
                     new: str = Form(""), new2: str = Form("")):
     u = need(request, csrf)
     me = q("SELECT * FROM admins WHERE id = ?", (u["admin_id"],), one=True)
-    try:
-        ph.verify(me["pw_hash"], current)
-    except Exception:
-        audit(u["username"], request, "password_change:HATA", "mevcut sifre yanlis")
-        return redirect("/account", err="Mevcut şifre yanlış")
+    err = confirm_password(request, u, current)
+    if err:
+        return redirect("/account", err=err)
     if new != new2:
         return redirect("/account", err="Yeni şifreler eşleşmiyor")
     if not strong(new):
@@ -139,8 +137,11 @@ def change_password(request: Request, csrf: str = Form(""), current: str = Form(
 
 
 @router.post("/account/2fa/start")
-def totp_start(request: Request, csrf: str = Form("")):
+def totp_start(request: Request, csrf: str = Form(""), current: str = Form("")):
     u = need(request, csrf)
+    err = confirm_password(request, u, current)
+    if err:
+        return redirect("/account", err=err)
     q("UPDATE admins SET pending_totp = ? WHERE id = ?", (pyotp.random_base32(), u["admin_id"]))
     return redirect("/account")
 
@@ -168,8 +169,11 @@ def totp_confirm(request: Request, csrf: str = Form(""), otp: str = Form("")):
 
 
 @router.post("/account/recovery")
-def recovery_codes(request: Request, csrf: str = Form("")):
+def recovery_codes(request: Request, csrf: str = Form(""), current: str = Form("")):
     u = need(request, csrf)
+    err = confirm_password(request, u, current)
+    if err:
+        return redirect("/account", err=err)
     import json
     import secrets
     alphabet = "abcdefghjkmnpqrstuvwxyz23456789"
@@ -195,8 +199,11 @@ def admins_page(request: Request):
 
 @router.post("/admins")
 def admin_create(request: Request, csrf: str = Form(""), username: str = Form(""),
-                 password: str = Form("")):
+                 password: str = Form(""), current: str = Form("")):
     u = need(request, csrf)
+    err = confirm_password(request, u, current)
+    if err:
+        return redirect("/admins", err=err)
     name = username.strip()
     import re
     if not re.fullmatch(r"[A-Za-z0-9_.-]{3,32}", name):
@@ -216,8 +223,11 @@ def admin_create(request: Request, csrf: str = Form(""), username: str = Form(""
 
 
 @router.post("/admins/{aid}/delete")
-def admin_delete(request: Request, aid: int, csrf: str = Form("")):
+def admin_delete(request: Request, aid: int, csrf: str = Form(""), current: str = Form("")):
     u = need(request, csrf)
+    err = confirm_password(request, u, current)
+    if err:
+        return redirect("/admins", err=err)
     if aid == u["admin_id"]:
         return redirect("/admins", err="Kendi hesabını silemezsin")
     if q("SELECT COUNT(*) AS n FROM admins WHERE COALESCE(role,'admin') = 'admin'", one=True)["n"] <= 1:

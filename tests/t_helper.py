@@ -1,7 +1,7 @@
 import sys
-import io, json, os, pwd, secrets, socket, sys, time, zipfile, gzip
+import io, json, os, pwd, secrets, shutil, socket, sys, time, zipfile, gzip
 
-SOCK = os.environ.get("HP_SOCK", "/run/hostpanel/test.sock")
+SOCK = os.environ.get("HP_SOCK", "/run/hostpanel/test-manual.sock")
 D = "hptest.invalid"
 SPOOL = "/opt/hostpanel/data/spool"
 HP = pwd.getpwnam("hostpanel")
@@ -196,7 +196,7 @@ if step in ("all", "db"):
     sure("site sifresi calismaya devam ediyor, gecici giris kaldirildi",
          login(a, pw) and root_sql(f"SHOW CREATE USER '{a}'@'localhost'") == auth)
     # eski kurulumdan kalan yetki geçişte düzelir
-    sys.path.insert(0, "/usr/local/lib/hp-test")
+    sys.path.insert(0, os.environ["HP_T"])
     import hp_db
     root_sql(rf"REVOKE ALL PRIVILEGES ON `hptest\_app`.* FROM '{a}'@'localhost'; GRANT ALL PRIVILEGES ON `{a}`.* TO '{a}'@'localhost'")
     r = hp_db.fix_grants()
@@ -223,10 +223,23 @@ if step in ("all", "site"):
     ok("nginx_custom_save", domain=D, content="client_max_body_size 128m;\nlocation /x { return 204; }\n")
     bad("nginx_custom_save", "fastcgi_pass", domain=D, content="location /y { fastcgi_pass unix:/x; }")
     bad("nginx_custom_save", "PHP_VALUE", domain=D, content='fastcgi_param PHP_VALUE "x";')
+    bad("nginx_custom_save", "tirnakli direktif", domain=D, content='location /z { "alias" /etc/; }')
+    bad("nginx_custom_save", "kacisli direktif", domain=D, content="ro\\ot /etc;")
+    ok("nginx_custom_save", domain=D, content='add_header Content-Security-Policy "default-src \'self\'; img-src \'self\';";\nclient_max_body_size 128m;\nlocation /x { return 204; }\n')
     bad("nginx_custom_save", "nginx -t hatasi", domain=D, content="bozuk_direktif on;")
     os.system(f"curl -s -o /dev/null -w '     http /x -> %{{http_code}}\\n' --resolve {D}:80:127.0.0.1 http://{D}/x")
     os.system(f"curl -s -w '     php -> %{{http_code}}\\n' --resolve {D}:80:127.0.0.1 http://{D}/dir1/a.php")
     ok("log_tail", domain=D, kind="access", lines=20)
+    # site sahibi logs dizinini baska yere yonlendirirse helper (root) oradan okumaz
+    _b = f"/var/www/{D}"
+    os.makedirs("/tmp/hp-gizli", exist_ok=True); open("/tmp/hp-gizli/php-error.log", "w").write("GIZLI")
+    os.rename(f"{_b}/logs", f"{_b}/logs.asil"); os.symlink("/tmp/hp-gizli", f"{_b}/logs")
+    _r = call("log_tail", domain=D, kind="php", lines=20)
+    os.unlink(f"{_b}/logs"); os.rename(f"{_b}/logs.asil", f"{_b}/logs"); shutil.rmtree("/tmp/hp-gizli")
+    if "GIZLI" in json.dumps(_r):
+        fails += 1; print("FAIL log dizini linki izlendi")
+    else:
+        print("ok   log dizini linki izlenmez")
     ok("dns_check", domain=D)
 
 if step in ("all", "ext"):
@@ -255,7 +268,7 @@ if step in ("all", "ext"):
     expect("baskasinin dosyasini gosteren link sunulmaz", c != "200" and "BASKASININ" not in body, c)
     for f_ in (f"{pub}/kendi.txt", f"{pub}/baska.txt", other):
         os.unlink(f_)
-    sys.path.insert(0, "/usr/local/lib/hp-test")
+    sys.path.insert(0, os.environ["HP_T"])
     import hp_sites
     vh = f"/etc/nginx/sites-available/{D}"
     full = open(vh).read()
@@ -484,7 +497,7 @@ if step in ("all", "v25"):
     ok("remote_save", type="sftp", enabled=False, path="yedek", sftp={"host": "yedek.example.com", "user": "hp", "auth": "password", "password": "SftpSifre99"})
     g = ok("remote_get")
     assert g["sftp"]["pass"] == "" and g["sftp"]["has_pass"]
-    conf_pass = json.load(open("/tmp/hp-test-conf/remote.json"))["sftp"]["pass"]
+    conf_pass = json.load(open(os.environ["HP_CONF_DIR"] + "/remote.json"))["sftp"]["pass"]
     assert conf_pass and "SftpSifre99" not in conf_pass, "sftp sifresi duz metin saklanmamali"
     ok("remote_save", type="local", enabled=True, path="sunucu1", keep_days=30, local={"dir": rdir})
     t = ok("remote_test")
@@ -579,7 +592,7 @@ if step in ("all", "v26"):
 
 if step in ("all", "delete", "wp"):
     r = ok("site_delete", domain=D, delete_files=True, delete_dbs=True)
-    left = os.popen("mariadb -N -e \"SHOW DATABASES LIKE 'hptest%'\"").read().strip()
+    left = os.popen("mariadb -N -e \"SHOW DATABASES LIKE 'hptest\\\\_%'\"").read().strip()
     assert left == "", left
     assert not os.path.exists(f"/var/www/{D}")
     import glob

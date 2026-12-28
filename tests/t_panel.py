@@ -235,7 +235,8 @@ for dd in (7, 14, 30):
     get(f"/sites/{D}/stats?days={dd}")
 
 # kurtarma kodlari
-loc = post("/account/recovery", {})
+check("kurtarma kodu icin sifre sorulur", "err=" in req("POST", "/account/recovery", {"csrf": CSRF, "current": "x"})[1].get("location", ""))
+loc = post("/account/recovery", {"current": "TestSifre12345"})
 code, h, text = get(loc)
 box = text.split('<div class="codes">', 1)[1].split("</div>", 1)[0] if '<div class="codes">' in text else ""
 codes = re.findall(r"<code>([a-z0-9]{4}-[a-z0-9]{4})</code>", box)
@@ -323,12 +324,12 @@ def step2(**data):
 import html
 def reset_fails():
     import sqlite3
-    d = sqlite3.connect("/opt/hostpanel/data/panel-test.db", timeout=10); d.execute("DELETE FROM login_fail"); d.commit(); d.close()
+    d = sqlite3.connect(os.environ["HP_TEST_DB"], timeout=10); d.execute("DELETE FROM login_fail"); d.commit(); d.close()
 
 
 def dbx(sql, *a):
     import sqlite3
-    d = sqlite3.connect("/opt/hostpanel/data/panel-test.db", timeout=10)
+    d = sqlite3.connect(os.environ["HP_TEST_DB"], timeout=10)
     r = d.execute(sql, a).fetchall(); d.commit(); d.close()
     return r
 
@@ -429,20 +430,34 @@ check("anahtarlar silinince bos kod gecmez", step1()[0] == 401)
 reset_fails()
 cookie.clear(); cookie.update(saved_cookie)
 
+# 2.14: baskasinin hatali denemeleri, daha once girilen adresi kilitlemez
+U_ = os.environ.get("HP_USER", "tester")
+for _ in range(6):
+    r_ = req("POST", "/login", {"username": U_, "password": "yanlis", "otp": "1", "next": "/"}, headers={"X-Forwarded-For": "203.0.113.9"})
+check("yabanci adres kilitlenir", r_[0] == 429, r_[0])
+r_ = req("POST", "/login", {"username": U_, "password": "yanlis", "otp": "1", "next": "/"}, headers={"X-Forwarded-For": "203.0.113.10"})
+check("baska yabanci adresten hesap da kilitli", r_[0] == 429, r_[0])
+r_ = req("POST", "/login", {"username": U_, "password": "yanlis", "otp": "1", "next": "/"})
+check("bilinen adres kilitlenmez", r_[0] == 401, r_[0])
+reset_fails()
+cookie.clear(); cookie.update(saved_cookie)
+
 # hesap/yonetici
 code, h, c = req("POST", "/account/password", {"csrf": CSRF, "current": "yanlis", "new": "a", "new2": "a"})
 check("yanlis mevcut sifre reddedildi", "err=" in (h.get("location") or ""))
-post("/account/2fa/start", {})
+check("2FA yenilemede sifre sorulur", "err=" in req("POST", "/account/2fa/start", {"csrf": CSRF})[1].get("location", ""))
+post("/account/2fa/start", {"current": PW})
 code, h, text = get("/account")
 check("2FA QR gosterildi", "<svg" in text and "Onayla" in text)
 post("/account/2fa/cancel", {})
-loc = post("/admins", {"username": "gecici", "password": "GeciciSifre123"})
+check("yonetici eklemede sifre sorulur", "err=" in req("POST", "/admins", {"csrf": CSRF, "username": "gecici", "password": "GeciciSifre123", "current": "x"})[1].get("location", ""))
+loc = post("/admins", {"username": "gecici", "password": "GeciciSifre123", "current": PW})
 code, h, text = get(loc)
 check("yeni yonetici QR", "<svg" in text and "2FA anahtarı" in text)
 aid = re.findall(r'/admins/(\d+)/delete" class="inline" data-confirm="gecici', text)
 if aid:
     dbx("INSERT INTO admin_keys(admin_id, name, cred_id, cred, rp_id) VALUES(?, 'g', 'ab', x'00', 'x')", aid[0])
-post(f"/admins/{aid[0]}/delete", {}) if aid else check("gecici admin id", False)
+post(f"/admins/{aid[0]}/delete", {"current": PW}) if aid else check("gecici admin id", False)
 check("silinen yoneticinin anahtarlari da silinir", dbx("SELECT COUNT(*) FROM admin_keys WHERE cred_id = 'ab'")[0][0] == 0)
 
 # 2.5: temalar

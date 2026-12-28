@@ -14,12 +14,38 @@ say()  { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 warn() { printf '\033[1;33m!! %s\033[0m\n' "$*"; }
 [ "$(id -u)" = 0 ] || { echo "root olarak çalıştır"; exit 1; }
 
+panel_code() {
+  if [ -S /run/hostpanel-web/panel.sock ]; then
+    curl -s -o /dev/null -w '%{http_code}' --unix-socket /run/hostpanel-web/panel.sock http://localhost/login
+  else curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/login; fi
+}
+
+# 2.14: panel artık port değil soket dinler; nginx'teki eski adresi yeni sokete (geri dönüşte tersine) çevirir
+nginx_upstream() {
+  local from="$1" to="$2" files f
+  files=$(grep -lsF "http://$from" /etc/nginx/sites-available/* /etc/nginx/conf.d/* 2>/dev/null || true)
+  [ -n "$files" ] || return 0
+  for f in $files; do
+    cp -a "$f" "$B/nginx-$(basename "$f")"
+    sed -i -e "s|http://$from/auth/check;|http://$to$3/auth/check;|g" -e "s|http://$from$4/auth/check;|http://$to$3/auth/check;|g" \
+           -e "s|http://$from;|http://$to;|g" "$f"
+  done
+  if nginx -t 2>/dev/null; then systemctl reload nginx; echo "   nginx: panel adresi güncellendi"
+  else
+    warn "nginx yapılandırması güncellenemedi, eskisi geri yüklendi"
+    for f in $files; do cp -a "$B/nginx-$(basename "$f")" "$f"; done
+    return 1
+  fi
+}
+SOCK=unix:/run/hostpanel-web/panel.sock
+TCP=127.0.0.1:8000
+
 health() {
   local ok=1
   for i in $(seq 1 15); do
     sleep 1
     if systemctl is-active --quiet hostpanel-helper && systemctl is-active --quiet hostpanel \
-       && [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/login)" = 200 ] \
+       && [ "$(panel_code)" = 200 ] \
        && python3 "$DST/helper/hpctl.py" ping >/dev/null 2>&1; then
       ok=0; break
     fi
@@ -32,7 +58,12 @@ restore() {
   warn "Geri dönülüyor: $B"
   rm -rf "$DST/app" "$DST/helper"
   tar -xzpf "$B/code.tgz" -C "$DST"
+  if [ -d "$B/systemd" ]; then
+    cp -a "$B"/systemd/. /etc/systemd/system/; systemctl daemon-reload
+  fi
   systemctl restart hostpanel-helper; sleep 1; systemctl restart hostpanel
+  if grep -q -- '--uds' /etc/systemd/system/hostpanel.service; then nginx_upstream "$TCP" "$SOCK" ":" "" || true
+  else nginx_upstream "$SOCK" "$TCP" "" ":" || true; fi
   if health; then echo "   Önceki sürüm çalışıyor."; else warn "Önceki sürüm de sağlıklı değil! journalctl -u hostpanel -u hostpanel-helper"; fi
 }
 
@@ -58,6 +89,7 @@ say "2/6 Yedek: $BK_ROOT/$TS"
 B="$BK_ROOT/$TS"
 mkdir -p "$B"; chmod 700 /var/backups/hostpanel "$BK_ROOT"
 tar -czpf "$B/code.tgz" -C "$DST" app helper
+mkdir -p "$B/systemd"; cp -a /etc/systemd/system/hostpanel*.service /etc/systemd/system/hostpanel*.timer "$B/systemd/"
 sqlite3 "$DST/data/panel.db" ".backup '$B/panel.db'"
 ( cd "$SRC" && git -c safe.directory="$SRC" rev-parse --short HEAD 2>/dev/null > "$B/git-rev" ) || true
 ls "$BK_ROOT" | sort | head -n -15 | while read -r old; do rm -rf "${BK_ROOT:?}/$old"; done
@@ -86,7 +118,8 @@ systemctl enable --now hostpanel-backup.timer >/dev/null
 
 say "6/6 Servisler yeniden başlatılıyor"
 systemctl restart hostpanel-helper; sleep 1; systemctl restart hostpanel
-if health; then
+chmod 600 "$DST"/data/panel.db* 2>/dev/null || true
+if health && nginx_upstream "$TCP" "$SOCK" ":" ""; then
   echo "   OK  helper: $(python3 "$DST/helper/hpctl.py" ping | grep -o '"actions": [0-9]*')"
   echo "   OK  panel /login -> 200"
   say "Yayın tamam. Yedek: $B"

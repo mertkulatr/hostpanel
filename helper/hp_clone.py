@@ -3,9 +3,10 @@ import io
 import os
 import re
 import subprocess
+import tempfile
 
 from hp_core import (
-    CONFIG_LOCK, WEB_ROOT, HelperError, check_bool, check_domain, load, must, save, start_job,
+    CONFIG_LOCK, WEB_ROOT, HelperError, check_bool, check_domain, load, save, site_ids, start_job,
 )
 import hp_db
 import hp_files
@@ -56,6 +57,31 @@ def _wp_config_update(job, dst, mapping):
     return True
 
 
+def _copy_files(s, d):
+    """public_html'i iki sitenin kendi kullanicilariyla kopyalar: root ne kaynakta link izler ne hedefe yazar."""
+    hp_files.worker(d, {"op": "delete", "paths": ["public_html/index.html"]})
+    (su, sg), (du, dg) = site_ids(s), site_ids(d)
+    env = {"PATH": "/usr/bin:/bin", "LC_ALL": "C.UTF-8"}
+    with tempfile.TemporaryFile() as e1, tempfile.TemporaryFile() as e2:
+        rd = subprocess.Popen(["tar", "-cf", "-", "-C", str(WEB_ROOT / s["domain"] / "public_html"), "."],
+                              stdout=subprocess.PIPE, stderr=e1, user=su, group=sg, extra_groups=[], cwd="/", env=env)
+        wr = subprocess.Popen(["tar", "-xpf", "-", "--no-same-owner", "-C", str(WEB_ROOT / d["domain"] / "public_html")],
+                              stdin=rd.stdout, stdout=subprocess.DEVNULL, stderr=e2, user=du, group=dg,
+                              extra_groups=[], umask=0o022, cwd="/", env=env)
+        rd.stdout.close()
+        try:
+            wrc, rrc = wr.wait(7200), rd.wait(60)
+        except subprocess.TimeoutExpired:
+            wr.kill()
+            rd.kill()
+            raise HelperError("dosya kopyalama zaman asimina ugradi")
+        if wrc or rrc not in (0, 1):  # 1: okunurken degisen dosya (calisan site)
+            e1.seek(0)
+            e2.seek(0)
+            raise HelperError("dosyalar kopyalanamadi: "
+                              + (e1.read(300) + e2.read(300)).decode("utf-8", "replace"))
+
+
 def _clone_job(job, src, dst, copy_dbs):
     s = load(src)
     with CONFIG_LOCK:
@@ -72,10 +98,7 @@ def _clone_job(job, src, dst, copy_dbs):
     if (WEB_ROOT / src / "public_html").is_symlink():
         raise HelperError("kaynak sitenin public_html dizini sembolik link; klonlanamaz")
     job.log("Dosyalar kopyalaniyor...")
-    must(["rsync", "-a", "--delete", f"{WEB_ROOT / src}/public_html/", f"{WEB_ROOT / dst}/public_html/"],
-         "dosyalar kopyalanamadi", timeout=7200)
-    must(["chown", "-R", f"{d['user']}:{d['user']}", str(WEB_ROOT / dst / "public_html")],
-         "sahiplik ayarlanamadi", timeout=1200)
+    _copy_files(s, d)
     os.chown(WEB_ROOT / dst / "public_html", os.stat(WEB_ROOT / dst / "public_html").st_uid,
              __import__("grp").getgrnam("www-data").gr_gid)
     os.chmod(WEB_ROOT / dst / "public_html", 0o750)

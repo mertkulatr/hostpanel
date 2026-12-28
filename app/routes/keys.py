@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 
 import seckeys
 from core import _safe_next, audit, ip_of, need, ph, q, redirect, render, token_hash
-from routes.auth import fail, finish_login, locked, use_recovery
+from routes.auth import confirm_password, fail, finish_login, locked, use_recovery
 
 router = APIRouter()
 
@@ -17,22 +17,6 @@ def need_admin(request, csrf):
     if u["role"] != "admin":
         raise HTTPException(status_code=403, detail="Güvenlik anahtarı yalnızca yönetici hesaplarında kullanılır.")
     return u
-
-
-def confirm_password(request, u, password):
-    """Açık kalmış bir oturumla anahtar eklenip kaldırılamasın diye şifre tekrar istenir. Hata metni döner."""
-    key = f"p:{u['admin_id']}"
-    if locked(key):
-        return "Çok fazla hatalı deneme. 15 dakika sonra tekrar dene."
-    me = q("SELECT pw_hash FROM admins WHERE id = ?", (u["admin_id"],), one=True)
-    try:
-        ph.verify(me["pw_hash"], password)
-    except Exception:  # noqa: BLE001
-        fail(key)
-        audit(u["username"], request, "key_confirm:HATA", "mevcut sifre yanlis")
-        return "Mevcut şifre yanlış"
-    q("DELETE FROM login_fail WHERE key = ?", (key,))
-    return ""
 
 
 # ---------------- giriş adımı ----------------

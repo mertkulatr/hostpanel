@@ -40,10 +40,10 @@
     {% if me.totp_on or role == "admin" %}
     <p>2FA <span class="badge ok">etkin</span>. Her girişte authenticator uygulamasından kod istenir; aynı kod ikinci kez kullanılamaz.</p>
     <p class="muted">Telefonunu değiştirdiysen veya anahtarın ele geçtiğinden şüpheleniyorsan yeni anahtar oluştur.</p>
-    <form method="post" action="/account/2fa/start"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">{{ icon("refresh") }} Yeni 2FA anahtarı oluştur</button></form>
+    <form class="row" method="post" action="/account/2fa/start"><input type="hidden" name="csrf" value="{{ csrf }}"><input name="current" type="password" placeholder="Mevcut şifre" aria-label="Mevcut şifre" autocomplete="current-password" required><button class="btn">{{ icon("refresh") }} Yeni 2FA anahtarı oluştur</button></form>
     {% else %}
     <p>2FA <span class="badge muted">kapalı</span>. Girişte yalnızca şifre isteniyor. Hesabını korumak için authenticator uygulamasıyla 2FA'yı aç.</p>
-    <form method="post" action="/account/2fa/start"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn primary">{{ icon("shield") }} 2FA'yı aç</button></form>
+    <form class="row" method="post" action="/account/2fa/start"><input type="hidden" name="csrf" value="{{ csrf }}"><input name="current" type="password" placeholder="Mevcut şifre" aria-label="Mevcut şifre" autocomplete="current-password" required><button class="btn primary">{{ icon("shield") }} 2FA'yı aç</button></form>
     {% endif %}
   {% endif %}
 </section>
@@ -83,7 +83,7 @@
   <div class="card-h"><h3>{{ icon("key") }} Kurtarma kodları</h3></div>
   {% if recovery_left is none %}<p>Henüz kurtarma kodu oluşturulmadı. Telefonunu kaybedersen panele girebilmek için kod oluşturup güvenli bir yerde sakla.</p>
   {% else %}<p>Kullanılmamış kod: <b>{{ recovery_left }}</b> / 10{% if recovery_left < 3 %} <span class="badge warn">azaldı</span>{% endif %}</p>{% endif %}
-  <form method="post" action="/account/recovery" {% if recovery_left is not none %}data-confirm="Yeni kodlar oluşturulursa eski kodlar geçersiz olur. Devam?"{% endif %}><input type="hidden" name="csrf" value="{{ csrf }}">
+  <form method="post" action="/account/recovery" {% if recovery_left is not none %}data-confirm="Yeni kodlar oluşturulursa eski kodlar geçersiz olur. Devam?"{% endif %}><input type="hidden" name="csrf" value="{{ csrf }}"><input name="current" type="password" placeholder="Mevcut şifre" aria-label="Mevcut şifre" autocomplete="current-password" required>
     <button class="btn">{{ icon("refresh") }} {{ "Yeni kurtarma kodları oluştur" if recovery_left is not none else "Kurtarma kodları oluştur" }}</button></form>
   <p class="hint">Giriş ekranında 2FA kodu yerine bir kurtarma kodu (ör. <code>abcd-2345</code>) girilebilir. Her kod yalnızca bir kez çalışır.</p>
 </section>

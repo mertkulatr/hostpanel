@@ -1,5 +1,6 @@
 """Ortak yardımcılar: sabitler, hata tipi, komut çalıştırma, durum dosyaları, kilitler, işler."""
 import hashlib
+import fcntl
 import json
 import os
 import pwd
@@ -65,7 +66,39 @@ DOMAIN_RE = re.compile(r"(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-
 APT_ENV = dict(os.environ, LC_ALL="C", DEBIAN_FRONTEND="noninteractive")
 
 # Yapılandırma (nginx/php-fpm/kullanıcı) değiştiren işlemler bu kilidi alır.
-CONFIG_LOCK = threading.RLock()
+
+
+class _ConfigLock:
+    """nginx / php-fpm / kullanıcı değişiklikleri için kilit: hem iş parçacıkları hem süreçler arası
+    (ör. testler çalışırken panelden yapılan işlem yarım kalmış bir yapılandırmayı görmez)."""
+
+    def __init__(self, path):
+        self._lock, self._path, self._depth, self._fd = threading.RLock(), path, 0, -1
+
+    def __enter__(self):
+        self._lock.acquire()
+        try:
+            if self._depth == 0:
+                self._fd = os.open(self._path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+                fcntl.flock(self._fd, fcntl.LOCK_EX)
+            self._depth += 1
+        except BaseException:
+            if self._depth == 0 and self._fd >= 0:
+                os.close(self._fd)
+                self._fd = -1
+            self._lock.release()
+            raise
+        return self
+
+    def __exit__(self, *exc):
+        self._depth -= 1
+        if self._depth == 0:
+            os.close(self._fd)
+            self._fd = -1
+        self._lock.release()
+
+
+CONFIG_LOCK = _ConfigLock(os.environ.get("HP_LOCK", "/run/hostpanel/config.lock"))
 _DOMAIN_LOCKS = {}
 _DL_GUARD = threading.Lock()
 

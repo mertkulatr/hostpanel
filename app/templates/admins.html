@@ -9,7 +9,7 @@
   {% for r in rows %}<tr><td><b>{{ r.username }}</b>{% if r.id == me_id %} <span class="badge info">sen</span>{% endif %}</td>
     <td class="muted">{{ r.created|dt }}</td><td class="muted">{{ r.last_login|dt }}</td>
     <td class="muted">{{ r["keys"] or "yok" }}{% if r.key_required and r["keys"] %} <span class="badge ok">zorunlu</span>{% endif %}</td>
-    <td class="r">{% if r.id != me_id %}<form method="post" action="/admins/{{ r.id }}/delete" class="inline" data-confirm="{{ r.username }} silinsin mi?"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn ghost xs">{{ icon("trash") }}</button></form>{% endif %}</td></tr>{% endfor %}
+    <td class="r">{% if r.id != me_id %}<form method="post" action="/admins/{{ r.id }}/delete" class="inline" data-confirm="{{ r.username }} silinsin mi?"><input type="hidden" name="csrf" value="{{ csrf }}"><input name="current" type="password" placeholder="Kendi şifren" aria-label="Kendi şifren" autocomplete="current-password" required><button class="btn ghost xs" aria-label="{{ r.username }} sil">{{ icon("trash") }}</button></form>{% endif %}</td></tr>{% endfor %}
   </tbody></table>
 </section>
 <section class="card">
@@ -17,6 +17,7 @@
   <form method="post" action="/admins" class="form-grid"><input type="hidden" name="csrf" value="{{ csrf }}">
     <label class="field"><span>Kullanıcı adı</span><input name="username" required pattern="[A-Za-z0-9_.\-]{3,32}" autocomplete="off"></label>
     <label class="field"><span>Şifre (en az 12, harf + rakam)</span><input name="password" type="password" minlength="12" required autocomplete="new-password"></label>
+    <label class="field"><span>Kendi mevcut şifren</span><input name="current" type="password" required autocomplete="current-password"></label>
     <div class="field"><span>&nbsp;</span><button class="btn primary">{{ icon("plus") }} Ekle</button></div></form>
   <p class="hint">Tüm yöneticiler tam yetkilidir. Ekledikten sonra 2FA QR kodu bir kez gösterilir.</p>
 </section>

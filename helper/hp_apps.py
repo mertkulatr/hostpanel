@@ -7,6 +7,7 @@ import secrets
 import subprocess
 import time
 from pathlib import Path
+from urllib.parse import urlencode
 
 from hp_core import (
     CONFIG_LOCK, WEB_ROOT, HelperError, check_domain, load, run, site_ids, start_job,
@@ -113,17 +114,12 @@ def _wp_job(job, d, title, admin, email, pw):
     port = "443" if scheme == "https" else "80"
     url = f"{scheme}://{d}"
     job.log("WordPress kurulumu tamamlaniyor...")
+    # form stdin'den gider: komut satirindaki sifreyi sunucudaki baska kullanicilar gorebilirdi
+    form = urlencode({"weblog_title": title, "user_name": admin, "admin_password": pw, "admin_password2": pw,
+                      "pw_weak": "1", "admin_email": email, "blog_public": "1", "language": ""})
     rc, out = run(["curl", "-sk", "-m", "120", "--resolve", f"{d}:{port}:127.0.0.1",
-                   "-o", "/dev/null", "-w", "%{http_code}",
-                   "--data-urlencode", f"weblog_title={title}",
-                   "--data-urlencode", f"user_name={admin}",
-                   "--data-urlencode", f"admin_password={pw}",
-                   "--data-urlencode", f"admin_password2={pw}",
-                   "--data-urlencode", "pw_weak=1",
-                   "--data-urlencode", f"admin_email={email}",
-                   "--data-urlencode", "blog_public=1",
-                   "--data-urlencode", "language=",
-                   f"{url}/wp-admin/install.php?step=2"], timeout=150)
+                   "-o", "/dev/null", "-w", "%{http_code}", "--data-binary", "@-",
+                   f"{url}/wp-admin/install.php?step=2"], timeout=150, input=form)
     ok = False
     if rc == 0 and out.strip() == "200":
         try:

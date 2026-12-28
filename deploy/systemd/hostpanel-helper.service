@@ -11,6 +11,11 @@ Restart=on-failure
 NoNewPrivileges=yes
 ProtectHome=yes
 PrivateTmp=yes
+# Paket kurma, kullanıcı açma ve servis yönetimi gerektiği için daha fazla kısıtlanamaz
+RestrictRealtime=yes
+LockPersonality=yes
+ProtectHostname=yes
+SystemCallArchitectures=native
 
 [Install]
 WantedBy=multi-user.target

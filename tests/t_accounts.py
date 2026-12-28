@@ -13,7 +13,7 @@ import urllib.request
 import pyotp
 
 BASE = os.environ.get("HP_BASE", "http://127.0.0.1:8001")
-SOCK = "/run/hostpanel/test.sock"
+SOCK = os.environ.get("HP_SOCK", "/run/hostpanel/test-manual.sock")
 ADMIN, ADMIN_PW, ADMIN_SECRET = "acctadmin", "TestSifre12345", "KRSXG5CTMVRXEZLUKRSXG5CT"
 C1, C2, R1 = "hpcust1.invalid", "hpcust2.invalid", "hpres1.invalid"
 fails = 0
@@ -371,7 +371,7 @@ check("musteri cikista musteri paneline doner", code == 303 and loc == "https://
 check("giris sayfasinda musteri paneline don", "Müşteri paneline dön" in Client().get("/login")[2])
 cy = Client()
 cy.login("hpcust1", C1PW)
-_db = sqlite3.connect("/opt/hostpanel/data/panel-test.db")
+_db = sqlite3.connect(os.environ["HP_TEST_DB"])
 _db.execute("UPDATE sessions SET last_seen = last_seen - 660 WHERE admin_id = (SELECT id FROM admins WHERE username = 'hpcust1')")
 _db.commit(); _db.close()
 code, h, _ = cy.get("/")

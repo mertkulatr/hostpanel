@@ -4,13 +4,14 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 import time
 from pathlib import Path
 
 from hp_core import (
     BACKUP_DIR, WEB_ROOT, HelperError, all_states, check_bool, check_domain,
-    check_int, domain_lock, load, must, run, save, spool_create, spool_unlink, start_job,
+    check_int, domain_lock, load, must, run, save, site_ids, spool_create, spool_unlink, start_job,
 )
 import hp_db
 from hp_sites import du_forget
@@ -213,7 +214,10 @@ def _restore_job(job, d, name, files, dbs):
     with domain_lock(d):
         st = load(d)
         src = BACKUP_DIR / d / name
-        tmp = Path(tempfile.mkdtemp(prefix=".restore-", dir=BACKUP_DIR / d))
+        # site kullanıcısının okuyabileceği (ama listeleyemeyeceği) geçici dizin; yedek dizini root'a kapalı kalır
+        tmp = Path(tempfile.mkdtemp(prefix=".hp-restore-", dir=WEB_ROOT))
+        os.chown(tmp, 0, site_ids(st)[1])
+        os.chmod(tmp, 0o710)
         try:
             job.log("Arsiv aciliyor...")
             must(["tar", "--numeric-owner", "-xzf", str(src), "-C", str(tmp)],
@@ -223,10 +227,14 @@ def _restore_job(job, d, name, files, dbs):
                 if not srcdir.is_dir():
                     raise HelperError("arsivde site dosyalari yok")
                 job.log("Dosyalar geri yukleniyor (rsync)...")
-                must(["rsync", "-a", "--delete", "--exclude=/tmp/", "--exclude=/sessions/",
-                      f"{srcdir}/", f"{WEB_ROOT / d}/"], "rsync hatasi", timeout=7200)
                 u = st["user"]
-                run(["chown", "-R", f"{u}:{u}", str(WEB_ROOT / d)], timeout=1200)
+                must(["chown", "-R", f"{u}:{u}", str(srcdir)], "sahiplik ayarlanamadi", timeout=1200)
+                must(["chown", "-R", f"{u}:{u}", str(WEB_ROOT / d)], "sahiplik ayarlanamadi", timeout=1200)
+                must(["chmod", "-R", "u+rwX", str(srcdir)], "izinler ayarlanamadi", timeout=1200)
+                # site kullanicisi olarak: calisan site bu sirada dizinleri degistirse bile disari yazilamaz
+                as_user(st, ["rsync", "-a", "--no-owner", "--no-group", "--omit-dir-times", "--delete",
+                             "--exclude=/tmp/", "--exclude=/sessions/", f"{srcdir}/", f"{WEB_ROOT / d}/"],
+                        "rsync hatasi")
                 for sub in ("", "public_html"):
                     path = WEB_ROOT / d / sub
                     if path.is_dir() and not path.is_symlink():
@@ -267,6 +275,16 @@ def _restore_job(job, d, name, files, dbs):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
     return {"restored": name}
+
+
+def as_user(st, cmd, msg, timeout=7200):
+    """Komutu site kullanicisi yetkisiyle calistirir."""
+    uid, gid = site_ids(st)
+    r = subprocess.run(cmd, cwd="/", user=uid, group=gid, extra_groups=[], umask=0o022, timeout=timeout,
+                       stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
+                       env={"PATH": "/usr/bin:/bin", "LC_ALL": "C.UTF-8"})
+    if r.returncode:
+        raise HelperError(f"{msg}: {(r.stderr or r.stdout)[-400:]}")
 
 
 def _gid(name):

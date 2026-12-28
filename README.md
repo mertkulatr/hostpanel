@@ -68,7 +68,7 @@ Ayrıntılar ve seçenekler: [`integrations/paymenter/README.md`](integrations/p
 ## Mimari (korunuyor)
 
 ```
-nginx :443 ─► uvicorn 127.0.0.1:8000  (app/, kullanıcı: hostpanel, yetkisiz, ProtectSystem=strict)
+nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hostpanel, yetkisiz, ağ portu yok)
                     │ unix soket /run/hostpanel/helper.sock (yalnızca root + hostpanel)
                     ▼
               helper/helper.py (root)  ─► nginx, php-fpm, certbot, MariaDB, crontab, apt, docker/mailcow API
@@ -158,6 +158,18 @@ nginx :443 ─► uvicorn 127.0.0.1:8000  (app/, kullanıcı: hostpanel, yetkisi
   aşımı (8 sa / 2 sa boşta), DB tabanlı giriş kilidi, 2FA kurtarma kodları, **fail2ban** (sshd, panel girişi,
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
+
+### 2.13.2 (2026-12-28) — güvenlik gözden geçirmesi
+- Panel artık ağ portu açmaz: uvicorn, yalnızca nginx'in girebildiği `/run/hostpanel-web/panel.sock` soketini
+  dinler. Yayın betiği mevcut nginx dosyasındaki adresi kendisi değiştirir, hata olursa birimleri de geri alır.
+- `hostpanel` servisi çok daha sıkı bir systemd kum havuzunda çalışır; panel veritabanı yalnızca sahibine açık.
+- Giriş ve API adreslerine nginx hız sınırı. Başkasının hatalı denemeleri, daha önce giriş yaptığın adresi kilitlemez.
+- 2FA kodu, kurtarma kodu, SSO bağlantısı ve tek seferlik gizli değerler tek adımda tüketilir.
+- Kurtarma kodu üretme, 2FA yenileme, yönetici ekleme ve silme mevcut şifreyi sorar.
+- Yedek geri yükleme ve klonlama dosyaları root yerine site kullanıcısıyla yazar; PHP logu sembolik link izlemez.
+- Özel nginx ayarında tırnaklı / kaçışlı yazılmış yasak direktifler de reddedilir.
+- WordPress kurulumunda yönetici şifresi süreç listesinde görünmez. Silinen hesabın API anahtarı kalmaz.
+- Testler takım başına ayrı ortamda ve aynı anda çalışır.
 
 ### 2.13.1 (2026-12-28)
 - "Her girişte anahtar iste" tek anahtarla da açılabilir; bunun için kullanılmamış kurtarma kodu gerekir.

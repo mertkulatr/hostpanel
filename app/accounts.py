@@ -677,6 +677,17 @@ def suspend(actor, target, flag, note=""):
     return errs
 
 
+def _drop_row(aid):
+    """Hesap satırını ona bağlı her şeyle birlikte siler (numara yeniden kullanılabilir, iz kalmasın)."""
+    q("DELETE FROM sessions WHERE admin_id = ?", (aid,))
+    q("DELETE FROM sso_tokens WHERE account_id = ?", (aid,))
+    q("DELETE FROM api_keys WHERE account_id = ?", (aid,))
+    q("DELETE FROM owned WHERE account_id = ?", (aid,))
+    q("DELETE FROM admin_keys WHERE admin_id = ?", (aid,))
+    q("DELETE FROM key_pending WHERE admin_id = ?", (aid,))
+    q("DELETE FROM admins WHERE id = ?", (aid,))
+
+
 def delete(actor, target, delete_data=True):
     if not manageable(actor, target):
         raise AccountError("bu hesabı yönetme yetkin yok")
@@ -696,10 +707,7 @@ def delete(actor, target, delete_data=True):
         q("DELETE FROM owned WHERE kind = ? AND name = ?", (r["kind"], r["name"]))
     if errs:
         raise AccountError("bazı kaynaklar silinemedi, hesap korunuyor: " + "; ".join(errs))
-    q("DELETE FROM sessions WHERE admin_id = ?", (target["id"],))
-    q("DELETE FROM sso_tokens WHERE account_id = ?", (target["id"],))
-    q("DELETE FROM api_keys WHERE account_id = ?", (target["id"],))
-    q("DELETE FROM admins WHERE id = ?", (target["id"],))
+    _drop_row(target["id"])
 
 
 # ---------------- kaynaklar (site / e-posta alan adı) ----------------
@@ -993,7 +1001,7 @@ def provision(actor, username, email="", name="", password=None, role_="customer
         try:
             out["maildomain"] = add_maildomain(actor, acc, domain, mq, mailboxes or acc["max_mailboxes"] or 10)
         except (AccountError, RuntimeError, OSError) as e:
-            q("DELETE FROM admins WHERE id = ?", (acc["id"],))
+            _drop_row(acc["id"])
             raise AccountError(f"e-posta alan adı oluşturulamadı, hesap açılmadı: {e}")
         return out
     if "mail" not in sv:
@@ -1003,7 +1011,7 @@ def provision(actor, username, email="", name="", password=None, role_="customer
     try:
         out["site"] = add_site(actor, acc, domain, php, site_quota_mb)
     except (AccountError, RuntimeError, OSError) as e:
-        q("DELETE FROM admins WHERE id = ?", (acc["id"],))
+        _drop_row(acc["id"])
         raise AccountError(f"web alanı oluşturulamadı, hesap açılmadı: {e}")
     if mail:
         if mail_quota_mb is None:
@@ -1040,8 +1048,9 @@ def sso_take(tok):
     if not isinstance(tok, str) or not 20 <= len(tok) <= 100:
         return None, None
     h = _h(tok)
-    row = q("SELECT * FROM sso_tokens WHERE token_hash = ?", (h,), one=True)
-    q("DELETE FROM sso_tokens WHERE token_hash = ?", (h,))
+    # silme ve okuma tek adımda: aynı bağlantı iki istekte birden kullanılamaz
+    rows = q("DELETE FROM sso_tokens WHERE token_hash = ? RETURNING *", (h,))
+    row = rows[0] if rows else None
     if not row or row["expires"] < time.time():
         return None, None
     acc = get(row["account_id"])

@@ -17,7 +17,7 @@ from fastapi.templating import Jinja2Templates
 
 import helper_client as helper
 
-VERSION = "2.13.1"
+VERSION = "2.13.2"
 BASE = Path(__file__).resolve().parent
 DB = os.environ.get("HP_DB", "/opt/hostpanel/data/panel.db")
 SPOOL = Path(os.environ.get("HP_SPOOL", "/opt/hostpanel/data/spool"))
@@ -312,12 +312,9 @@ def put_secret(u, data):
 def take_secret(u, sid):
     if not sid:
         return None
-    row = q("SELECT data FROM secrets WHERE id = ? AND session = ? AND expires > ?",
-            (sid, u["token_hash"], int(time.time())), one=True)
-    if not row:
-        return None
-    q("DELETE FROM secrets WHERE id = ?", (sid,))
-    return json.loads(row["data"])
+    rows = q("DELETE FROM secrets WHERE id = ? AND session = ? AND expires > ? RETURNING data",
+             (sid, u["token_hash"], int(time.time())))
+    return json.loads(rows[0]["data"]) if rows else None
 
 
 # ---------------- yanıt yardımcıları ----------------
