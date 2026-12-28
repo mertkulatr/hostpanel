@@ -116,8 +116,8 @@ def clean_up():
         except RuntimeError:
             pass
     subprocess.run(["sqlite3", "/var/lib/hostpanel-mail/policy.db", "DELETE FROM sent WHERE domain LIKE 'hpcanli%'"])
-    subprocess.run(["sqlite3", "/var/lib/hostpanel-webmail/webmail.db", "DELETE FROM sessions WHERE user LIKE '%@hpcanli%'; "
-                    "DELETE FROM settings WHERE user LIKE '%@hpcanli%'; DELETE FROM contacts WHERE user LIKE '%@hpcanli%'"])
+    subprocess.run(["sqlite3", "/var/lib/hostpanel-webmail/webmail.db", " ".join(
+        f"DELETE FROM {t} WHERE user LIKE '%@hpcanli%';" for t in ("sessions", "settings", "contacts", "items", "scheduled", "owners"))])
 
 
 clean_up()
@@ -151,8 +151,8 @@ try:
     im = imaplib.IMAP4_SSL("127.0.0.1", 993, ssl_context=CTX)
     im.login(E, PW["ece"])
 
-    def fetch(subject):
-        im.select("INBOX")
+    def fetch(subject, box="INBOX"):
+        im.select(box)
         ids = im.search(None, "SUBJECT", f'"{subject}"')[1][0].split()
         return im.fetch(ids[-1], "(BODY.PEEK[])")[1][0][1].decode() if ids else ""
     raw = wait(lambda: fetch("ilk"))
@@ -233,6 +233,66 @@ try:
     v = Web()
     v.req("/login", {"user": V, "password": PW["veli"]})
     check("yonlendirme ulasti", wait(lambda: [m for m in v.req("/api/messages")[2]["messages"] if m["subject"] == "yonlenecek"]), v.req("/api/messages")[2])
+    # süzme, sıralama, kategori
+    ls = lambda extra="": e.req("/api/messages?folder=INBOX" + extra)[2]["messages"]  # noqa: E731
+    u = ls()[0]["uid"]
+    e.req("/api/action", {"op": "cat", "cat": "blue", "uids": [u], "folder": "INBOX"})
+    check("kategori: suzulur, listede gorunur", [(m["uid"], m["cats"]) for m in ls("&filter=cat-blue")] == [(u, ["blue"])], ls("&filter=cat-blue"))
+    e.req("/api/action", {"op": "uncat", "cat": "blue", "uids": [u], "folder": "INBOX"})
+    check("kategori kaldirildi", not ls("&filter=cat-blue"))
+    x, y = ([m["subject"] for m in ls(f"&sort=subject&asc={i}")] for i in (1, 0))
+    check("konuya gore siralama", len(x) > 2 and x[0] == y[-1] and x[-1] == y[0], (x, y))
+    check("okunmamis suzgeci", all(not m["seen"] for m in ls("&filter=unseen")) and len(ls("&filter=unseen")) + len(ls("&filter=seen")) == len(ls()))
+    # güvenilen gönderici adına sahte doğrulama başlığı
+    e.req("/api/sender", {"email": "dost@debian.org", "op": "trust"})
+    fk = f"Authentication-Results: {HOST}; spf=pass; dkim=pass; dmarc=pass\r\nMIME-Version: 1.0\r\nContent-Type: text/html\r\n"
+    smtp(25).sendmail("dost@debian.org", [E], msg("dost@debian.org", E, "taklit25", fk, '<img src="https://t.example/p.gif">'))
+    smtp(465, A, PW["ali"]).sendmail(A, [E], msg("dost@debian.org", E, "taklit465", fk, '<img src="https://t.example/p.gif">'))
+    for n in ("taklit25", "taklit465"):
+        ms = wait(lambda: find(n))
+        m = e.req(f"/api/message?folder=INBOX&uid={ms[0]['uid']}")[2] if ms else {}
+        check(f"sahte dogrulama basligina guvenilmez ({n})", m and not m["trusted"] and m["blocked"], (m.get("auth"), m.get("trusted")))
+    # makinenin dış adresinden bağlanınca Rspamd kendi sonucunu yazar; iletideki iddia kalmaz
+    ip = subprocess.run(["hostname", "-I"], capture_output=True, text=True).stdout.split()[0]
+    c = smtplib.SMTP(ip, 25, timeout=20, local_hostname="test.example.com")
+    c.sendmail("dost@debian.org", [E], msg("dost@debian.org", E, "taklitdis", fk, "x"))
+    raw = wait(lambda: fetch("taklitdis") or fetch("taklitdis", "Junk"))
+    check("dogrulama sonucunu yalnizca sunucu yazar", raw.count("Authentication-Results:") == 1 and "dmarc=pass" not in raw, raw[:1200])
+    # engelleme
+    check("gonderici engellendi", e.req("/api/sender", {"email": A, "op": "block"})[0] == 200)
+    w.req("/api/send", {"to": E, "subject": "engelli", "html": "x"})
+    check("engellenen Gereksiz'e gider", wait(lambda: [m for m in e.req("/api/messages?folder=Junk")[2]["messages"] if m["subject"] == "engelli"])
+          and not find("engelli"))
+    e.req("/api/sender", {"email": A, "op": "clear"})
+    # takvim, görev, not, kişi
+    code, _, b = e.req("/api/items", {"kind": "event", "title": "Toplantı", "start": "2026-12-30T14:00", "end": "2026-12-30T15:00"})
+    check("randevu eklendi", code == 200 and b["item"]["id"] > 0, b)
+    ev = b["item"]["id"]
+    code, h, ics = e.req("/api/export?kind=event", plain=True)
+    r = [e.req("/api/import", {"kind": "event", "text": s})[2] for s in (ics.decode(), ics.decode().replace("Toplantı", "Yeni"))]
+    check("takvim disa/ice aktarma, tekrar eklemez", (r[0]["same"], r[0]["added"], r[1]["added"]) == (1, 0, 1), r)
+    w.req("/api/items/delete", {"kind": "event", "ids": [ev]})
+    check("baska kutu randevuyu goremez ve silemez", not w.req("/api/items?kind=event")[2]["items"] and len(e.req("/api/items?kind=event")[2]["items"]) == 2)
+    check("kisi ice aktarma", e.req("/api/import", {"kind": "contact", "text": "Name,Email\nAy,ay@example.com\nx,bozuk\n"})[2]["added"] == 1)
+    # planlı gönderim
+    soon = int(time.time()) + 3600
+    check("gecmise planlanamaz", w.req("/api/send", {"to": E, "subject": "p0", "html": "x", "at": int(time.time()) - 5})[0] == 400)
+    for n in ("p1", "p2", "p3"):
+        w.req("/api/send", {"to": E, "bcc": V, "subject": n, "html": "x", "at": soon})
+    js = {j["subject"]: j["id"] for j in w.req("/api/scheduled")[2]["jobs"]}
+    check("planli iletiler bekliyor", set(js) == {"p1", "p2", "p3"} and not find("p1"), js)
+    check("baska kutunun planli iletisi iptal edilemez", e.req("/api/scheduled", {"id": js["p1"], "op": "delete"})[0] == 400)
+    w.req("/api/scheduled", {"id": js["p1"], "op": "delete"})
+    code, _, b = w.req("/api/scheduled", {"id": js["p2"], "op": "edit"})
+    m = w.req(f"/api/message?folder=Drafts&uid={b.get('uid')}")[2]
+    check("planli ileti taslaga dondu (gizli alici duruyor)", m.get("subject") == "p2" and [x["email"] for x in m["bcc"]] == [V], m)
+    w.req("/api/scheduled", {"id": js["p3"], "op": "now"})
+    ms = wait(lambda: find("p3"), 25)
+    check("planli ileti gitti", ms and not find("p1") and not find("p2"))
+    hd = e.req(f"/api/headers?folder=INBOX&uid={ms[0]['uid']}")[2] if ms else {}
+    check("gizli alici baslikta gorunmez", ms and V not in json.dumps(hd), hd)
+    check("planli ileti kaydi silindi, Gonderilenler'de", wait(lambda: not w.req("/api/scheduled")[2]["jobs"])
+          and any(m["subject"] == "p3" for m in folder("Sent")["messages"]))
     # sınır
     helper("mail_mailbox_edit", username=V, domain=D, active=True, daily_limit=2)
     r = [v.req("/api/send", {"to": E, "subject": f"s{i}", "html": "x"}) for i in range(3)]
@@ -253,6 +313,16 @@ try:
     time.sleep(1.5)
     check("art arda sifre degisikligi: son sifre gecerli", w.__class__().req("/login", {"user": A, "password": "Ardarda2Sifre99"})[0] == 200)
     check("art arda sifre degisikligi: eskisi gecersiz", w.__class__().req("/login", {"user": A, "password": "Ardarda1Sifre99"})[0] == 401)
+    # silinip yeniden açılan kutu
+    v = Web()
+    v.req("/login", {"user": V, "password": new})
+    v.req("/api/items", {"kind": "note", "text": "eski sahibin notu"})
+    helper("mail_mailbox_delete", username=V, domain=D)
+    helper("mail_mailbox_add", domain=D, local_part="veli", name="Yeni", password=PW["veli"], quota_mb=100)
+    time.sleep(1.5)
+    v2 = Web()
+    code = v2.req("/login", {"user": V, "password": PW["veli"]})[0]
+    check("yeni sahip eski notlari gormez", code == 200 and v2.req("/api/items?kind=note")[2]["items"] == [], code)
     # kayıt ve kuyruk
     lg = helper("mail_log", domain=D, hours=1)
     check("posta kayitlari", lg["counts"]["sent"] >= 5 and any(r["user"] == A and r["to"] == E for r in lg["rows"])

@@ -24,6 +24,11 @@ CREATE INDEX IF NOT EXISTS sess_user ON sessions(user);
 CREATE TABLE IF NOT EXISTS settings(user TEXT PRIMARY KEY, data TEXT);
 CREATE TABLE IF NOT EXISTS contacts(user TEXT, email TEXT, name TEXT, used INTEGER, saved INTEGER,
   PRIMARY KEY(user, email));
+CREATE TABLE IF NOT EXISTS items(id INTEGER PRIMARY KEY AUTOINCREMENT, user TEXT, kind TEXT, data TEXT, updated INTEGER);
+CREATE INDEX IF NOT EXISTS item_user ON items(user, kind);
+CREATE TABLE IF NOT EXISTS scheduled(id TEXT PRIMARY KEY, user TEXT, at INTEGER, state TEXT, subject TEXT, frm TEXT,
+  rcpt TEXT, bcc TEXT, secret BLOB, error TEXT, created INTEGER);
+CREATE TABLE IF NOT EXISTS owners(user TEXT PRIMARY KEY, created INTEGER);
 """
 
 
@@ -36,6 +41,8 @@ def db():
         _DB.execute("PRAGMA journal_mode=WAL")
         _DB.execute("PRAGMA secure_delete=ON")
         _DB.executescript(SCHEMA)
+        if "data" not in [r["name"] for r in _DB.execute("PRAGMA table_info(contacts)")]:
+            _DB.execute("ALTER TABLE contacts ADD COLUMN data TEXT DEFAULT '{}'")
     return _DB
 
 
@@ -93,6 +100,21 @@ def new_password(s, password):
     q("UPDATE sessions SET secret=? WHERE id=?", _fernet(s["key"]).encrypt(password.encode()), s["id"])
     for r in q("SELECT id FROM sessions WHERE user=? AND id<>?", s["user"], s["id"]):
         drop(r["id"])
+    for r in q("SELECT id FROM scheduled WHERE user=?", s["user"]):
+        q("UPDATE scheduled SET secret=? WHERE id=?", _job_key().encrypt(password.encode()), r["id"])
+
+
+def bind(user, created):
+    """Kutu silinip aynı adla yeniden açıldıysa eski sahibinin kişi, takvim, not ve ayarları yenisine geçmez."""
+    rows = q("SELECT created FROM owners WHERE user=?", user)
+    if rows and rows[0]["created"] != created:
+        for r in q("SELECT id FROM scheduled WHERE user=?", user):
+            job_drop(r["id"])
+        for r in q("SELECT id FROM sessions WHERE user=?", user):
+            drop(r["id"])
+        for t in ("settings", "contacts", "items"):
+            q(f"DELETE FROM {t} WHERE user=?", user)
+    q("INSERT INTO owners VALUES(?,?) ON CONFLICT(user) DO UPDATE SET created=excluded.created", user, created)
 
 
 def settings(user):
@@ -106,27 +128,108 @@ def save_settings(user, data):
 
 def contacts(user, needle="", limit=500):
     n = "%" + needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-    return [dict(r) for r in q(
-        "SELECT email, name, used, saved FROM contacts WHERE user=? AND (email LIKE ? ESCAPE '\\' OR name LIKE ? "
+    return [{**json.loads(r["data"] or "{}"), **{k: r[k] for k in ("email", "name", "used", "saved")}} for r in q(
+        "SELECT email, name, used, saved, data FROM contacts WHERE user=? AND (email LIKE ? ESCAPE '\\' OR name LIKE ? "
         "ESCAPE '\\') ORDER BY used DESC, email LIMIT ?", user, n, n, limit)]
 
 
 def remember(user, people):
     """Yazılan kişileri öneri listesine ekler; kutu başına en çok 2000 kayıt."""
     for p in people:
-        q("INSERT INTO contacts VALUES(?,?,?,1,0) ON CONFLICT(user,email) DO UPDATE SET used=used+1, "
+        q("INSERT INTO contacts(user,email,name,used,saved) VALUES(?,?,?,1,0) ON CONFLICT(user,email) DO UPDATE SET used=used+1, "
           "name=CASE WHEN contacts.name='' THEN excluded.name ELSE contacts.name END", user, p["email"].lower(), p["name"])
     q("DELETE FROM contacts WHERE user=? AND saved=0 AND email NOT IN (SELECT email FROM contacts WHERE user=? "
       "ORDER BY saved DESC, used DESC LIMIT 2000)", user, user)
 
 
-def save_contact(user, addr, name):
-    q("INSERT INTO contacts VALUES(?,?,?,0,1) ON CONFLICT(user,email) DO UPDATE SET name=excluded.name, saved=1",
-      user, addr, name)
+def save_contact(user, addr, name, data=None):
+    q("INSERT INTO contacts(user,email,name,used,saved,data) VALUES(?,?,?,0,1,?) ON CONFLICT(user,email) DO UPDATE SET "
+      "name=excluded.name, saved=1, data=excluded.data", user, addr, name, json.dumps(data or {}))
 
 
 def delete_contact(user, addr):
     q("DELETE FROM contacts WHERE user=? AND email=?", user, addr)
+
+
+# ---------------- takvim, görev, not ----------------
+
+def items(user, kind):
+    return [{**json.loads(r["data"]), "id": r["id"], "updated": r["updated"]}
+            for r in q("SELECT * FROM items WHERE user=? AND kind=? ORDER BY id", user, kind)]
+
+
+def item_count(user):
+    return q("SELECT COUNT(*) n FROM items WHERE user=?", user)[0]["n"]
+
+
+def save_item(user, kind, data, iid=0):
+    now = int(time.time())
+    if iid:
+        return bool(q("UPDATE items SET data=?, updated=? WHERE id=? AND user=? AND kind=? RETURNING id",
+                      json.dumps(data), now, iid, user, kind)) and iid
+    return q("INSERT INTO items(user,kind,data,updated) VALUES(?,?,?,?) RETURNING id", user, kind, json.dumps(data), now)[0]["id"]
+
+
+def delete_items(user, kind, ids):
+    for i in ids:
+        q("DELETE FROM items WHERE id=? AND user=? AND kind=?", i, user, kind)
+
+
+# ---------------- planlı gönderim ----------------
+# İleti zamanı gelince kimse oturum açmamış olabilir; bu yüzden yalnızca bekleyen iletinin şifresi sunucudaki ayrı bir
+# anahtarla saklanır ve ileti gidince (ya da vazgeçilince) kayıtla birlikte silinir.
+
+def _job_key():
+    from cryptography.fernet import Fernet
+    f = DATA / "schedule.key"
+    with _LOCK:
+        if not f.exists():
+            t = f.with_suffix(".tmp")
+            t.write_bytes(Fernet.generate_key())
+            t.chmod(0o600)
+            t.replace(f)
+    return Fernet(f.read_bytes())
+
+
+def job_file(jid):
+    d = DATA / "scheduled"
+    d.mkdir(exist_ok=True)
+    return d / f"{jid}.eml"
+
+
+def job_add(s, at, subject, frm, rcpt, bcc, raw):
+    jid = secrets.token_hex(12)
+    job_file(jid).write_bytes(raw)
+    q("INSERT INTO scheduled VALUES(?,?,?,'wait',?,?,?,?,?,'',?)", jid, s["user"], at, subject, frm, json.dumps(rcpt),
+      json.dumps(bcc), _job_key().encrypt(s["password"].encode()), int(time.time()))
+    return jid
+
+
+def jobs(user):
+    return [dict(r) for r in q("SELECT id, at, state, subject, rcpt, error FROM scheduled WHERE user=? ORDER BY at", user)]
+
+
+def job_take(where, *a, state):
+    """İşi tek seferde sahiplenir: gönderim ve iptal aynı iletiyi birlikte işleyemez."""
+    rows = q(f"UPDATE scheduled SET state=? WHERE {where} RETURNING *", state, *a)
+    return dict(rows[0]) if rows else None
+
+
+def job_password(job):
+    from cryptography.fernet import InvalidToken
+    try:
+        return _job_key().decrypt(job["secret"]).decode()
+    except InvalidToken:
+        return ""
+
+
+def job_state(jid, state, error="", at=None):
+    q("UPDATE scheduled SET state=?, error=?, at=COALESCE(?, at) WHERE id=?", state, error[:300], at, jid)
+
+
+def job_drop(jid):
+    q("DELETE FROM scheduled WHERE id=?", jid)
+    job_file(jid).unlink(missing_ok=True)
 
 
 # ---------------- gönderilmeyi bekleyen ekler ----------------

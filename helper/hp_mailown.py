@@ -328,8 +328,11 @@ submission inet n       -       n       -       -       smtpd
   -o smtpd_client_message_rate_limit=0
 {sub}pickup    unix  n       -       n       60      1       pickup
 cleanup   unix  n       -       n       -       0       cleanup
+  -o header_checks=pcre:/etc/postfix/hostpanel/incoming_headers
+  -o nested_header_checks=
 subclean  unix  n       -       n       -       0       cleanup
   -o header_checks=pcre:/etc/postfix/hostpanel/submission_headers
+  -o nested_header_checks=
 qmgr      unix  n       -       n       300     1       qmgr
 tlsmgr    unix  -       -       n       1000?   1       tlsmgr
 rewrite   unix  -       -       n       -       -       trivial-rewrite
@@ -515,7 +518,12 @@ SUB_HEADERS = """/^Received:.*\\(Authenticated sender:.*/ IGNORE
 /^X-Originating-IP:/ IGNORE
 /^User-Agent:/ IGNORE
 /^X-Mailer:/ IGNORE
+/^Authentication-Results[[:space:]]*:/ IGNORE
 """
+
+# Gelen iletideki doğrulama sonucu gönderenin iddiasıdır; yalnızca bizim Rspamd'nin sonradan eklediği başlık kalır
+# (milter'ın eklediği başlıklara header_checks uygulanmaz)
+IN_HEADERS = "/^Authentication-Results[[:space:]]*:/ IGNORE\n"
 
 RSPAMD_FILES = {
     # Soket yalnızca postfix'e açık: port olsaydı yerel bir süreç başkasının alan adıyla DKIM imzası attırabilirdi
@@ -689,6 +697,7 @@ def render_services(s):
     atomic(PF / "master.cf", MASTER_CF.format(sub=SUBMISSION))
     # pcre eklentisi ayrı pakettir; yoksa aynı kurallar regexp ile çalışır
     atomic(PFH / "submission_headers", SUB_HEADERS)
+    atomic(PFH / "incoming_headers", IN_HEADERS)
     t = (PF / "master.cf").read_text().replace("pcre:", "regexp:")
     atomic(PF / "master.cf", t)
     atomic(DC / "dovecot.conf", DOVECOT_CF.format(
@@ -862,7 +871,7 @@ def write_jail():
 def template_rev():
     """Ayar şablonlarının özeti; panel güncellemesiyle değişirse kurulu sistem yeniden yazılır."""
     import hashlib
-    parts = (MAIN_CF, SUBMISSION, MASTER_CF, DOVECOT_CF, SPAM_SIEVE, SUB_HEADERS, json.dumps(RSPAMD_FILES, sort_keys=True),
+    parts = (MAIN_CF, SUBMISSION, MASTER_CF, DOVECOT_CF, SPAM_SIEVE, SUB_HEADERS, IN_HEADERS, json.dumps(RSPAMD_FILES, sort_keys=True),
              F2B, F2B_FILTER, WEB_VHOST)
     return hashlib.sha256("\0".join(parts).encode()).hexdigest()[:16]
 
@@ -1458,6 +1467,28 @@ def queue_action(p):
 
 # ---------------- yedek ----------------
 
+def _webmail_copy():
+    """Kişi, takvim, not ve ayarların tutarlı kopyası; oturumlar ve planlı iletilerin şifreleri yedeğe girmez."""
+    import sqlite3
+    src, dst = Path("/var/lib/hostpanel-webmail/webmail.db"), STATE.parent / "webmail-yedek.db"
+    dst.unlink(missing_ok=True)
+    if not src.exists():
+        return None
+    a, b = sqlite3.connect(f"file:{src}?mode=ro", uri=True, timeout=30), sqlite3.connect(dst)
+    try:
+        os.chmod(dst, 0o600)
+        a.backup(b)
+        have = {r[0] for r in b.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        for t in have & {"sessions", "scheduled"}:
+            b.execute(f"DELETE FROM {t}")
+        b.commit()
+        b.execute("VACUUM")
+    finally:
+        a.close()
+        b.close()
+    return dst
+
+
 def backup(job, out_root, keep=3):
     """Kutular, durum ve DKIM anahtarları: <yedek>/_mail/mail-<zaman>.tar.gz"""
     if not load()["domains"] or not VMAIL.is_dir():
@@ -1472,16 +1503,19 @@ def backup(job, out_root, keep=3):
         raise HelperError("e-posta yedegi icin yeterli disk alani yok")
     f = out / f"mail-{time.strftime('%Y%m%d-%H%M%S')}.tar.gz"
     part = f.with_suffix(".part")
+    web = _webmail_copy()
     try:
         # 1: okunurken değişen dosya (posta gelmeye devam eder), kabul edilir
         rc, msg = run(["tar", "-czf", str(part), "-C", "/", "var/vmail", "var/lib/rspamd/dkim",
-                       str(STATE).lstrip("/")], timeout=7200)
+                       str(STATE).lstrip("/"), *([str(web).lstrip("/")] if web else [])], timeout=7200)
         if rc not in (0, 1):
             raise HelperError("e-posta yedegi alinamadi: " + msg[-300:])
         os.chmod(part, 0o600)
         os.replace(part, f)
     finally:
         part.unlink(missing_ok=True)
+        if web:
+            web.unlink(missing_ok=True)
     for old in sorted(out.glob("mail-*.tar.gz"), reverse=True)[keep:]:
         old.unlink()
     job.log(f"E-posta yedegi: {f.name} ({f.stat().st_size // MB} MB)")
@@ -1502,7 +1536,8 @@ def webmail_info(p):
     frm = [u] + sorted(a["address"] for a in s["aliases"]
                        if u in a["goto"] and a.get("active", True) and not a["address"].startswith("@"))
     r = next(r for r in usage(s, u.partition("@")[2])["boxes"] if r["box"] == u)
-    return {"name": b.get("name", ""), "from": frm, "sent_today": r["today"], "limit": r["limit"]}
+    return {"name": b.get("name", ""), "from": frm, "sent_today": r["today"], "limit": r["limit"],
+            "created": b.get("created", 0)}
 
 
 _PW_FAIL = {}

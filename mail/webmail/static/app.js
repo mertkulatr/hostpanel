@@ -1,10 +1,12 @@
 "use strict";
-/* Hostpanel webmail arayüzü. Sunucudan gelen metin yalnızca textContent ile yazılır; innerHTML sadece sunucunun
-   editor_html() süzgecinden geçmiş alıntı ve imzada kullanılır. İleti gövdesi ayrı, betiksiz çerçevededir. */
+/* Hostpanel webmail: ortak parçalar ve posta görünümü. Sunucudan gelen metin yalnızca textContent ile yazılır;
+   innerHTML sadece sunucunun editor_html() süzgecinden geçmiş alıntı ve imzada kullanılır. İleti gövdesi betiksiz çerçevededir. */
 const root = document.getElementById("root");
-const S = {me: null, folders: [], folder: "INBOX", page: 1, q: "", filter: "", list: null, sel: new Set(), msg: null, comp: null};
+const S = {me: null, folders: [], folder: "INBOX", page: 1, q: "", adv: {}, filter: "", list: null, sel: new Set(), last: 0, msg: null, comp: null, pending: null, events: [], tasks: [], jobs: 0};
+const POP = new URLSearchParams(location.search).has("pop");
 let poll = null, seq = 0;
 
+/* ---- ortak parçalar ---- */
 function h(tag, props, ...kids) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(props || {})) {
@@ -18,18 +20,58 @@ function h(tag, props, ...kids) {
   e.append(...kids.flat(9).filter(x => x != null && x !== false));
   return e;
 }
-function icon(n) {
+function icon(n, cls = "") {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), u = document.createElementNS(s.namespaceURI, "use");
-  s.setAttribute("class", "i"); s.setAttribute("aria-hidden", "true"); u.setAttribute("href", "#i-" + n); s.append(u);
+  s.setAttribute("class", "i " + cls); s.setAttribute("aria-hidden", "true"); u.setAttribute("href", "#i-" + n); s.append(u);
   return s;
 }
-const btn = (ic, text, on, cls = "ghost", title) =>
-  h("button", {type: "button", class: "btn " + cls, onclick: on, title: title || text, "aria-label": title || text}, ic && icon(ic), text && title !== text ? text : null);
-const ib = (ic, title, on, cls = "ghost") => btn(ic, "", on, cls, title);
-function toast(t, bad) {
-  const e = h("div", {class: "toast" + (bad ? " bad" : "")}, t);
+const btn = (ic, text, on, cls = "", title) =>
+  h("button", {type: "button", class: "btn " + cls, onclick: on, title: title || text, "aria-label": title || text}, ic && icon(ic), text ? h("span", {}, text) : null);
+const ib = (ic, title, on, cls = "") => btn(ic, "", on, "sq " + cls, title);
+/* Menü düğmesi: items çağrıldığında {t, ic, on, check, dot, off} listesi ("-" ayraç) döner */
+const mb = (ic, text, items, title, cls = "") => {
+  const b = btn(ic, text, () => menu(b, items()), cls + (text ? "" : " sq"), title); b.setAttribute("aria-haspopup", "menu");
+  if (text || !ic) b.append(icon("dn", "car")); return b;
+};
+const split = (main, items, title) => h("span", {class: "split"}, main, (() => { const b = btn("dn", "", () => menu(b, items()), "sq " + main.className.replace("btn", ""), title); b.setAttribute("aria-haspopup", "menu"); return b; })());
+let openMenu = null;
+function menu(at, items) {
+  const again = openMenu && openMenu.at === at; closeMenu(); if (again) return;
+  const el = h("div", {class: "menu", role: "menu"}, items.filter(Boolean).map(i => i === "-" ? h("hr") : h("button", {type: "button", role: "menuitem", disabled: i.off, onclick: () => { closeMenu(); i.on(); }},
+    h("i", {class: "ck"}, i.check ? icon("check") : i.ic ? icon(i.ic) : null), h("span", {}, i.t), i.dot ? h("i", {class: "dot k-" + i.dot}) : null)));
+  document.body.append(el);
+  const r = at.getBoundingClientRect ? at.getBoundingClientRect() : {left: at.x, bottom: at.y, top: at.y, right: at.x}, w = el.offsetWidth, hh = el.offsetHeight;
+  el.style.left = Math.max(6, Math.min(r.left, innerWidth - w - 6)) + "px";
+  el.style.top = (r.bottom + hh + 8 > innerHeight && r.top > hh ? r.top - hh - 2 : Math.max(6, Math.min(r.bottom + 2, innerHeight - hh - 6))) + "px";
+  openMenu = {el, at}; el.querySelector("button")?.focus({preventScroll: true});
+}
+function closeMenu() { if (openMenu) { openMenu.el.remove(); openMenu = null; } }
+addEventListener("mousedown", e => { if (openMenu && !openMenu.el.contains(e.target) && !(openMenu.at.contains && openMenu.at.contains(e.target))) closeMenu(); });
+addEventListener("blur", closeMenu); addEventListener("resize", closeMenu);
+addEventListener("keydown", e => {
+  if (!openMenu) return;
+  if (e.key === "Escape") { const a = openMenu.at; closeMenu(); a.focus?.(); e.stopPropagation(); }
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    const b = [...openMenu.el.querySelectorAll("button:not(:disabled)")], i = b.indexOf(document.activeElement);
+    b[(i + (e.key === "ArrowDown" ? 1 : b.length - 1)) % b.length].focus(); e.preventDefault();
+  }
+}, true);
+/* Pencere: içerik ve düğmeler; {t, cls, on} on() false dönerse açık kalır */
+function dialog(title, body, buttons, cls = "") {
+  const d = h("dialog", {class: "dlg " + cls, "aria-label": title, onclose: () => d.remove()});
+  const run = b => guard(async () => { if (!b.on || await b.on() !== false) d.close(); });
+  d.append(h("form", {onsubmit: e => { e.preventDefault(); const p = buttons.find(b => b.main); if (p) run(p)(); }}, h("header", {}, h("b", {}, title), ib("x", "Kapat", () => d.close(), "ghost")), h("div", {class: "in"}, body),
+    h("footer", {}, buttons.map(b => h("button", b.main ? {class: "btn " + (b.cls || "pri")} : {type: "button", class: "btn " + (b.cls || ""), onclick: run(b)}, b.t)))));
+  document.body.append(d); d.showModal(); d.querySelector("[autofocus],.in input,.in textarea,.in select")?.focus();
+  return d;
+}
+const sure = (text, yes, danger = true) => new Promise(ok => { let r = false; dialog("Onay", h("p", {}, text), [{t: "Vazgeç"}, {t: yes, main: true, cls: danger ? "dan" : "pri", on: () => { r = true; }}], "sm").addEventListener("close", () => ok(r)); });
+const ask = (title, value = "", hint = "") => new Promise(ok => { let r = null; const i = h("input", {value, required: true, "aria-label": title}); dialog(title, [i, hint && h("p", {class: "muted small"}, hint)], [{t: "Vazgeç"}, {t: "Tamam", main: true, on: () => { r = i.value.trim(); return !!r; }}], "sm").addEventListener("close", () => ok(r)); });
+function toast(t, bad, action) {
+  const e = h("div", {class: "toast" + (bad ? " bad" : "")}, h("span", {}, t), action && h("button", {type: "button", onclick: () => { e.remove(); action.on(); }}, action.t));
   document.getElementById("toasts").append(e);
-  setTimeout(() => e.remove(), bad ? 7000 : 3500);
+  if (!(action && action.keep)) setTimeout(() => e.remove(), bad ? 7000 : 3500);
+  return e;
 }
 async function api(path, data, raw) {
   const o = {headers: {"X-Webmail": "1"}, credentials: "same-origin"};
@@ -43,104 +85,151 @@ async function api(path, data, raw) {
   return j;
 }
 const guard = fn => async (...a) => { try { return await fn(...a); } catch (e) { if (!e.login) toast(e.message, true); } };
-const NAMES = {inbox: "Gelen Kutusu", drafts: "Taslaklar", sent: "Gönderilenler", archive: "Arşiv", junk: "Gereksiz", trash: "Çöp Kutusu"};
+const NAMES = {inbox: "Gelen Kutusu", drafts: "Taslaklar", sent: "Gönderilenler", archive: "Arşiv", junk: "Gereksiz E-posta", trash: "Çöp Kutusu"};
+const CATS = {red: "Kırmızı", blue: "Mavi", purple: "Mor", yellow: "Sarı", orange: "Turuncu", green: "Yeşil"};
+const catName = c => S.me.settings.cats[c] || CATS[c] + " kategori";
 const fname = f => NAMES[f.role] || f.name.split("/").pop();
 const roleOf = n => (S.folders.find(f => f.name === n) || {}).role || "";
-const size = b => b < 1024 ? b + " B" : b < 1048576 ? (b / 1024).toFixed(0) + " KB" : b < 1073741824 ? (b / 1048576).toFixed(1) + " MB" : (b / 1073741824).toFixed(1) + " GB";
+const size = b => b < 1024 ? b + " B" : b < 1048576 ? (b / 1024).toFixed(1).replace(".", ",") + " KB" : b < 1073741824 ? (b / 1048576).toFixed(1).replace(".", ",") + " MB" : (b / 1073741824).toFixed(1).replace(".", ",") + " GB";
 const who = p => p ? p.name || p.email : "(bilinmiyor)";
 const full = p => p.name ? `${p.name} <${p.email}>` : p.email;
 const addr = p => p.name ? `"${p.name.replace(/["\\]/g, "")}" <${p.email}>` : p.email;
+function avatar(p, cls = "") {
+  const t = who(p), k = (p && p.email) || t; let n = 0; for (const c of k) n = (n * 31 + c.codePointAt(0)) >>> 0;
+  return h("span", {class: `av c${n % 10} ${cls}`, "aria-hidden": "true"}, ([...t.replace(/^[^\p{L}\p{N}]+/u, "")][0] || "?").toLocaleUpperCase("tr"));
+}
 function when(ts, long) {
   if (!ts) return "";
   const d = new Date(ts * 1000), n = new Date();
   if (long) return d.toLocaleString("tr-TR", {dateStyle: "long", timeStyle: "short"});
   if (d.toDateString() === n.toDateString()) return d.toLocaleTimeString("tr-TR", {hour: "2-digit", minute: "2-digit"});
-  return d.toLocaleDateString("tr-TR", d.getFullYear() === n.getFullYear() ? {day: "numeric", month: "short"} : {day: "numeric", month: "short", year: "numeric"});
+  return d.toLocaleDateString("tr-TR", {day: "numeric", month: "2-digit", year: "numeric"});
 }
 function theme(t) { t === "light" || t === "dark" ? document.documentElement.dataset.theme = t : delete document.documentElement.dataset.theme; }
+const isDark = () => S.me.settings.theme === "dark" || (S.me.settings.theme !== "light" && matchMedia("(prefers-color-scheme:dark)").matches);
+const saveSettings = async d => { S.me.settings = (await api("/api/settings", d)).settings; theme(S.me.settings.theme); };
+const pickSel = (v, o, props = {}) => { const e = h("select", props, o.map(([k, t]) => h("option", {value: String(k)}, t))); e.value = String(v); return e; };
+const sw = (on, text, fn) => h("label", {class: "sw"}, h("input", {type: "checkbox", checked: on, onchange: fn}), h("i"), h("span", {}, text));
+const pickFile = accept => new Promise(ok => { const i = h("input", {type: "file", accept, onchange: () => ok(i.files[0])}); i.click(); });
+const store = {get: k => { try { return localStorage.getItem("wm-" + k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem("wm-" + k, v); } catch { /* kapalı olabilir */ } }};
 
 /* ---- giriş ---- */
 function login(msg) {
-  clearInterval(poll); S.me = null; S.comp = null; document.title = "Webmail";
+  clearInterval(poll); Object.assign(S, {me: null, comp: null, pending: null, list: null, msg: null, events: [], tasks: []}); S.sel.clear(); document.title = "Webmail"; closeMenu(); document.querySelectorAll("dialog").forEach(d => d.close());
   const err = h("div", {class: "err", role: "alert", hidden: !msg}, msg || "");
   const user = h("input", {type: "email", autocomplete: "username", required: true, name: "user"});
   const pw = h("input", {type: "password", autocomplete: "current-password", required: true, name: "password"});
-  const rem = h("input", {type: "checkbox"}), go = h("button", {class: "btn pri"}, "Giriş yap");
+  const rem = h("input", {type: "checkbox"}), go = h("button", {class: "btn pri"}, "Giriş Yap");
   root.replaceChildren(h("div", {class: "login"}, h("form", {onsubmit: async e => {
     e.preventDefault(); go.disabled = true; err.hidden = true;
     try { await api("/login", {user: user.value, password: pw.value, remember: rem.checked}); await start(); }
     catch (x) { err.textContent = x.message; err.hidden = false; go.disabled = false; pw.select(); }
   }}, h("img", {src: "/static/icon.svg", alt: ""}), h("h1", {}, "Webmail"), h("p", {class: "muted"}, "E-posta hesabınla giriş yap"), err,
-    h("label", {}, "E-posta adresi", user), h("label", {}, "Şifre", pw), h("label", {class: "ck"}, rem, "Bu cihazda oturumum açık kalsın"), go)));
+    h("label", {}, "E-posta adresi", user), h("label", {}, "Şifre", pw), h("label", {class: "sw"}, rem, h("i"), h("span", {}, "Beni hatırla")), go)));
   user.focus();
 }
 
 /* ---- iskelet ---- */
-let app, side, panes, listEl, readEl;
+const MODS = [["mail", "E-posta", "mail"], ["calendar", "Takvim", "cal"], ["contacts", "Kişiler", "users"], ["tasks", "Görevler", "task"], ["notes", "Notlar", "note"], ["settings", "Ayarlar", "settings"]];
+let app, side, panes, listEl, readEl, mods;
+const NEW = () => [{t: "E-posta", ic: "mail", on: () => compose({})}, {t: "Randevu", ic: "cal", on: () => eventForm({})}, {t: "Kişi", ic: "users", on: () => contactForm({})}, {t: "Görev", ic: "task", on: () => taskForm({})}, {t: "Not", ic: "note", on: () => noteForm({})}];
 async function start() {
   S.me = await api("/api/me"); theme(S.me.settings.theme);
-  const q = h("input", {type: "search", placeholder: "Ara (konu: kimden: kime: de yazabilirsin)", "aria-label": "Ara"});
-  side = h("nav", {class: "side", "aria-label": "Klasörler"}); panes = h("main", {class: "panes"});
-  listEl = h("section", {class: "list"}); readEl = h("section", {class: "read"});
-  app = h("div", {class: "app"}, h("header", {class: "top"},
-    btn("menu", "", () => app.classList.toggle("open"), "ghost menu", "Klasörler"),
-    h("div", {class: "brand"}, h("img", {src: "/static/icon.svg", alt: ""}), h("span", {}, "Webmail")),
-    h("form", {onsubmit: e => { e.preventDefault(); S.q = q.value.trim(); S.page = 1; S.filter = ""; if (isPage()) location.hash = "#/" + encodeURIComponent(S.folder); else { S.msg = null; load(); } }}, icon("search"), q),
-    h("span", {class: "who"}, S.me.user), ib("logout", "Çıkış", guard(async () => { await api("/logout", {}); login(); }))), side, panes);
-  S.search = q; root.replaceChildren(app);
+  side = h("nav", {class: "side", "aria-label": "Yan menü"}); panes = h("main", {class: "panes"});
+  listEl = h("section", {class: "list", "aria-label": "İletiler"}); readEl = h("section", {class: "read", "aria-label": "İleti"});
+  mods = h("nav", {class: "mods", "aria-label": "Bölümler"});
+  const neu = btn("plus", "Yeni", () => ({calendar: () => eventForm({}), contacts: () => contactForm({}), tasks: () => taskForm({}), notes: () => noteForm({})}[mod()] || (() => compose({})))(), "new");
+  const me = h("button", {type: "button", class: "me", title: S.me.user, "aria-label": "Hesap menüsü", onclick: () => menu(me, [
+    {t: S.me.user, ic: "mail", on: () => { location.hash = "#settings"; }}, "-", {t: isDark() ? "Açık temaya geç" : "Koyu temaya geç", ic: "moon", on: guard(() => saveSettings({theme: isDark() ? "light" : "dark"}))},
+    {t: "Kısayollar", ic: "keys", on: keysHelp}, {t: "Ayarlar", ic: "settings", on: () => { location.hash = "#settings"; }}, "-", {t: "Çıkış yap", ic: "logout", on: guard(async () => { if (S.pending) await S.pending.flush(); await api("/logout", {}); login(); })}])}, avatar({email: S.me.user, name: S.me.settings.name || S.me.user}));
+  app = h("div", {class: "app" + (POP ? " pop" : "") + (store.get("side") === "0" ? " noside" : "")}, h("header", {class: "top"},
+    ib("panel", "Yan menüyü aç / kapat", () => { if (matchMedia("(max-width:1000px)").matches) app.classList.toggle("open"); else store.set("side", app.classList.toggle("noside") ? "0" : "1"); }, "tb"), mods, split(neu, NEW, "Yeni öğe türü"), h("span", {class: "sp"}),
+    ib("keys", "Klavye kısayolları", keysHelp, "tb wide"), ib("search", "Gelişmiş arama", advanced, "tb"), me), side, panes);
+  root.replaceChildren(app); const w = store.get("list"); if (w) panes.style.setProperty("--list", w + "px");
   await loadFolders(); await route();
   clearInterval(poll); poll = setInterval(tick, 45000);
+  loadPim().catch(() => {});
 }
-const isPage = () => /^#(contacts|rules|settings)$/.test(location.hash);
+function mod() { const m = /^#(calendar|contacts|tasks|notes|settings)\b/.exec(location.hash); return m ? m[1] : "mail"; }
 async function tick() {
-  if (document.hidden || !S.me) return;
+  if (!S.me) return;
   try {
+    remind();
     const old = (S.folders.find(f => f.name === "INBOX") || {}).unseen || 0;
+    if (document.hidden && !S.me.settings.notify) return;
     await loadFolders();
     const now = (S.folders.find(f => f.name === "INBOX") || {}).unseen || 0;
-    if (now > old) toast("Yeni ileti geldi");
-    if (!isPage() && !S.sel.size && S.page === 1) await load(true);
+    if (now > old) notify("Yeni ileti", `Gelen kutunda ${now} okunmamış ileti var.`);
+    if (!document.hidden && mod() === "mail" && S.folder !== "~planned" && !S.sel.size && S.page === 1 && !openMenu) await load(true);
   } catch { /* bir sonraki turda yeniden denenir */ }
 }
+function notify(title, body) {
+  toast(title + (body ? ": " + body : ""));
+  if (S.me.settings.notify && document.hidden && "Notification" in window && Notification.permission === "granted") { const n = new Notification(title, {body, icon: "/static/icon.svg"}); n.onclick = () => { window.focus(); n.close(); }; }
+}
 async function loadFolders() {
-  S.folders = (await api("/api/folders")).folders; drawSide();
+  const [f, j] = await Promise.all([api("/api/folders"), api("/api/scheduled")]); S.folders = f.folders; S.jobs = j.jobs.length; S.jobsBad = j.jobs.some(x => x.state === "failed"); drawMods(); if (mod() === "mail") drawSide();
 }
+function drawMods() {
+  const inbox = S.folders.find(f => f.name === "INBOX"), n = inbox ? inbox.unseen : 0, cur = mod();
+  document.title = (n ? `(${n}) ` : "") + (S.msg && POP ? S.msg.subject : S.me.user);
+  mods.replaceChildren(...MODS.map(([k, t, ic]) => h("a", {href: k === "mail" ? "#/" + encodeURIComponent(S.folder) : "#" + k, class: k === cur ? "on" : "", title: t, "aria-current": k === cur ? "page" : null}, icon(ic), h("span", {}, t), k === "mail" && n ? h("b", {}, n > 99 ? "99+" : String(n)) : null)));
+}
+const quotaBar = () => { const m = S.me, q = m.quota, out = h("div", {class: "foot"});
+  if (m.limit) out.append(h("span", {class: m.sent_today >= m.limit * .8 ? "hot" : "", title: "Bugün gönderilen / günlük sınır (alıcı)"}, `Gönderim ${m.sent_today}/${m.limit}`));
+  if (q && q.total) out.append(h("span", {class: "sp"}), h("span", {class: q.used > q.total * .9 ? "hot" : "", title: `${size(q.used)} / ${size(q.total)}`}, `${size(q.used)} (%${Math.round(100 * q.used / q.total)})`)); return out; };
+const setSide = (...k) => side.replaceChildren(h("div", {class: "sidein"}, k), quotaBar());
+const closeSide = () => app.classList.remove("open");
 function drawSide() {
-  const cur = isPage() ? location.hash : S.folder, inbox = S.folders.find(f => f.name === "INBOX");
-  document.title = (inbox && inbox.unseen ? `(${inbox.unseen}) ` : "") + "Webmail";
-  const link = (href, ic, text, on, n, cls) => h("a", {href, class: (on ? "on " : "") + (cls || ""), title: text, onclick: () => app.classList.remove("open")}, icon(ic), h("span", {}, text), n ? h("b", {}, String(n)) : null);
-  const m = S.me, kids = [btn("plus", "Yeni ileti", () => compose({}), "pri")];
-  for (const f of S.folders) if (!f.noselect)
-    kids.push(link("#/" + encodeURIComponent(f.name), f.role || "folder", fname(f), f.name === cur, f.role === "drafts" ? f.total : ["trash", "sent"].includes(f.role) ? 0 : f.unseen, f.role ? "" : "d" + Math.min(3, f.name.split("/").length - 1)));
-  kids.push(btn("plus", "Yeni klasör", guard(async () => {
-    const n = prompt("Klasör adı (alt klasör için Üst/Alt):"); if (!n) return;
-    await api("/api/folders", {op: "create", name: n.trim()}); await loadFolders();
-  })), h("hr"), link("#contacts", "users", "Kişiler", cur === "#contacts"), link("#rules", "rules", "Kurallar ve otomatik yanıt", cur === "#rules"), link("#settings", "settings", "Ayarlar", cur === "#settings"));
-  const st = h("div", {class: "stat"});
-  if (m.quota && m.quota.total) st.append(`Depolama: ${size(m.quota.used)} / ${size(m.quota.total)}`, h("progress", {max: 100, value: Math.min(100, 100 * m.quota.used / m.quota.total)}));
-  if (m.limit) st.append(h("span", {class: m.sent_today >= m.limit * .8 ? "hot" : ""}, `Bugünkü gönderim: ${m.sent_today} / ${m.limit} alıcı`), h("progress", {max: m.limit, value: Math.min(m.limit, m.sent_today)}));
-  side.replaceChildren(...kids, st);
+  const shut = new Set((store.get("shut") || "").split("\n")), names = S.folders.map(f => f.name), top = side.querySelector(".sidein")?.scrollTop || 0;
+  const drop = f => ({ondragover: e => { if (S.drag && f.name !== S.folder) { e.preventDefault(); e.currentTarget.classList.add("drop"); } }, ondragleave: e => e.currentTarget.classList.remove("drop"), ondrop: e => { e.preventDefault(); e.currentTarget.classList.remove("drop"); if (S.drag) act("move", S.drag, {target: f.name}); }});
+  const row = f => {
+    const kids = names.some(n => n.startsWith(f.name + "/")), depth = f.role ? 0 : f.name.split("/").length - 1, n = f.role === "drafts" ? f.total : ["trash", "sent"].includes(f.role) ? 0 : f.unseen;
+    const a = h("a", {href: "#/" + encodeURIComponent(f.name), class: "d" + Math.min(4, depth) + (f.name === S.folder ? " on" : ""), title: f.name, onclick: closeSide, ...(f.noselect ? {} : drop(f)), oncontextmenu: e => { e.preventDefault(); menu({x: e.clientX, y: e.clientY}, folderMenu(f)); }},
+      kids && !f.role ? h("button", {type: "button", class: "tw", "aria-label": "Alt klasörler", onclick: e => { e.preventDefault(); e.stopPropagation(); shut.has(f.name) ? shut.delete(f.name) : shut.add(f.name); store.set("shut", [...shut].join("\n")); drawSide(); }}, icon(shut.has(f.name) ? "rt" : "dn")) : null,
+      h("span", {}, fname(f)), n ? h("b", {}, String(n)) : null);
+    return a;
+  };
+  const vis = f => !f.name.split("/").slice(0, -1).some((_, i, p) => shut.has(p.slice(0, i + 1).join("/")));
+  const sys = S.folders.filter(f => f.role), own = S.folders.filter(f => !f.role && vis(f)), cur = S.folders.find(f => f.name === S.folder);
+  setSide(h("div", {class: "bar"}, ib("plus", "Yeni klasör", newFolder), mb("dots", "", () => folderMenu(cur), "Klasör işlemleri")),
+    h("div", {class: "tree"}, sys.map(row), h("a", {href: "#/~planned", class: "d0" + (S.folder === "~planned" ? " on" : ""), onclick: closeSide}, h("span", {}, "Planlandı"), S.jobs ? h("b", {class: S.jobsBad ? "hotb" : ""}, String(S.jobs)) : null), own.length ? h("hr") : null, own.map(row)));
+  side.querySelector(".sidein").scrollTop = top;
 }
+const newFolder = guard(async () => { const n = await ask("Yeni klasör", "", "Alt klasör için Üst/Alt biçiminde yaz."); if (!n) return; await api("/api/folders", {op: "create", name: n}); await loadFolders(); });
+const folderMenu = f => [{t: "Yeni klasör", ic: "plus", on: newFolder}, f && {t: "Tümünü okundu yap", ic: "mail", off: !f.unseen, on: guard(async () => { await api("/api/action", {op: "read", all: true, folder: f.name}); await loadFolders(); if (f.name === S.folder) await load(true); })},
+  f && !f.role && {t: "Yeniden adlandır", ic: "drafts", on: guard(async () => { const n = await ask("Klasörün yeni adı", f.name); if (!n || n === f.name) return; await api("/api/folders", {op: "rename", name: f.name, to: n}); if (S.folder === f.name) location.hash = "#/" + encodeURIComponent(n); await loadFolders(); })},
+  f && f.role !== "trash" && {t: "Klasördekilerin tümünü sil", ic: "trash", off: !f.total, on: guard(async () => { const gone = ["junk", "drafts"].includes(f.role); if (!await sure(`"${fname(f)}" klasöründeki ${f.total} ileti ${gone ? "kalıcı olarak silinsin" : "çöp kutusuna taşınsın"} mi?`, "Tümünü sil")) return; await api("/api/action", {op: "delete", all: true, folder: f.name}); S.msg = null; await loadFolders(); if (f.name === S.folder) { nav(); await load(); } })},
+  f && ["trash", "junk"].includes(f.role) && {t: "Klasörü boşalt (kalıcı)", ic: "trash", off: !f.total, on: guard(async () => { if (!await sure(`"${fname(f)}" içindeki ${f.total} ileti kalıcı olarak silinsin mi?`, "Boşalt")) return; await api("/api/folders", {op: "empty", name: f.name}); S.msg = null; await loadFolders(); if (f.name === S.folder) { nav(); await load(); } })},
+  f && !f.role && {t: "Klasörü sil", ic: "trash", on: guard(async () => { if (!await sure(`"${f.name}" klasörü silinsin mi?`, "Sil")) return; await api("/api/folders", {op: "delete", name: f.name}); if (S.folder === f.name) location.hash = "#/INBOX"; await loadFolders(); })}];
 const route = guard(async () => {
   if (!S.me) return;
-  if (isPage()) { drawSide(); return ({"#contacts": contactsPage, "#rules": rulesPage, "#settings": settingsPage})[location.hash](); }
+  closeMenu(); drawMods(); const m = mod(); app.dataset.mod = m;
+  if (m !== "mail") { S.msg = null; panes.classList.remove("r"); return ({calendar: calendarPage, contacts: contactsPage, tasks: tasksPage, notes: notesPage, settings: settingsPage})[m](); }
   let [, f, uid] = location.hash.split("/");
   try { f = decodeURIComponent(f || "INBOX"); } catch { f = "INBOX"; }
   const same = f === S.folder && S.list && panes.contains(listEl);
-  if (f !== S.folder) { S.page = 1; S.q = ""; S.filter = ""; S.search.value = ""; }
+  if (f !== S.folder) { S.page = 1; S.q = ""; S.adv = {}; S.filter = ""; }
   S.folder = f; drawSide();
-  if (!panes.contains(listEl)) panes.replaceChildren(listEl, readEl);
-  if (!same) { S.sel.clear(); await load(); }
+  if (f === "~planned") return plannedPage();
+  if (!panes.contains(listEl)) panes.replaceChildren(listEl, h("div", {class: "grip", onmousedown: resize, title: "Genişliği ayarla"}), readEl);
+  panes.classList.toggle("nopv", !S.me.settings.preview);
+  if (!same && !POP) { S.sel.clear(); await load(); }
   if (uid) await open(+uid); else { S.msg = null; panes.classList.remove("r"); drawRead(); drawList(); }
 });
 window.addEventListener("hashchange", route);
 const nav = uid => { location.hash = "#/" + encodeURIComponent(S.folder) + (uid ? "/" + uid : ""); };
+function resize(e) {
+  e.preventDefault(); const x0 = e.clientX, w0 = listEl.offsetWidth; document.body.classList.add("dragging");
+  const mv = m => panes.style.setProperty("--list", Math.max(260, Math.min(panes.offsetWidth - 360, w0 + m.clientX - x0)) + "px");
+  addEventListener("mousemove", mv); addEventListener("mouseup", () => { removeEventListener("mousemove", mv); document.body.classList.remove("dragging"); store.set("list", listEl.offsetWidth); }, {once: true});
+}
 
 /* ---- liste ---- */
 async function load(quiet) {
-  const n = ++seq;
+  const n = ++seq, st = S.me.settings;
   if (!quiet) listEl.replaceChildren(h("div", {class: "empty"}, "Yükleniyor…"));
-  const r = await api("/api/messages?" + new URLSearchParams({folder: S.folder, page: S.page, q: S.q, filter: S.filter}));
+  const r = await api("/api/messages?" + new URLSearchParams({folder: S.folder, page: S.page, q: S.q, filter: S.filter, since: S.adv.since || "", before: S.adv.before || "", sort: st.sort, asc: st.asc ? 1 : 0}));
   if (n !== seq) return;
   S.list = r; S.page = r.page; S.sel = new Set([...S.sel].filter(u => r.messages.some(m => m.uid === u)));
   drawList(); if (!S.msg) drawRead();
@@ -148,236 +237,138 @@ async function load(quiet) {
 const act = guard(async (op, uids, extra) => {
   if (!uids.length) return;
   await api("/api/action", {op, uids, folder: S.folder, ...extra});
-  const gone = !["read", "unread", "flag", "unflag"].includes(op);
-  for (const m of S.list.messages) if (uids.includes(m.uid)) {
+  const rows = [...(S.list ? S.list.messages : []), ...(S.msg ? [S.msg] : [])];
+  for (const m of rows) if (uids.includes(m.uid)) {
     if (op === "read") m.seen = true; if (op === "unread") m.seen = false;
     if (op === "flag") m.flagged = true; if (op === "unflag") m.flagged = false;
+    if (op === "cat") m.cats = [...new Set([...m.cats, extra.cat])]; if (op === "uncat") m.cats = m.cats.filter(c => c !== extra.cat);
   }
-  if (gone) {
+  if (["read", "unread", "flag", "unflag", "cat", "uncat"].includes(op)) { drawList(); if (S.msg && uids.includes(S.msg.uid) && !["read", "unread"].includes(op)) drawMark(); }
+  else {
     toast({delete: "Silindi", archive: "Arşivlendi", spam: "Gereksiz olarak işaretlendi", notspam: "Gelen kutusuna taşındı", move: "Taşındı"}[op]);
-    S.sel.clear();
-    if (S.msg && uids.includes(S.msg.uid)) { S.msg = null; nav(); }
-    await load(true);
-  } else drawList();
+    let next = 0; const L = S.list ? S.list.messages : [];
+    if (S.msg && uids.includes(S.msg.uid)) { const i = L.findIndex(m => m.uid === S.msg.uid); next = (L.slice(i + 1).find(m => !uids.includes(m.uid)) || L.slice(0, Math.max(0, i)).reverse().find(m => !uids.includes(m.uid)) || {}).uid || 0; S.msg = null; if (POP) return window.close(); nav(matchMedia("(max-width:1000px)").matches ? 0 : next); }
+    S.sel.clear(); await load(true);
+  }
   loadFolders().catch(() => {});
 });
-function moveSel(getUids) {
-  const s = h("select", {"aria-label": "Klasöre taşı", onchange: () => { if (s.value) act("move", getUids(), {target: s.value}); s.value = ""; }},
-    h("option", {value: ""}, "Taşı…"), S.folders.filter(f => f.name !== S.folder && !f.noselect).map(f => h("option", {value: f.name}, f.role ? fname(f) : f.name)));
-  return s;
+const moveDlg = uids => { const s = h("select", {size: 12, "aria-label": "Klasör"}, S.folders.filter(f => f.name !== S.folder && !f.noselect).map(f => h("option", {value: f.name}, f.role ? fname(f) : f.name))); dialog("Klasöre taşı", s, [{t: "Vazgeç"}, {t: "Taşı", main: true, on: () => { if (!s.value) return false; act("move", uids, {target: s.value}); }}], "sm"); };
+const pickRows = uids => [...(S.list ? S.list.messages : []), ...(S.msg ? [S.msg] : [])].filter(m => uids.includes(m.uid));
+const getMsg = async uid => S.msg && S.msg.uid === uid && S.msg.folder === S.folder ? S.msg : api("/api/message?" + new URLSearchParams({folder: S.folder, uid}));
+const catMenu = uids => { const r = pickRows(uids); return [...Object.keys(CATS).map(c => { const all = r.length && r.every(m => m.cats.includes(c)); return {t: catName(c), dot: c, check: all, on: () => act(all ? "uncat" : "cat", uids, {cat: c})}; }), "-", {t: "Kategorileri yönet", ic: "tag", on: () => { location.hash = "#settings/cats"; }}]; };
+const markMenu = uids => { const r = pickRows(uids), fl = r.length && r.every(m => m.flagged), un = r.length && r.every(m => m.seen); return [{t: fl ? "Bayrağı kaldır" : "Bayrak", ic: "flag", on: () => act(fl ? "unflag" : "flag", uids)}, {t: un ? "Okunmadı olarak işaretle" : "Okundu olarak işaretle", ic: "mail", on: async () => { await act(un ? "unread" : "read", uids); }}, "-", ...catMenu(uids)]; };
+const senderOp = guard(async (m, op) => { const a = m.from[0]?.email; if (!a) return; if (op === "block" && !await sure(`${a} adresinden gelecek iletiler Gereksiz klasörüne taşınsın mı?`, "Engelle")) return; await api("/api/sender", {email: a, op}); toast(op === "trust" ? "Göndericiye güvenildi; görselleri otomatik gösterilir" : "Gönderici engellendi"); if (op === "trust" && S.msg) { S.msg.show = true; drawRead(); } });
+function msgMenu(uids) {
+  const one = uids.length === 1 ? pickRows(uids)[0] : null, junk = roleOf(S.folder) === "junk", u = one && one.uid, qs = one && "?" + new URLSearchParams({folder: S.folder, uid: u});
+  return [one && {t: "Yanıtla", ic: "reply", on: guard(async () => reply(await getMsg(u)))}, one && {t: "Tümünü yanıtla", ic: "all", on: guard(async () => reply(await getMsg(u), true))}, one && {t: "İlet", ic: "fwd", on: guard(async () => forward(await getMsg(u)))}, one && "-",
+    {t: "Taşı…", ic: "folder", on: () => moveDlg(uids)}, {t: "Arşivle", ic: "archive", on: () => act("archive", uids)}, ...markMenu(uids).slice(0, 2), {t: "Kategori…", ic: "tag", on: () => setTimeout(() => menu(menuAt(), catMenu(uids)))}, {t: junk ? "Spam değil" : "Spam", ic: "junk", on: () => act(junk ? "notspam" : "spam", uids)}, "-",
+    one && {t: "Göndericiye güven", ic: "shield", on: () => senderOp(one, "trust")}, one && {t: "Göndericiyi engelle", ic: "block", on: () => senderOp(one, "block")}, one && {t: "Filtre oluştur", ic: "rules", on: () => newFilter(one)}, one && {t: "Görev ekle", ic: "task", on: () => taskForm({title: one.subject, notes: `${one.from.map(full).join(", ")} · ${when(one.ts, true)}`})}, one && {t: "Randevu oluştur", ic: "cal", on: () => eventForm({title: one.subject, notes: `${one.from.map(full).join(", ")} · ${when(one.ts, true)}`})}, one && "-",
+    one && {t: "EML'yi indir", ic: "down", on: () => { location.href = "/api/raw" + qs; }}, one && {t: "Başlığı görüntüle", ic: "note", on: () => showHeaders(u)}, "-", {t: "Sil", ic: "trash", on: () => act("delete", uids)}];
+}
+let lastAt = {x: 100, y: 100}; addEventListener("mousedown", e => { lastAt = {x: e.clientX, y: e.clientY}; }, true); const menuAt = () => ({...lastAt});
+const showHeaders = guard(async uid => { const r = await api("/api/headers?" + new URLSearchParams({folder: S.folder, uid})); dialog("İleti başlıkları", h("pre", {class: "raw"}, r.text), [{t: "Kapat", main: true}], "lg"); });
+const FILTERS = [["", "Tümü"], ["unseen", "Okunmamış"], ["seen", "Okunmuş"], ["answered", "Yanıtlanmış"], ["unanswered", "Yanıtlanmamış"], ["flagged", "Bayraklı"], ["attach", "Ekli"]];
+const SORT = [["date", "Tarih"], ["from", "Gönderen"], ["subject", "Konu"], ["size", "Boyut"]];
+const refilter = guard(async f => { S.filter = f; S.page = 1; await load(); });
+const resort = guard(async d => { await saveSettings(d); S.page = 1; await load(); });
+function toggleSel(uid, e) {
+  const L = S.list.messages.map(m => m.uid);
+  if (e && e.shiftKey && S.last) { const [a, b] = [L.indexOf(S.last), L.indexOf(uid)].sort((x, y) => x - y); if (a >= 0) L.slice(a, b + 1).forEach(u => S.sel.add(u)); }
+  else S.sel.has(uid) ? S.sel.delete(uid) : S.sel.add(uid);
+  S.last = uid; drawList();
 }
 function drawList() {
-  if (!S.list) return;
-  const L = S.list, role = roleOf(S.folder), out = ["sent", "drafts"].includes(role), sel = () => [...S.sel], top = listEl.querySelector(".rows")?.scrollTop || 0;
-  const all = h("input", {type: "checkbox", "aria-label": "Hepsini seç", checked: L.messages.length > 0 && S.sel.size === L.messages.length, onchange: e => { S.sel = new Set(e.target.checked ? L.messages.map(m => m.uid) : []); drawList(); }});
-  const bar = h("div", {class: "bar"}, all);
-  if (S.sel.size) bar.append(h("b", {class: "small"}, S.sel.size + " seçili"), ib("mail", "Okundu yap", () => act("read", sel())), btn("", "Okunmadı", () => act("unread", sel())),
-    ib("star", "Yıldızla", () => act("flag", sel())), ib("archive", "Arşivle", () => act("archive", sel())),
-    role === "junk" ? btn("", "Gereksiz değil", () => act("notspam", sel())) : ib("junk", "Gereksiz", () => act("spam", sel())), ib("trash", "Sil", () => act("delete", sel()), "ghost dan"), moveSel(sel));
-  else {
-    bar.append(h("b", {}, S.q ? "Arama: " + S.q : fname(S.folders.find(f => f.name === S.folder) || {name: S.folder})), h("span", {class: "sp"}));
-    if (S.q) bar.append(ib("x", "Aramayı kapat", guard(async () => { S.q = S.search.value = ""; S.page = 1; await load(); })));
-    if (["trash", "junk"].includes(role) && L.total) bar.append(btn("", "Boşalt", guard(async () => {
-      if (!confirm("Bu klasördeki bütün iletiler kalıcı olarak silinsin mi?")) return;
-      await api("/api/folders", {op: "empty", name: S.folder}); S.msg = null; nav(); await load(); await loadFolders();
-    }), "ghost dan"));
-    if (!role) bar.append(ib("drafts", "Klasörü yeniden adlandır", guard(async () => {
-      const n = prompt("Yeni ad:", S.folder); if (!n || n === S.folder) return;
-      await api("/api/folders", {op: "rename", name: S.folder, to: n.trim()}); await loadFolders(); location.hash = "#/" + encodeURIComponent(n.trim());
-    })), ib("trash", "Klasörü sil", guard(async () => {
-      if (!confirm(S.folder + " klasörü silinsin mi?")) return;
-      await api("/api/folders", {op: "delete", name: S.folder}); await loadFolders(); location.hash = "#/INBOX";
-    })));
-    bar.append(h("select", {"aria-label": "Süz", value: S.filter, onchange: guard(async e => { S.filter = e.target.value; S.page = 1; await load(); })}, h("option", {value: ""}, "Hepsi"), h("option", {value: "unseen"}, "Okunmamış"), h("option", {value: "flagged"}, "Yıldızlı")),
-      ib("refresh", "Yenile", guard(async () => { await loadFolders(); await load(); })));
-    bar.querySelector("select").value = S.filter;
-  }
+  if (!S.list || POP) return;
+  const L = S.list, role = roleOf(S.folder), out = ["sent", "drafts"].includes(role), st = S.me.settings, uids = () => S.sel.size ? [...S.sel] : S.msg ? [S.msg.uid] : [], top = listEl.querySelector(".rows")?.scrollTop || 0;
+  const all = L.messages.map(m => m.uid), cur = S.folders.find(f => f.name === S.folder), find = S.q || S.adv.since || S.adv.before;
+  const old = listEl.querySelector(".find input"), showFind = S.findOpen || S.q;
+  const bar = h("div", {class: "bar"}, mb("", S.sel.size ? S.sel.size + " seçili" : "Seç", () => [{t: "Tümünü seç", on: () => { S.sel = new Set(all); drawList(); }}, {t: "Seçimi kaldır", off: !S.sel.size, on: () => { S.sel.clear(); drawList(); }}, "-", {t: "Okunmamışları seç", on: () => { S.sel = new Set(L.messages.filter(m => !m.seen).map(m => m.uid)); drawList(); }}, {t: "Bayraklıları seç", on: () => { S.sel = new Set(L.messages.filter(m => m.flagged).map(m => m.uid)); drawList(); }}], "Seç", S.sel.size ? "act" : ""), h("span", {class: "sp"}),
+    S.sel.size ? [ib("mail", "Okundu / okunmadı", () => { const r = pickRows(uids()); act(r.every(m => m.seen) ? "unread" : "read", uids()); }), ib("trash", "Sil", () => act("delete", uids()), "dan")] : [ib("search", "Ara", () => { S.findOpen = !showFind; drawList(); listEl.querySelector(".find input")?.focus(); }, showFind ? "act" : ""),
+      mb("sort", "", () => [...SORT.map(([k, t]) => ({t, check: st.sort === k, on: () => resort({sort: k})})), "-", {t: "Ters sıra", check: st.asc, on: () => resort({asc: !st.asc})}], "Sırala"),
+      mb("rules", "", () => [...FILTERS.map(([k, t]) => ({t, check: S.filter === k, on: () => refilter(k)})), "-", {t: "Kategorisiz", check: S.filter === "nocat", on: () => refilter("nocat")}, ...Object.keys(CATS).map(c => ({t: catName(c), dot: c, check: S.filter === "cat-" + c, on: () => refilter("cat-" + c)})), "-", {t: "Kategorileri yönet", ic: "tag", on: () => { location.hash = "#settings/cats"; }}], "Süz", S.filter ? "act" : "")],
+    mb("dots", "", () => [...(uids().length ? msgMenu(uids()) : []), "-", {t: "Yenile", ic: "refresh", on: guard(async () => { await loadFolders(); await load(); })}, ...folderMenu(cur).slice(1)], "İşlemler"));
+  const fi = h("input", {type: "search", value: old ? old.value : S.q, placeholder: "Ara… (konu: kimden: kime: metin:)", "aria-label": "Ara"});
   const rows = h("ul", {class: "rows"}, L.messages.map(m => {
-    const p = out ? m.to : m.from, open = () => role === "drafts" ? editDraft(m.uid) : nav(m.uid);
-    return h("li", {class: "row" + (m.seen ? "" : " un") + (S.msg && S.msg.uid === m.uid ? " on" : ""), tabIndex: 0, onclick: open, onkeydown: e => { if (e.key === "Enter" && e.target === e.currentTarget) open(); }},
-      h("input", {type: "checkbox", checked: S.sel.has(m.uid), "aria-label": "Seç", onclick: e => e.stopPropagation(), onchange: e => { e.target.checked ? S.sel.add(m.uid) : S.sel.delete(m.uid); drawList(); }}),
-      h("div", {class: "f"}, (out ? "Kime: " : "") + (p.length ? p.map(who).join(", ") : "—")),
-      h("div", {class: "t"}, m.attach ? icon("clip") : null, " ", m.answered ? "↩ " : "", when(m.ts)),
-      h("div", {class: "s"}, m.subject || "(konu yok)"),
-      h("button", {type: "button", class: "st" + (m.flagged ? " y" : ""), title: "Yıldız", "aria-label": "Yıldız", onclick: e => { e.stopPropagation(); act(m.flagged ? "unflag" : "flag", [m.uid]); }}, icon("star")),
-      h("div", {class: "p"}, m.preview));
+    const p = out ? m.to : m.from, on = S.sel.has(m.uid), open = () => role === "drafts" ? editDraft(m.uid) : nav(m.uid);
+    return h("li", {class: "row" + (m.seen ? "" : " un") + (S.msg && S.msg.uid === m.uid ? " on" : "") + (on ? " sel" : ""), tabIndex: 0, draggable: true, "data-uid": m.uid, onclick: e => e.ctrlKey || e.metaKey || e.shiftKey ? toggleSel(m.uid, e) : open(), onkeydown: e => { if (e.key === "Enter" && e.target === e.currentTarget) open(); },
+      ondragstart: e => { S.drag = on ? [...S.sel] : [m.uid]; e.dataTransfer.setData("text/plain", m.subject); e.dataTransfer.effectAllowed = "move"; }, ondragend: () => { S.drag = null; }, oncontextmenu: e => { e.preventDefault(); lastAt = {x: e.clientX, y: e.clientY}; menu({x: e.clientX, y: e.clientY}, msgMenu(on ? [...S.sel] : [m.uid])); }},
+      h("button", {type: "button", class: "pick", role: "checkbox", "aria-checked": String(on), "aria-label": "Seç", title: "Seç", onclick: e => { e.stopPropagation(); toggleSel(m.uid, e); }}, on ? h("span", {class: "av ok"}, icon("check")) : avatar(p[0])),
+      h("div", {class: "f"}, h("span", {}, (out && p.length ? "Alıcı: " : "") + (p.length ? p.map(who).join(", ") : out ? "(alıcı yok)" : "(bilinmiyor)")), h("time", {}, when(m.ts))),
+      h("div", {class: "s"}, m.priority === "high" ? h("b", {class: "pr", title: "Yüksek öncelik"}, "!") : null, m.answered ? icon("reply", "mut") : m.forwarded ? icon("fwd", "mut") : null, h("span", {}, m.subject || "(konu yok)")),
+      h("div", {class: "p"}, h("small", {class: "chip"}, size(m.size)), m.attach ? icon("clip", "mut") : null, m.cats.map(c => h("i", {class: "dot k-" + c, title: catName(c)})), h("span", {}, m.preview),
+        h("button", {type: "button", class: "fl" + (m.flagged ? " y" : ""), title: "Bayrak", "aria-label": "Bayrak", "aria-pressed": String(m.flagged), onclick: e => { e.stopPropagation(); act(m.flagged ? "unflag" : "flag", [m.uid]); }}, icon("flag"))));
   }));
-  const pg = d => guard(async () => { S.page += d; S.sel.clear(); await load(); });
-  listEl.replaceChildren(bar, L.messages.length ? rows : h("div", {class: "empty rows"}, S.q || S.filter ? "Eşleşen ileti yok." : "Bu klasör boş."),
-    L.pages > 1 ? h("div", {class: "bar"}, h("button", {class: "btn", disabled: L.page <= 1, onclick: pg(-1)}, "Önceki"), h("span", {class: "sp small muted"}, `${L.page} / ${L.pages} · ${L.total} ileti`), h("button", {class: "btn", disabled: L.page >= L.pages, onclick: pg(1)}, "Sonraki")) : "");
+  const pg = d => guard(async () => { S.page += d; S.sel.clear(); await load(); }), clear = guard(async () => { S.q = ""; S.adv = {}; S.filter = ""; S.findOpen = false; S.page = 1; await load(); });
+  listEl.replaceChildren(bar, showFind ? h("form", {class: "find", onsubmit: guard(async e => { e.preventDefault(); S.q = fi.value.trim(); S.page = 1; await load(); })}, icon("search"), fi) : "", find || S.filter ? h("div", {class: "crumb"}, h("span", {}, `${L.total} sonuç` + (S.filter ? " · " + ((FILTERS.find(f => f[0] === S.filter) || [])[1] || (S.filter === "nocat" ? "Kategorisiz" : catName(S.filter.slice(4)))) : "") + (S.q ? " · " + S.q : "")), h("button", {type: "button", class: "lnk", onclick: clear}, "Temizle")) : "",
+    L.messages.length ? rows : h("div", {class: "empty rows"}, icon("mail", "big"), h("p", {}, find || S.filter ? "Eşleşen ileti yok." : "Bu klasör boş.")),
+    h("div", {class: "foot"}, L.pages > 1 ? [ib("lt", "Önceki sayfa", pg(-1), "ghost" + (L.page <= 1 ? " off" : "")), h("span", {}, `${L.page}/${L.pages}`), ib("rt", "Sonraki sayfa", pg(1), "ghost" + (L.page >= L.pages ? " off" : ""))] : null, h("span", {class: "sp"}), h("span", {}, `${cur ? cur.unseen : 0} okunmamış / ${L.total} öğe`)));
   rows.scrollTop = top;
+}
+function advanced() {
+  const i = (n, t = "text") => h("input", {type: t, "aria-label": n}), f = {from: i("Kimden"), to: i("Kime"), subject: i("Konu"), body: i("Metin")}, a = i("Başlangıç", "date"), b = i("Bitiş", "date");
+  const fo = h("select", {}, S.folders.filter(x => !x.noselect).map(x => h("option", {value: x.name}, x.role ? fname(x) : x.name))), fl = pickSel("", FILTERS); fo.value = S.folders.some(x => x.name === S.folder) ? S.folder : "INBOX";
+  dialog("Gelişmiş arama", h("div", {class: "two"}, h("label", {}, "Klasör", fo), h("label", {}, "Durum", fl), h("label", {}, "Kimden", f.from), h("label", {}, "Kime", f.to), h("label", {}, "Konu", f.subject), h("label", {}, "İleti metni", f.body), h("label", {}, "Şu tarihten sonra", a), h("label", {}, "Şu tarihten önce", b)), [{t: "Vazgeç"}, {t: "Ara", main: true, on: async () => {
+    const q = Object.entries(f).filter(([, e]) => e.value.trim()).map(([k, e]) => `${k}:"${e.value.trim().replace(/"/g, "")}"`).join(" "), go = {q, adv: {since: a.value, before: b.value}, filter: fl.value, page: 1};
+    S.folder = fo.value; Object.assign(S, go); S.msg = null; S.list = null; const t = "#/" + encodeURIComponent(fo.value); if (location.hash === t) await route(); else location.hash = t;
+  }}]);
 }
 
 /* ---- okuma ---- */
 async function open(uid) {
-  const m = await api("/api/message?" + new URLSearchParams({folder: S.folder, uid}));
-  S.msg = m; m.show = S.me.settings.images;
-  const r = S.list && S.list.messages.find(x => x.uid === uid);
-  if (r && !r.seen) { r.seen = true; const f = S.folders.find(x => x.name === S.folder); if (f && f.unseen) f.unseen--; drawSide(); }
-  panes.classList.add("r"); drawList(); drawRead();
+  const m = await api("/api/message?" + new URLSearchParams({folder: S.folder, uid})), r = S.list && S.list.messages.find(x => x.uid === uid);
+  S.msg = m; m.show = S.me.settings.images || m.trusted; m.flagged = m.flags.includes("\\flagged"); m.seen = true;
+  if (r && !r.seen) { r.seen = true; const f = S.folders.find(x => x.name === S.folder); if (f && f.unseen) f.unseen--; drawSide(); drawMods(); }
+  panes.classList.add("r"); drawList(); drawRead(); if (POP) drawMods();
+  listEl.querySelector(".row.on")?.scrollIntoView({block: "nearest"});
+}
+const step = d => { if (!S.list || !S.msg) return; const L = S.list.messages, i = L.findIndex(m => m.uid === S.msg.uid) + d; if (L[i]) nav(L[i].uid); };
+function drawMark() {
+  const m = S.msg, el = readEl.querySelector(".marks"); if (!el) return;
+  el.replaceChildren(...m.cats.map(c => h("span", {class: "cat k-" + c}, catName(c))), h("button", {type: "button", class: "fl" + (m.flagged ? " y" : ""), title: "Bayrak", "aria-label": "Bayrak", onclick: () => act(m.flagged ? "unflag" : "flag", [m.uid])}, icon("flag")));
 }
 function drawRead() {
   const m = S.msg;
-  if (!m) return readEl.replaceChildren(h("div", {class: "empty"}, "Okumak için bir ileti seç."));
-  const qs = o => "?" + new URLSearchParams({folder: m.folder, uid: m.uid, ...o}), junk = roleOf(m.folder) === "junk";
-  const fr = h("iframe", {class: "frame", title: "İleti içeriği", sandbox: "allow-same-origin allow-popups allow-popups-to-escape-sandbox", src: "/api/view" + qs({images: m.show ? 1 : 0})});
+  if (!m) return readEl.replaceChildren(h("div", {class: "empty"}, icon("mail", "big"), h("p", {}, "Okumak için bir ileti seç.")));
+  const qs = o => "?" + new URLSearchParams({folder: m.folder, uid: m.uid, ...o}), junk = roleOf(m.folder) === "junk", u = [m.uid];
+  const fr = h("iframe", {class: "frame", title: "İleti içeriği", sandbox: "allow-same-origin allow-popups allow-popups-to-escape-sandbox", src: "/api/view" + qs({images: m.show ? 1 : 0, text: m.astext ? 1 : 0})});
   const fit = () => { try { fr.style.height = Math.max(120, fr.contentDocument.documentElement.scrollHeight + 6) + "px"; } catch { fr.style.height = "70vh"; } };
-  fr.addEventListener("load", () => { fit(); fr.contentDocument?.querySelectorAll("img").forEach(i => i.addEventListener("load", fit)); });
+  fr.addEventListener("load", () => { fit(); fr.contentDocument?.querySelectorAll("img").forEach(i => i.addEventListener("load", fit)); fr.contentDocument?.addEventListener("mousedown", closeMenu); });
   addEventListener("resize", fit, {signal: (drawRead.ctl?.abort(), drawRead.ctl = new AbortController()).signal});
-  const line = (t, ps) => ps.length ? h("div", {class: "small muted"}, t + ": " + ps.map(full).join(", ")) : null;
-  readEl.replaceChildren(h("div", {class: "bar"}, ib("back", "Listeye dön", () => nav(), "ghost only-m"), btn("reply", "Yanıtla", () => reply(m)), ib("all", "Tümünü yanıtla", () => reply(m, true)), ib("fwd", "İlet", () => forward(m)),
-      h("span", {class: "sp"}), ib("archive", "Arşivle", () => act("archive", [m.uid])), junk ? btn("", "Gereksiz değil", () => act("notspam", [m.uid])) : ib("junk", "Gereksiz", () => act("spam", [m.uid])),
-      ib("mail", "Okunmadı yap", async () => { await act("unread", [m.uid]); nav(); }), ib("trash", "Sil", () => act("delete", [m.uid]), "ghost dan"), moveSel(() => [m.uid])),
-    h("article", {class: "msg"}, h("h1", {}, m.subject || "(konu yok)"),
-      h("div", {class: "meta"}, h("div", {class: "av", "aria-hidden": "true"}, (who(m.from[0])[0] || "?").toLocaleUpperCase("tr")),
-        h("div", {}, h("b", {}, m.from[0]?.name || m.from[0]?.email || "(bilinmiyor)"), " ", h("span", {class: "muted"}, m.from[0]?.name ? `<${m.from[0].email}>` : ""),
-          line("Kime", m.to), line("Bilgi", m.cc), line("Yanıt adresi", m.reply_to.filter(a => a.email !== m.from[0]?.email)),
-          h("div", {}, ["spf", "dkim", "dmarc"].filter(k => m.auth[k]).map(k => h("span", {class: "tag " + (m.auth[k] === "pass" ? "ok" : m.auth[k] === "fail" ? "bad" : ""), title: "Gönderen doğrulaması"}, k.toUpperCase() + ": " + ({pass: "geçti", fail: "başarısız", none: "yok"}[m.auth[k]] || m.auth[k]))))),
-        h("div", {class: "small muted"}, when(m.ts, true), h("br"), h("a", {href: "/api/raw" + qs({}), download: ""}, "Kaynağı indir"))),
-      m.auth.dmarc === "fail" ? h("div", {class: "note"}, "Bu iletinin gerçekten yazan adresten geldiği doğrulanamadı. Bağlantılara ve isteklere dikkat et.") : null,
-      m.blocked && !m.show ? h("div", {class: "note"}, "Gizliliğin için uzak görseller yüklenmedi.", btn("", "Görselleri göster", () => { m.show = true; drawRead(); }, "")) : null,
-      m.attachments.length ? h("div", {class: "files"}, m.attachments.map(a => h("a", {class: "btn", href: "/api/attachment" + qs({part: a.part}), download: ""}, icon("down"), h("span", {}, a.name), h("small", {class: "muted"}, size(a.size))))) : null, fr));
-  readEl.scrollTop = 0;
+  const person = p => h("button", {type: "button", class: "lnk", title: full(p), onclick: e => menu(e.currentTarget, [{t: p.email, ic: "mail", on: () => compose({to: addr(p)})}, {t: "Kişilere ekle", ic: "users", on: () => contactForm({email: p.email, name: p.name})}, {t: "Bu adresle ara", ic: "search", on: guard(async () => { S.q = p.email; S.page = 1; nav(); await load(); })}])}, who(p));
+  const line = (t, ps) => ps.length ? h("div", {}, h("span", {class: "muted"}, t + " "), ps.map((p, i) => [i ? ", " : null, person(p)])) : null;
+  const A = m.auth, good = A.dmarc === "pass" || (A.dkim === "pass" && A.spf === "pass"), ics = m.attachments.filter(a => /\.ics$/i.test(a.name) || a.type === "text/calendar");
+  readEl.replaceChildren(h("div", {class: "bar"}, ib("back", "Listeye dön", () => nav(), "only-m"), split(btn("", "Yanıtla", () => reply(m)), () => [{t: "Yanıtla", ic: "reply", on: () => reply(m)}, {t: "Tümünü yanıtla", ic: "all", on: () => reply(m, true)}, {t: "İlet", ic: "fwd", on: () => forward(m)}], "Yanıt seçenekleri"),
+      btn("", "Sil", () => act("delete", u), "dan"), split(btn("", junk ? "Spam değil" : "Spam", () => act(junk ? "notspam" : "spam", u)), () => [{t: "Spam", on: () => act("spam", u), off: junk}, {t: "Spam değil", on: () => act("notspam", u), off: m.folder === "INBOX"}, "-", {t: "Göndericiyi engelle", ic: "block", on: () => senderOp(m, "block")}], "Spam seçenekleri"),
+      mb("", "İşaretle", () => markMenu(u), "İşaretle", "wide"), mb("dots", "", () => [{t: "Yazdır", ic: "print", on: () => print()}, {t: "HTML olarak görüntüle", check: !m.astext, on: () => { m.astext = false; drawRead(); }}, {t: "Metin olarak görüntüle", check: !!m.astext, on: () => { m.astext = true; drawRead(); }}, "-", ...msgMenu(u).slice(4)], "İşlemler"), h("span", {class: "sp"}),
+      POP ? null : [ib("up", "Önceki ileti", () => step(-1), "wide"), ib("dn", "Sonraki ileti", () => step(1), "wide"), ib("pop", "Yeni pencerede aç", () => window.open("/?pop=1" + location.hash, "_blank", "width=900,height=720"), "wide")]),
+    h("article", {class: "msg"}, h("div", {class: "subj"}, h("h1", {}, m.priority === "high" ? h("b", {class: "pr", title: "Yüksek öncelik"}, "! ") : null, m.subject || "(konu yok)"), h("div", {class: "marks"})),
+      h("div", {class: "meta"}, avatar(m.from[0], "lg"),
+        h("div", {}, h("div", {}, h("span", {class: "muted"}, "Gönderen "), m.from.map(person), m.from[0]?.name ? h("span", {class: "muted"}, ` <${m.from[0].email}>`) : null, " ", h("span", {class: "auth " + (good ? "ok" : A.dmarc === "fail" ? "bad" : ""), title: `Gönderen doğrulaması — SPF: ${A.spf || "yok"}, DKIM: ${A.dkim || "yok"}, DMARC: ${A.dmarc || "yok"}`}, icon("shield"))),
+          line("Alıcı", m.to), line("Bilgi", m.cc), line("Yanıt adresi", m.reply_to.filter(a => a.email !== m.from[0]?.email))), h("time", {}, when(m.ts, true))),
+      A.dmarc === "fail" ? h("div", {class: "note bad"}, "Bu iletinin gerçekten yazan adresten geldiği doğrulanamadı. Bağlantılara ve isteklere dikkat et.") : null,
+      m.receipt ? h("div", {class: "note"}, "Gönderen okundu bilgisi istemiş. Gizliliğin için otomatik gönderilmez.") : null,
+      m.blocked && !m.show && !m.astext ? h("div", {class: "note"}, h("span", {}, "Gizliliğin için uzak görseller yüklenmedi."), btn("", "Görselleri göster", () => { m.show = true; drawRead(); }), btn("", "Göndericiye güven", () => senderOp(m, "trust"))) : null,
+      m.attachments.length ? h("div", {class: "files"}, m.attachments.map(a => h("a", {class: "btn", href: "/api/attachment" + qs({part: a.part}), download: ""}, icon("down"), h("span", {}, a.name), h("small", {class: "muted"}, size(a.size)))), ics.map(a => btn("cal", "Takvime ekle", guard(async () => { const t = await (await fetch("/api/attachment" + qs({part: a.part}))).text(); await importText("event", t); })))) : null, fr));
+  drawMark(); readEl.scrollTop = 0;
 }
 
-/* ---- yazma ---- */
-const re = (p, s) => new RegExp("^\\s*" + p + "\\s*:", "i").test(s) ? s : p + ": " + s;
-function fromFor(m) { const all = [...m.to, ...m.cc].map(a => a.email.toLowerCase()); return S.me.from.find(f => all.includes(f)) || S.me.user; }
-function quoteBox(m, head) {
-  const b = h("blockquote"); b.innerHTML = m.quote;
-  return [h("p", {}, h("br")), h("p", {}, head), b];
+/* ---- planlı iletiler ---- */
+async function plannedPage() {
+  const {jobs} = await api("/api/scheduled"); S.jobs = jobs.length;
+  const op = (j, o) => guard(async () => { if (o === "delete" && !await sure("Bu planlı ileti silinsin mi?", "Sil")) return; const r = await api("/api/scheduled", {id: j.id, op: o}); await loadFolders(); if (o === "edit") { const d = S.folders.find(f => f.role === "drafts"); S.folder = d.name; await editDraft(r.uid); location.hash = "#/" + encodeURIComponent(d.name); } else { toast(o === "now" ? "Birkaç saniye içinde gönderilecek" : "Silindi"); await plannedPage(); } });
+  page(h("h2", {}, "Planlanan iletiler"), jobs.length ? h("div", {class: "tbl"}, h("table", {}, h("thead", {}, h("tr", {}, ["Gönderim zamanı", "Alıcı", "Konu", "Durum", ""].map(t => h("th", {}, t)))), h("tbody", {}, jobs.map(j => h("tr", {}, h("td", {}, when(j.at, true)), h("td", {}, j.rcpt.join(", ")), h("td", {}, j.subject || "(konu yok)"), h("td", {class: j.state === "failed" ? "hot" : ""}, {wait: j.error ? "Yeniden denenecek: " + j.error : "Bekliyor", sending: "Gönderiliyor", held: "Taşınıyor", failed: j.error}[j.state]), h("td", {}, ib("sent", "Şimdi gönder", op(j, "now")), ib("drafts", "Düzenle (Taslaklara al)", op(j, "edit")), ib("trash", "Sil", op(j, "delete"), "dan"))))))) : blank("clock", "Planlandı", "Zamanı gelince gönderilecek ileti yok. Yazarken Gönder'in yanındaki oktan planlayabilirsin."));
 }
-function reply(m, all) {
-  const mine = new Set(S.me.from), base = m.reply_to.length ? m.reply_to : m.from, own = m.from.some(a => mine.has(a.email.toLowerCase()));
-  const to = own ? m.to : base, seen = new Set([...mine, ...to.map(a => a.email.toLowerCase())]);
-  const cc = all ? [...(own ? [] : m.to), ...m.cc].filter(a => { const e = a.email.toLowerCase(); if (seen.has(e)) return false; seen.add(e); return true; }) : [];
-  compose({title: "Yanıtla", from: fromFor(m), to: to.map(addr).join(", "), cc: cc.map(addr).join(", "), subject: re("Re", m.subject), in_reply_to: m.message_id, references: m.references,
-    source: {folder: m.folder, uid: m.uid, kind: "reply"}, body: quoteBox(m, `${when(m.ts, true)} tarihinde ${m.from[0] ? full(m.from[0]) : ""} yazdı:`)});
-}
-const forward = guard(async m => {
-  const files = m.attachments.length ? (await api("/api/upload/from", {folder: m.folder, uid: m.uid})).files : [];
-  compose({title: "İlet", from: fromFor(m), subject: re("Fwd", m.subject), files, source: {folder: m.folder, uid: m.uid, kind: "forward"},
-    body: quoteBox(m, `İletilen ileti · Kimden: ${m.from.map(full).join(", ")} · Tarih: ${when(m.ts, true)} · Konu: ${m.subject} · Kime: ${m.to.map(full).join(", ")}`)});
-});
-const editDraft = guard(async uid => {
-  const m = await api("/api/message?" + new URLSearchParams({folder: S.folder, uid}));
-  const files = m.attachments.length ? (await api("/api/upload/from", {folder: m.folder, uid})).files : [];
-  const b = h("div"); b.innerHTML = m.quote; const refs = m.references.split(" ");
-  compose({title: "Taslak", from: m.from[0]?.email.toLowerCase(), to: m.to.map(addr).join(", "), cc: m.cc.map(addr).join(", "), bcc: m.bcc.map(addr).join(", "), subject: m.subject, files, draft: uid,
-    in_reply_to: refs.at(-1) || "", references: m.references, plain: !m.html ? m.text : null, body: [...b.childNodes], nosig: true});
-});
-function compose(o) {
-  if (S.comp && !S.comp.closeOk()) return;
-  app.classList.remove("open");
-  const files = [...(o.files || [])]; let draft = o.draft || 0, dirty = false, busy = false, saving = null, plain = o.plain != null, timer = null, closed = false;
-  const mark = () => { dirty = true; clearTimeout(timer); timer = setTimeout(() => save().catch(() => {}), 6000); };
-  const inp = (v, n) => h("input", {value: v || "", oninput: mark, "aria-label": n, autocomplete: "off"});
-  const to = inp(o.to, "Kime"), cc = inp(o.cc, "Bilgi"), bcc = inp(o.bcc, "Gizli"), subj = inp(o.subject, "Konu");
-  const from = h("select", {"aria-label": "Kimden", onchange: mark}, S.me.from.map(f => h("option", {value: f}, f))); from.value = S.me.from.includes(o.from) ? o.from : S.me.user;
-  const state = h("span", {class: "muted small"}), fl = h("div", {class: "files"});
-  const ed = h("div", {class: "ed", contentEditable: "true", role: "textbox", "aria-label": "İleti", "aria-multiline": "true", oninput: mark, onpaste: e => {
-    if (e.clipboardData.files.length) { e.preventDefault(); add(e.clipboardData.files); return; }
-    e.preventDefault(); document.execCommand("insertText", false, e.clipboardData.getData("text/plain"));
-  }}), ta = h("textarea", {class: "ed", oninput: mark, "aria-label": "İleti", hidden: true});
-  const sig = !o.nosig && S.me.settings.signature ? h("div") : null; if (sig) sig.innerHTML = S.me.settings.signature;
-  ed.append(...(o.nosig ? [] : [h("p", {}, h("br"))]), ...(sig ? [h("div", {}, "-- "), sig] : []), ...(o.body || []));
-  const cmd = (c, v) => () => { ed.focus(); document.execCommand(c, false, v); mark(); };
-  const tools = h("div", {class: "tools"}, [["B", "Kalın", "bold"], ["I", "Eğik", "italic"], ["U", "Altı çizili", "underline"], ["S", "Üstü çizili", "strikeThrough"], ["•", "Liste", "insertUnorderedList"], ["1.", "Numaralı liste", "insertOrderedList"], ["❝", "Alıntı", "formatBlock", "blockquote"], ["T×", "Biçimi temizle", "removeFormat"]].map(([t, n, c, v]) => {
-    const b = h("button", {type: "button", class: "btn ghost", title: n, "aria-label": n, onclick: cmd(c, v)}, t); b.addEventListener("mousedown", e => e.preventDefault()); return b; }),
-    h("button", {type: "button", class: "btn ghost", onmousedown: e => e.preventDefault(), onclick: () => { const u = prompt("Bağlantı adresi:", "https://"); if (u && /^(https?:|mailto:)/i.test(u)) cmd("createLink", u)(); }}, "Bağlantı"));
-  const mode = btn("", "Düz metin", () => setPlain(!plain));
-  function setPlain(p, keep) {
-    if (p && !keep) ta.value = ed.innerText; if (!p && !keep) { ed.textContent = ""; ta.value.split("\n").forEach(l => ed.append(h("div", {}, l || h("br")))); }
-    plain = p; ed.hidden = tools.hidden = p; ta.hidden = !p; mode.textContent = p ? "Biçimli" : "Düz metin";
-  }
-  if (plain) ta.value = o.plain;
-  const drawFiles = () => fl.replaceChildren(...files.map(f => h("span", {class: "btn"}, icon("clip"), h("span", {}, f.name), h("small", {class: "muted"}, f.token ? size(f.size) : "yükleniyor…"), f.token ? ib("x", "Eki kaldır", () => { files.splice(files.indexOf(f), 1); drawFiles(); mark(); api("/api/upload/delete", {token: f.token}).catch(() => {}); }) : null)));
-  const add = guard(async list => {
-    for (const x of [...list]) {
-      if (files.reduce((a, f) => a + f.size, 0) + x.size > S.me.max_attach) throw new Error("Ekler toplamda en fazla 25 MB olabilir.");
-      const f = {name: x.name || "ek", size: x.size}; files.push(f); drawFiles();
-      try { const d = new FormData(); d.append("file", x, f.name); Object.assign(f, await api("/api/upload", undefined, d)); mark(); } catch (e) { files.splice(files.indexOf(f), 1); throw e; } finally { drawFiles(); }
-    }
-  });
-  const data = () => ({from: from.value, to: to.value, cc: cc.value, bcc: bcc.value, subject: subj.value, plain, text: plain ? ta.value : "", html: plain ? "" : ed.innerHTML,
-    attachments: files.filter(f => f.token).map(f => f.token), in_reply_to: o.in_reply_to, references: o.references, source: o.source, draft});
-  async function save() {
-    clearTimeout(timer); if (saving) await saving.catch(() => {});
-    if (!dirty || busy || closed) return;
-    dirty = false; state.textContent = "Kaydediliyor…";
-    saving = api("/api/draft", data()).then(r => { draft = r.uid; state.textContent = "Taslak kaydedildi"; }, e => { dirty = true; state.textContent = "Taslak kaydedilemedi"; throw e; });
-    try { await saving; } finally { saving = null; }
-  }
-  const close = () => { closed = true; clearTimeout(timer); box.remove(); S.comp = null; loadFolders().catch(() => {}); if (roleOf(S.folder) === "drafts" && !isPage()) load(true).catch(() => {}); };
-  const send = guard(async () => {
-    if (files.some(f => !f.token)) return toast("Ekler hâlâ yükleniyor.", true);
-    if (!subj.value.trim() && !confirm("Konu boş. Yine de gönderilsin mi?")) return;
-    if (busy) return; busy = true; go.disabled = true; clearTimeout(timer); state.textContent = "Gönderiliyor…";
-    try {
-      if (saving) await saving.catch(() => {});
-      const r = await api("/api/send", data()); toast(r.warning || "Gönderildi", !!r.warning); close(); S.me = {...S.me, ...await api("/api/me")}; drawSide();
-    } catch (e) { state.textContent = ""; dirty = true; throw e; } finally { busy = false; go.disabled = false; }
-  });
-  const go = h("button", {type: "button", class: "btn pri", onclick: send}, icon("sent"), "Gönder");
-  const pick = h("input", {type: "file", multiple: true, hidden: true, onchange: () => { add(pick.files).then(() => { pick.value = ""; }); }});
-  const fld = (n, el, x) => h("div", {class: "fld"}, h("span", {}, n), el, x);
-  const fcc = fld("Bilgi", cc), fbcc = fld("Gizli", bcc); fcc.hidden = !o.cc; fbcc.hidden = !o.bcc;
-  const box = h("section", {class: "comp", role: "dialog", "aria-label": "İleti yaz"}, h("header", {}, h("span", {}, o.title || "Yeni ileti"), ib("x", "Kapat (taslak kalır)", guard(async () => { await save(); close(); }))),
-    S.me.from.length > 1 ? fld("Kimden", from) : null, fld("Kime", to, btn("", "Bilgi/Gizli", () => { fcc.hidden = fbcc.hidden = false; cc.focus(); })), fcc, fbcc, fld("Konu", subj), tools, ed, ta, fl,
-    h("footer", {}, go, ib("clip", "Dosya ekle", () => pick.click()), pick, mode, ib("trash", "Taslağı sil", guard(async () => {
-      if (!confirm("Bu ileti silinsin mi?")) return; clearTimeout(timer); if (saving) await saving.catch(() => {}); if (draft) await api("/api/draft/delete", {uid: draft}); close(); }), "ghost dan"), state));
-  for (const f of [to, cc, bcc]) suggest(f);
-  for (const t of ["dragover", "dragleave", "drop"]) box.addEventListener(t, e => { e.preventDefault(); box.classList.toggle("drop", t === "dragover"); if (t === "drop" && e.dataTransfer.files.length) add(e.dataTransfer.files); });
-  box.addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) send(); });
-  S.comp = {closeOk: () => { if (dirty && !confirm("Açık bir ileti var ve son değişiklikler kaydedilmedi. Kapatılsın mı?")) return false; closed = true; clearTimeout(timer); box.remove(); S.comp = null; return true; }, dirty: () => dirty};
-  setPlain(plain, true); drawFiles(); app.append(box); (o.to ? ed : to).focus();
-}
-addEventListener("beforeunload", e => { if (S.comp && S.comp.dirty()) e.preventDefault(); });
-function suggest(input) {
-  const box = h("div", {class: "sug", hidden: true}); let n = 0, items = [], cur = 0; input.after(box);
-  const last = () => input.value.split(/[,;]/).pop().trim();
-  const use = c => { const p = input.value.split(/[,;]/); p.pop(); input.value = [...p.map(x => x.trim()), addr(c)].join(", ") + ", "; box.hidden = true; input.focus(); };
-  const draw = () => { box.hidden = !items.length; box.replaceChildren(...items.map((c, i) => h("button", {type: "button", class: i === cur ? "on" : "", onmousedown: e => { e.preventDefault(); use(c); }}, full(c)))); };
-  input.addEventListener("input", async () => { const q = last(), k = ++n; if (q.length < 2) { items = []; return draw(); } try { const r = await api("/api/contacts?limit=6&q=" + encodeURIComponent(q)); if (k === n) { items = r.contacts; cur = 0; draw(); } } catch { /* öneri şart değil */ } });
-  input.addEventListener("keydown", e => { if (box.hidden) return; if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); cur = (cur + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length; draw(); } else if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); use(items[cur]); } else if (e.key === "Escape") box.hidden = true; });
-  input.addEventListener("blur", () => { box.hidden = true; });
-}
+const page = (...k) => { panes.classList.remove("r"); panes.replaceChildren(h("div", {class: "page"}, k)); };
+const blank = (ic, t, d) => h("div", {class: "empty"}, icon(ic, "big"), h("h3", {}, t), h("p", {}, d));
 
-/* ---- sayfalar ---- */
-const page = (...k) => panes.replaceChildren(h("div", {class: "page"}, k));
-async function contactsPage() {
-  const {contacts} = await api("/api/contacts?limit=2000"), name = h("input", {"aria-label": "Ad", placeholder: "Ad"}), mail = h("input", {type: "email", required: true, "aria-label": "E-posta", placeholder: "ad@alan.com"});
-  page(h("div", {class: "card"}, h("h2", {}, "Kişi ekle"), h("form", {class: "two", onsubmit: guard(async e => { e.preventDefault(); await api("/api/contacts", {email: mail.value, name: name.value}); toast("Kaydedildi"); await contactsPage(); })}, name, mail, h("p", {}, h("button", {class: "btn pri"}, "Kaydet")))),
-    h("div", {class: "card"}, h("h2", {}, `Kişiler (${contacts.length})`), contacts.length ? h("table", {}, h("tbody", {}, contacts.map(c => h("tr", {}, h("td", {}, h("b", {}, c.name || "—")), h("td", {}, c.email), h("td", {}, ib("mail", "Yaz", () => compose({to: addr(c)})), ib("trash", "Sil", guard(async () => { await api("/api/contacts", {email: c.email, delete: true}); await contactsPage(); }), "ghost dan")))))) : h("p", {class: "muted"}, "Henüz kişi yok. Yazdığın adresler buraya kendiliğinden eklenir.")));
-}
-async function rulesPage() {
-  const {rules: R} = await api("/api/rules"), V = R.vacation, F = R.forward;
-  const ck = v => h("input", {type: "checkbox", checked: v}), von = ck(V.on), fon = ck(F.on), keep = ck(F.keep);
-  const vs = h("input", {value: V.subject}), vt = h("textarea", {rows: 5}); vt.value = V.text;
-  const vf = h("input", {type: "date", value: V.from}), vu = h("input", {type: "date", value: V.until}), ft = h("input", {value: F.to.join(", "), placeholder: "baska@adres.com"}), box = h("div"), rows = [];
-  const opt = (v, o) => { const s = h("select", {}, Object.entries(o).map(([k, t]) => h("option", {value: k}, t))); s.value = v; return s; };
-  const addRow = f => {
-    const r = {field: opt(f.field, {from: "Gönderen", to: "Alıcı", subject: "Konu"}), op: opt(f.op, {contains: "içeriyorsa", is: "tam olarak"}), value: h("input", {value: f.value, placeholder: "metin"}), action: opt(f.action, {move: "Klasöre taşı", read: "Okundu yap", flag: "Yıldızla", delete: "Çöpe at"}), folder: opt(f.folder, Object.fromEntries(S.folders.map(x => [x.name, x.role ? fname(x) : x.name])))};
-    const vis = () => { r.folder.hidden = r.action.value !== "move"; }; r.action.addEventListener("change", vis); vis();
-    if (!r.folder.value) r.folder.selectedIndex = 0;
-    const el = h("div", {class: "rule"}, r.field, r.op, r.value, r.action, h("div", {}, r.folder), ib("trash", "Süzgeci sil", () => { rows.splice(rows.indexOf(r), 1); el.remove(); }, "ghost dan")); rows.push(r); box.append(el);
-  };
-  R.filters.forEach(addRow);
-  page(h("div", {class: "card"}, h("h2", {}, "Otomatik yanıt"), h("label", {class: "ck"}, von, "Uzaktayken otomatik yanıt gönder"), h("label", {}, "Konu (boşsa otomatik)", vs), h("label", {}, "Yanıt metni", vt), h("div", {class: "two"}, h("label", {}, "Başlangıç", vf), h("label", {}, "Bitiş", vu)), h("p", {class: "small muted"}, "Aynı kişiye günde en fazla bir kez gönderilir.")),
-    h("div", {class: "card"}, h("h2", {}, "Yönlendirme"), h("label", {class: "ck"}, fon, "Gelen iletileri başka adrese yönlendir"), h("label", {}, "Adresler (en fazla 3)", ft), h("label", {class: "ck"}, keep, "Bir kopyası bu kutuda kalsın")),
-    h("div", {class: "card"}, h("h2", {}, "Süzgeçler"), box, btn("plus", "Süzgeç ekle", () => addRow({field: "from", op: "contains", value: "", action: "move", folder: ""}), "")),
-    btn("check", "Kaydet", guard(async () => {
-      await api("/api/rules", {vacation: {on: von.checked, subject: vs.value, text: vt.value, from: vf.value, until: vu.value}, forward: {on: fon.checked, to: ft.value, keep: keep.checked}, filters: rows.map(r => Object.fromEntries(Object.entries(r).map(([k, e]) => [k, e.value])))});
-      toast("Kurallar kaydedildi"); }), "pri"));
-}
-function settingsPage() {
-  const s = S.me.settings, name = h("input", {value: s.name}), sig = h("div", {class: "sig", contentEditable: "true", role: "textbox", "aria-label": "İmza"}); sig.innerHTML = s.signature;
-  const sel = (v, o) => { const e = h("select", {}, o.map(([k, t]) => h("option", {value: k}, t))); e.value = v; return e; };
-  const pg = sel(String(s.page), [["25", "25"], ["50", "50"], ["100", "100"]]), th = sel(s.theme, [["auto", "Cihaza göre"], ["light", "Açık"], ["dark", "Koyu"]]), im = h("input", {type: "checkbox", checked: s.images});
-  const pw = n => h("input", {type: "password", autocomplete: n, required: true}), a = pw("current-password"), b = pw("new-password"), c = pw("new-password");
-  page(h("div", {class: "card"}, h("h2", {}, "Genel"), h("label", {}, "Görünen ad", name), h("b", {}, "İmza"), sig, h("div", {class: "two"}, h("label", {}, "Sayfadaki ileti", pg), h("label", {}, "Tema", th)), h("label", {class: "ck"}, im, "Uzak görselleri her zaman yükle (gönderen okuduğunu anlayabilir)"),
-      btn("check", "Kaydet", guard(async () => { S.me.settings = (await api("/api/settings", {name: name.value, signature: sig.innerHTML, page: +pg.value, theme: th.value, images: im.checked})).settings; theme(th.value); S.list = null; toast("Kaydedildi"); }), "pri")),
-    h("div", {class: "card"}, h("h2", {}, "Şifre değiştir"), h("form", {onsubmit: guard(async e => { e.preventDefault(); if (b.value !== c.value) throw new Error("Yeni şifreler aynı değil."); await api("/api/password", {current: a.value, password: b.value}); a.value = b.value = c.value = ""; toast("Şifre değişti; öbür cihazlardaki oturumlar kapandı"); })},
-      h("label", {}, "Mevcut şifre", a), h("label", {}, "Yeni şifre (en az 10 karakter, harf ve rakam)", b), h("label", {}, "Yeni şifre (tekrar)", c), h("button", {class: "btn pri"}, "Şifreyi değiştir"))));
-}
-start().catch(e => { if (!root.firstChild) login(e.login ? "" : e.message); });
+/* ---- kısayollar ---- */
+const KEYS = [["N", "Yeni öğe"], ["R", "Yanıtla"], ["A", "Tümünü yanıtla"], ["F", "İlet"], ["J / K", "Sonraki / önceki ileti"], ["S", "Bayrak"], ["U", "Okunmadı yap"], ["E", "Arşivle"], ["!", "Spam"], ["M", "Klasöre taşı"], ["Delete", "Sil"], ["/", "Ara"], ["Ctrl+A", "Tümünü seç"], ["Ctrl+Enter", "Gönder (yazarken)"], ["Esc", "Seçimi kaldır / listeye dön"]];
+const keysHelp = () => dialog("Klavye kısayolları", h("dl", {class: "keys"}, KEYS.map(([k, t]) => [h("dt", {}, k), h("dd", {}, t)])), [{t: "Kapat", main: true}], "sm");
+addEventListener("keydown", e => {
+  if (!S.me || openMenu || e.altKey || document.querySelector("dialog[open]") || e.target.closest?.("input,textarea,select,[contenteditable=true]")) return;
+  const m = S.msg, u = S.sel.size ? [...S.sel] : m ? [m.uid] : [], mail = mod() === "mail" && S.folder !== "~planned", k = e.key;
+  if (e.ctrlKey || e.metaKey) { if (k.toLowerCase() === "a" && mail && S.list) { e.preventDefault(); S.sel = new Set(S.list.messages.map(x => x.uid)); drawList(); } return; }
+  const f = {n: () => app.querySelector(".new").click(), "?": keysHelp, ...(mail ? {r: () => m && reply(m), a: () => m && reply(m, true), f: () => m && forward(m), j: () => m ? step(1) : S.list?.messages[0] && nav(S.list.messages[0].uid), k: () => step(-1), s: () => { const r = pickRows(u); act(r.every(x => x.flagged) ? "unflag" : "flag", u); }, u: () => act("unread", u), e: () => act("archive", u), "!": () => act("spam", u), m: () => u.length && moveDlg(u), Delete: () => act("delete", u), "/": () => { S.findOpen = true; drawList(); listEl.querySelector(".find input")?.focus(); }, Escape: () => { if (S.sel.size) { S.sel.clear(); drawList(); } else if (m) nav(); }} : {})}[k.length === 1 ? k.toLowerCase() : k];
+  if (f) { e.preventDefault(); f(); }
+});
+addEventListener("DOMContentLoaded", () => start().catch(e => { if (!root.firstChild) login(e.login ? "" : e.message); }));

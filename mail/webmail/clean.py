@@ -69,9 +69,13 @@ PLAIN_TAGS = {"a", "b", "blockquote", "br", "code", "div", "em", "h1", "h2", "h3
               "s", "strong", "u", "ul", "span", "table", "tbody", "thead", "tr", "td", "th"}
 
 
+FONT = {"color": r"#[0-9a-f]{3,6}|[a-z]{3,20}", "size": r"[1-7]", "face": r"[a-z][a-z ,-]{1,60}"}
+
+
 def editor_html(src):
-    """Düzenleyiciye (sayfanın kendisine) konacak ya da gönderilecek HTML: biçim niteliği, görsel ve sınıf yok."""
-    return nh3.clean(src or "", tags=PLAIN_TAGS, attributes={"a": {"href"}}, url_schemes={"http", "https", "mailto"},
+    """Düzenleyiciye (sayfanın kendisine) konacak ya da gönderilecek HTML: görsel, sınıf ve stil yok; yazı rengi/boyu var."""
+    return nh3.clean(src or "", tags=PLAIN_TAGS | {"font"}, attributes={"a": {"href"}, "font": set(FONT)},
+                     attribute_filter=lambda t, n, v: v if t != "font" or re.fullmatch(FONT[n], v, re.I) else None, url_schemes={"http", "https", "mailto"},
                      link_rel=None, clean_content_tags={"script", "style", "title", "template", "iframe", "object",
                                                         "svg", "math"})
 

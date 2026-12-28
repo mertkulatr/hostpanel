@@ -5,7 +5,6 @@ import re
 import socket
 import sys
 import threading
-import time
 from pathlib import Path
 
 import types
@@ -241,6 +240,58 @@ check("oturum veritabaninda sifre ve cerez yok", b"gizliSifre1" not in raw and t
 check("bozuk cerez reddedilir", store.get_session(tok[:-2] + "xx") is None and store.get_session("a.b") is None)
 store.q("UPDATE sessions SET seen=seen-90000")
 check("bosta kalan oturum kapanir", store.get_session(tok) is None)
+
+# göndericiler, kategori, takvim, içe/dışa aktarma, planlı ileti, el değiştiren kutu
+import imapx  # noqa: E402
+import pim  # noqa: E402
+rl = sieve.normalize({"blocked": "kotu@x.com, @spam.org", "trusted": ["dost@y.com"], "filters": [
+    {"field": "from", "op": "is", "value": "kapali@x.com", "action": "delete", "on": False}]})
+sc = sieve.script(rl, [f"ali@{D}"])
+check("engellenenler Gereksiz'e gider, kapali suzgec yazilmaz", '"kotu@x.com"' in sc and ':domain :is "from" ["spam.org"]' in sc
+      and "kapali@x.com" not in sc, sc)
+check("gonderici listesi denetimi", fails(sieve.normalize, {"blocked": ['a@b.com"]; x']}, text="Geçersiz adres")
+      and sieve.matches(["@y.com"], "z@y.com") and not sieve.matches(["@y.com"], "z@ey.com"))
+check("yazi rengi ve boyu kalir, digerleri atilir", clean.editor_html('<font color="#c0392b" size="5" onclick=x>a</font>')
+      == '<font color="#c0392b" size="5">a</font>', clean.editor_html('<font color="#c0392b" size="5" onclick=x>a</font>'))
+check("kodlanmamis Turkce baslik okunur", imapx.header(imapx.parse("Subject: Ödeme ığş\r\n\r\n".encode())["Subject"]) == "Ödeme ığş"
+      and imapx.header(imapx.parse("Subject: Ödeme ığş\r\n\r\n".encode("cp1254"))["Subject"]) == "Ödeme ığş")
+ev = {"title": "Toplantı; uzun, başlık " + "ş" * 60, "start": "2026-12-30T14:00", "end": "2026-12-30T15:00", "repeat": "weekly",
+      "until": "2027-02-01", "remind": 15, "location": "Ofis", "notes": "a\nb\\c"}
+ev = pim.normalize("event", ev)
+ics = pim.to_ics([{**ev, "id": 1}])
+check("takvim disa ve ice aktarma ayni kaydi verir", pim.from_ics(ics)[0] == [{**ev, "color": "blue", "remind": -1}]
+      and all(len(x.encode()) <= 75 for x in ics.split("\r\n")), pim.from_ics(ics))
+tz = "BEGIN:VEVENT\nDTSTART;TZID=America/New_York:20260105T090000\nRRULE:FREQ=WEEKLY;BYDAY=MO,TU\nSUMMARY:x\nEND:VEVENT\nBEGIN:VEVENT\nEND:VEVENT\n"
+r = pim.from_ics(tz)
+check("bozuk ve karmasik takvim kaydi sayilir", (len(r[0]), r[1], r[2]) == (1, 1, 1) and r[0][0]["repeat"] == "", r)
+check("bitis baslangictan once olamaz", fails(pim.normalize, "event", {"title": "x", "start": "2026-01-02", "end": "2026-01-01", "allday": True}))
+check("gorev ve not denetimi", fails(pim.normalize, "task", {"title": " "}) and fails(pim.normalize, "note", {}) and fails(pim.normalize, "x", {}))
+pe = {**pim.contact({"phone": "555", "company": "Örnek; AŞ", "address": "Yol 1, Kat 2"}), "name": "Ayşe", "email": "a@b.com"}
+got = pim.from_people(pim.to_vcf([pe]))[0]
+check("kisi vCard gidis donus", all(got.get(k) == pe[k] for k in ("name", "email", "phone", "company", "address")), got)
+got = pim.from_people("Ad;Soyad;E-posta;Telefon\nAyşe;Demir;a@b.com;555\n")
+check("kisi CSV", got[0]["name"] == "Ayşe Demir" and got[0]["email"] == "a@b.com" and got[0]["phone"] == "555", got)
+U, U2 = f"ali@{D}", f"veli@{D}"
+i1 = store.save_item(U, "note", {"title": "gizli"})
+check("baskasinin kaydi degistirilemez", not store.save_item(U2, "note", {"title": "x"}, i1) and not store.items(U2, "note"))
+store.delete_items(U2, "note", [i1])
+check("baskasinin kaydi silinemez", len(store.items(U, "note")) == 1)
+jid = store.job_add({"user": U, "password": "gizliSifre2"}, 1, "s", U, [U2], [], b"ileti")
+raw = b"".join(f.read_bytes() for f in (ROOT / "wm").glob("webmail.db*"))
+check("planli iletinin sifresi acik yazilmaz", b"gizliSifre2" not in raw and (ROOT / "wm/schedule.key").stat().st_mode & 0o77 == 0)
+check("planli ileti baska kutudan alinamaz", store.job_take("id=? AND user=? AND state='wait'", jid, U2, state="held") is None)
+job = store.job_take("id=? AND user=? AND state='wait'", jid, U, state="sending")
+check("planli ileti bir kez sahiplenilir", store.job_password(job) == "gizliSifre2"
+      and store.job_take("id=? AND user=? AND state='wait'", jid, U, state="held") is None)
+tok = store.new_session(U, "x", False, "1.1.1.1", "t")
+store.save_settings(U, {"name": "eski"})
+store.save_contact(U, "k@k.com", "k")
+store.bind(U, 100)
+store.bind(U, 100)
+check("ayni kutunun verisi durur", len(store.items(U, "note")) == 1 and store.settings(U))
+store.bind(U, 200)
+check("yeniden acilan kutu eski sahibin verisini gormez", not (store.items(U, "note") or store.settings(U) or store.contacts(U)
+      or store.jobs(U) or store.get_session(tok) or store.job_file(jid).exists()))
 
 # ---- silme ----
 c, loc, b = post(f"/mail/{D}/delete", confirm=D)

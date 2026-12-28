@@ -26,6 +26,7 @@ from starlette.concurrency import run_in_threadpool
 
 import clean
 import imapx
+import pim
 import sieve
 import store
 from imapx import AuthError, MailError
@@ -47,7 +48,10 @@ CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' 
 @asynccontextmanager
 async def lifespan(_):
     store.db()
+    store.q("UPDATE scheduled SET state='failed', error=? WHERE state IN ('sending','held')",
+            "Sunucu gönderim sırasında yeniden başladı; iletinin gidip gitmediği bilinmiyor.")
     threading.Thread(target=store.janitor, daemon=True).start()
+    threading.Thread(target=scheduler, daemon=True).start()
     yield
 
 
@@ -202,6 +206,7 @@ def _login(request, d):
         print(f"hostpanel webmail login failed ip={ip} user={user}", flush=True)
         return JSONResponse({"error": str(e)}, 401)
     throttled(keys[:1], clear=True)
+    store.bind(user, helper("webmail_info", username=user).get("created", 0))
     old = store.get_session(request.cookies.get(COOKIE))
     if old:
         store.drop(old["id"])
@@ -225,11 +230,27 @@ def logout(request: Request):
 
 # ---------------- okuma ----------------
 
-DEFAULTS = {"name": "", "signature": "", "page": 50, "images": False, "theme": "auto"}
+DEFAULTS = {"name": "", "signature": "", "page": 50, "images": False, "theme": "auto", "sigs": [], "preview": True,
+            "delay": 5, "receipt": False, "notify": False, "sort": "date", "asc": False, "cats": {},
+            "cal": {"view": "week", "from": 8, "to": 18, "weekend": True, "remind": 15}}
 
 
 def prefs(user):
-    return {**DEFAULTS, **{k: v for k, v in store.settings(user).items() if k in DEFAULTS}}
+    p = {**DEFAULTS, **{k: v for k, v in store.settings(user).items() if k in DEFAULTS}}
+    if p["signature"] and not p["sigs"]:  # 2.14.0'daki tek imza
+        p["sigs"] = [{"name": "İmza", "html": p["signature"]}]
+    return p
+
+
+def trusted(user, sender, auth):
+    """Güvenilen gönderici: adres taklit edilebildiği için yalnızca DMARC'ı geçen iletide sayılır."""
+    lst = (store.settings(user).get("rules") or {}).get("trusted") or []
+    return bool(sender) and auth.get("dmarc") == "pass" and sieve.matches(lst, sender.lower())
+
+
+def auth_of(msg):
+    auth = " ".join(str(x) for x in (msg.get_all("Authentication-Results") or [])[:1])[:2000].lower()
+    return {k: (re.search(rf"\b{k}=(\w+)", auth) or [None, ""])[1] for k in ("spf", "dkim", "dmarc")}
 
 
 @app.get("/api/me")
@@ -289,12 +310,13 @@ def _folder_op(s, d):
 
 
 @app.get("/api/messages")
-def messages(request: Request, folder: str = "INBOX", page: int = 1, q: str = "", filter: str = ""):
+def messages(request: Request, folder: str = "INBOX", page: int = 1, q: str = "", filter: str = "",
+             since: str = "", before: str = "", sort: str = "date", asc: int = 0):
     s = sess(request)
     size = prefs(s["user"])["page"]
     with imap(s) as c:
         imapx.select(c, folder)
-        uids = imapx.search(c, q, filter)
+        uids = imapx.search(c, q, filter, since, before, sort, bool(asc))
         pages = max(1, -(-len(uids) // size))
         page = min(max(1, page), pages)
         return {"messages": imapx.listing(c, uids[(page - 1) * size:page * size]), "total": len(uids), "page": page,
@@ -316,13 +338,14 @@ def message(request: Request, folder: str, uid: int):
     raw, flags = _raw(s, folder, uid, True)
     msg, html, text, files, _ = imapx.split(raw)
     blocked = clean.message_html(html, {}, False)[1] if html else 0
-    auth = " ".join(str(x) for x in msg.get_all("Authentication-Results") or [])[:2000].lower()
-    res = {k: (re.search(rf"\b{k}=(\w+)", auth) or [None, ""])[1] for k in ("spf", "dkim", "dmarc")}
+    res = auth_of(msg)
+    frm = imapx.addrs(msg.get_all("From") or [])
     shown = [{k: f[k] for k in ("part", "name", "type", "size")} for f in files
              if not (f["inline"] and html and f["cid"] in html)]
     refs = re.sub(r"\s+", " ", str(msg.get("References") or msg.get("In-Reply-To") or "")).strip()
     return {"uid": uid, "folder": folder, "subject": imapx.header(msg.get("Subject")),
-            "from": imapx.addrs(msg.get_all("From") or []), "to": imapx.addrs(msg.get_all("To") or []),
+            "from": frm, "trusted": trusted(s["user"], frm[0]["email"] if frm else "", res), "cats": imapx.cats(flags),
+            "priority": imapx.priority(msg), "size": len(raw), "receipt": bool(msg.get("Disposition-Notification-To")), "to": imapx.addrs(msg.get_all("To") or []),
             "cc": imapx.addrs(msg.get_all("Cc") or []), "bcc": imapx.addrs(msg.get_all("Bcc") or []),
             "reply_to": imapx.addrs(msg.get_all("Reply-To") or []), "ts": imapx.msg_ts(msg.get("Date")),
             "message_id": str(msg.get("Message-ID") or "").strip()[:500], "references": refs[-4000:],
@@ -337,13 +360,16 @@ VIEW_CSS = ("html{overflow:hidden}body{margin:0;padding:12px;font:15px/1.55 syst
 
 
 @app.get("/api/view")
-def view(request: Request, folder: str, uid: int, images: int = 0):
+def view(request: Request, folder: str, uid: int, images: int = 0, text: int = 0):
     """İletinin gövdesi: kum havuzlu çerçevede gösterilir, betik çalışamaz, uzak içerik izin verilmedikçe yüklenmez."""
     s = sess(request)
-    show = bool(images) or prefs(s["user"])["images"]
     raw, _ = _raw(s, folder, uid)
-    _, html, text, _, cids = imapx.split(raw)
-    inner = clean.message_html(html, cids, show, imapx.part_bytes)[0] if html else clean.text_html(text)
+    msg, html, plain, _, cids = imapx.split(raw)
+    frm = imapx.addrs(msg.get_all("From") or [])
+    show = bool(images) or prefs(s["user"])["images"] or trusted(s["user"], frm[0]["email"] if frm else "", auth_of(msg))
+    if text:
+        html, plain = "", plain or clean.html_text(html)
+    inner = clean.message_html(html, cids, show, imapx.part_bytes)[0] if html else clean.text_html(plain)
     doc = f'<!doctype html><html><head><meta charset="utf-8"><style>{VIEW_CSS}</style></head><body>{inner}</body></html>'
     img = "data: https: http:" if show else "data:"
     return HTMLResponse(doc, headers={
@@ -370,6 +396,12 @@ def raw_message(request: Request, folder: str, uid: int):
     return download(f"ileti-{uid}.eml", _raw(sess(request), folder, uid)[0])
 
 
+@app.get("/api/headers")
+def headers(request: Request, folder: str, uid: int):
+    raw = _raw(sess(request), folder, uid)[0]
+    return {"text": re.split(rb"\r?\n\r?\n", raw, maxsplit=1)[0][:100_000].decode("utf-8", "replace")}
+
+
 # ---------------- toplu işlemler ----------------
 
 @app.post("/api/action")
@@ -380,10 +412,18 @@ async def action(request: Request):
 
 def _action(s, d):
     uids = d.get("uids")
+    if d.get("all") is True:  # klasörün tamamı: yalnızca okundu yapma ve silme
+        if d.get("op") not in ("read", "delete"):
+            raise MailError("Geçersiz işlem.")
+        uids = [1]
     if not isinstance(uids, list) or not 1 <= len(uids) <= 1000 or not all(type(u) is int and 0 < u < 2 ** 32 for u in uids):
         raise MailError("İleti seçilmedi.")
-    ids, op, folder = ",".join(map(str, uids)), d.get("op"), imapx.check_folder(d.get("folder"))
+    ids, op, folder = "1:*" if d.get("all") is True else ",".join(map(str, uids)), d.get("op"), imapx.check_folder(d.get("folder"))
     flags = {"read": ("+", "\\Seen"), "unread": ("-", "\\Seen"), "flag": ("+", "\\Flagged"), "unflag": ("-", "\\Flagged")}
+    if op in ("cat", "uncat"):
+        if d.get("cat") not in imapx.CATS:
+            raise MailError("Geçersiz kategori.")
+        flags[op] = ("+" if op == "cat" else "-", imapx.CAT + d["cat"])
     with imap(s) as c:
         target = None
         if op == "move":
@@ -485,7 +525,7 @@ def parse_rcpt(v, what):
     return out
 
 
-def build(s, d, info, draft=False):
+def build(s, d, info, draft=False, at=0):
     """Gönderilecek ya da taslak ileti. (EmailMessage, alıcılar, kişiler)"""
     frm = str(d.get("from") or s["user"]).lower()
     if frm not in info["from"]:
@@ -508,7 +548,11 @@ def build(s, d, info, draft=False):
         if ps:
             m[h] = ad(ps)
     m["Subject"] = clip(d.get("subject"), 500)
-    m["Date"] = formatdate(localtime=True)
+    m["Date"] = formatdate(at or None, localtime=True)
+    if d.get("priority") in ("high", "low"):
+        m["X-Priority"], m["Importance"] = ("1 (Highest)", "High") if d["priority"] == "high" else ("5 (Lowest)", "Low")
+    if d.get("receipt") is True:
+        m["Disposition-Notification-To"] = f"<{frm}>"
     m["Message-ID"] = make_msgid(domain=frm.partition("@")[2])
     ids = r"<[^<>\s]{1,480}>"
     irt = str(d.get("in_reply_to") or "")
@@ -541,7 +585,7 @@ def build(s, d, info, draft=False):
 
 
 def _append(c, folder, msg, flags):
-    typ, data = c.append(imapx.quoted(folder), flags, None, msg.as_bytes())
+    typ, data = c.append(imapx.quoted(folder), flags, None, msg if isinstance(msg, bytes) else msg.as_bytes())
     imapx.ok((typ, data), "İleti klasöre kaydedilemedi.")
     m = re.search(rb"APPENDUID \d+ (\d+)", data[0] or b"")
     return int(m.group(1)) if m else 0
@@ -571,14 +615,16 @@ def _smtp_error(code, text):
     return f"Posta sunucusu iletiyi kabul etmedi ({code}): {clip(t, 200)}"
 
 
-def _send(s, d):
-    info = helper("webmail_info", username=s["user"])
-    msg, rcpt, frm = build(s, d, info)
-    refused = {}
+class Unreachable(MailError):
+    pass
+
+
+def submit(user, password, frm, rcpt, raw):
+    """Posta sunucusuna verir; kabul edilmeyen adresleri döner."""
     try:
         with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=120, local_hostname="webmail.localhost.localdomain") as c:
-            c.login(s["user"], s["password"])
-            refused = c.sendmail(frm, [p["email"] for p in rcpt], msg.as_bytes())
+            c.login(user, password)
+            return list(c.sendmail(frm, rcpt, raw))
     except smtplib.SMTPAuthenticationError:
         raise MailError("Gönderim için giriş yapılamadı; oturumu kapatıp yeniden gir.")
     except smtplib.SMTPRecipientsRefused as e:
@@ -587,11 +633,119 @@ def _send(s, d):
     except smtplib.SMTPResponseException as e:
         raise MailError(_smtp_error(e.smtp_code, e.smtp_error))
     except (smtplib.SMTPException, OSError):
-        raise MailError("Posta sunucusuna ulaşılamadı; ileti gönderilmedi.")
+        raise Unreachable("Posta sunucusuna ulaşılamadı; ileti gönderilmedi.")
+
+
+def _schedule(s, d, info, at):
+    if type(at) is not int or not time.time() + 60 < at < time.time() + 366 * 86400:
+        raise MailError("Gönderim zamanı en az 1 dakika sonra, en fazla 1 yıl içinde olmalı.")
+    if len(store.jobs(s["user"])) >= 100:
+        raise MailError("En fazla 100 planlı ileti olabilir.")
+    msg, rcpt, frm = build(s, d, info, at=at)
+    bcc = [p["email"] for p in parse_rcpt(d.get("bcc"), "Gizli")]
+    store.job_add(s, at, str(msg["Subject"]), frm, [p["email"] for p in rcpt], bcc, msg.as_bytes())
+    try:
+        with imap(s) as c:
+            _drop_draft(c, d.get("draft"))
+    except (MailError, NoSession):
+        pass
+    _forget_files(s, d)
+    return {"ok": True, "warning": "", "scheduled": at}
+
+
+def _forget_files(s, d):
+    for tok in d.get("attachments") or []:  # build() her birini doğruladı
+        for ext in ("bin", "json"):
+            (store.upload_dir(s) / f"{tok}.{ext}").unlink(missing_ok=True)
+
+
+def scheduler():
+    while True:
+        try:
+            while job := store.job_take("id=(SELECT id FROM scheduled WHERE state='wait' AND at<=? ORDER BY at LIMIT 1)",
+                                        int(time.time()), state="sending"):
+                run_job(job)
+        except Exception as e:  # noqa: BLE001 - döngü durursa bekleyen hiçbir ileti gitmez
+            print(f"planli gonderim hatasi: {type(e).__name__}: {str(e)[:200]}", flush=True)
+        time.sleep(15)
+
+
+def run_job(job):
+    now, pw = int(time.time()), store.job_password(job)
+    try:
+        raw = store.job_file(job["id"]).read_bytes()
+        bad = submit(job["user"], pw, job["frm"], json.loads(job["rcpt"]), raw)
+    except Unreachable as e:
+        late = now - job["at"] > 6 * 3600
+        # at değişmez: yeniden deneme 6 saat boyunca sürer
+        store.job_state(job["id"], "failed" if late else "wait", str(e))
+        time.sleep(0 if late else 30)
+        return
+    except (MailError, OSError) as e:
+        store.job_state(job["id"], "failed", str(e) if isinstance(e, MailError) else "İleti dosyası okunamadı.")
+        return
+    try:
+        c = imapx.connect(job["user"], pw)
+        try:
+            _append(c, imapx.role_folder(c, "sent"), raw, "(\\Seen)")
+        finally:
+            imapx.close(c)
+    except (MailError, imapx.imaplib.IMAP4.error, OSError, EOFError) as e:
+        print(f"planli ileti gonderildi, Gonderilenler'e yazilamadi: {type(e).__name__}", flush=True)
+    if bad:
+        store.job_state(job["id"], "failed", "Gönderildi, ama şu adresler kabul edilmedi: " + ", ".join(bad[:10]))
+    else:
+        store.job_drop(job["id"])
+
+
+@app.get("/api/scheduled")
+def scheduled(request: Request):
+    return {"jobs": [{**j, "rcpt": json.loads(j["rcpt"])} for j in store.jobs(sess(request)["user"])]}
+
+
+@app.post("/api/scheduled")
+async def scheduled_op(request: Request):
+    d = await body(request)
+    return await run_in_threadpool(_scheduled_op, sess(request), d)
+
+
+def _scheduled_op(s, d):
+    """edit: Taslaklar'a geri koyar, delete: siler, now: hemen gönderir."""
+    op = d.get("op")
+    if op not in ("edit", "delete", "now"):
+        raise MailError("Geçersiz işlem.")
+    job = store.job_take("id=? AND user=? AND state IN ('wait','failed')", str(d.get("id")), s["user"],
+                         state="wait" if op == "now" else "held")
+    if not job:
+        raise MailError("İleti bulunamadı; gönderilmiş olabilir.")
+    if op == "now":
+        store.job_state(job["id"], "wait", at=int(time.time()))
+        return {"ok": True}
+    uid = 0
+    if op == "edit":
+        try:
+            raw, bcc = store.job_file(job["id"]).read_bytes(), json.loads(job["bcc"])
+            if bcc:
+                raw = ("Bcc: " + ",\r\n ".join(bcc) + "\r\n").encode() + raw
+            with imap(s) as c:
+                uid = _append(c, imapx.role_folder(c, "drafts"), raw, "(\\Draft \\Seen)")
+        except (MailError, NoSession, OSError):
+            store.job_state(job["id"], "failed", "Taslaklara taşınamadı.")
+            raise
+    store.job_drop(job["id"])
+    return {"ok": True, "uid": uid}
+
+
+def _send(s, d):
+    info = helper("webmail_info", username=s["user"])
+    if d.get("at"):
+        return _schedule(s, d, info, d["at"])
+    msg, rcpt, frm = build(s, d, info)
+    refused = submit(s["user"], s["password"], frm, [p["email"] for p in rcpt], msg.as_bytes())
     # Buradan sonrası gönderimi geri alamaz: sorun çıkarsa hata değil uyarı döner (yoksa kullanıcı iki kez gönderir)
     warn = ""
     if refused:
-        warn = "Şu adreslere gönderilemedi: " + ", ".join(list(refused)[:10])
+        warn = "Şu adreslere gönderilemedi: " + ", ".join(refused[:10])
     try:
         with imap(s) as c:
             _append(c, imapx.role_folder(c, "sent"), msg, "(\\Seen)")
@@ -604,9 +758,7 @@ def _send(s, d):
     except (MailError, NoSession) as e:
         warn = (warn + " " if warn else "") + f"İleti gönderildi ama Gönderilenler'e kaydedilemedi: {e}"
     store.remember(s["user"], rcpt)
-    for tok in d.get("attachments") or []:  # build() her birini doğruladı
-        for ext in ("bin", "json"):
-            (store.upload_dir(s) / f"{tok}.{ext}").unlink(missing_ok=True)
+    _forget_files(s, d)
     return {"ok": True, "warning": warn}
 
 
@@ -653,18 +805,106 @@ async def contact_save(request: Request):
     else:
         if len(store.contacts(s["user"], limit=5000)) >= 5000:
             raise MailError("En fazla 5000 kişi kaydedilebilir.")
-        store.save_contact(s["user"], addr, clip(d.get("name"), 100))
+        store.save_contact(s["user"], addr, clip(d.get("name"), 100), pim.contact(d))
     return {"ok": True}
 
 
 @app.post("/api/settings")
 async def settings_save(request: Request):
     s, d = sess(request), await body(request)
-    p = {"name": clip(d.get("name"), 100), "signature": clean.editor_html(str(d.get("signature") or "")[:20000]),
-         "page": d.get("page") if d.get("page") in (25, 50, 100) else 50, "images": d.get("images") is True,
-         "theme": d.get("theme") if d.get("theme") in ("auto", "light", "dark") else "auto"}
+    old = prefs(s["user"])
+    d = {**old, **{k: v for k, v in d.items() if k in DEFAULTS}}  # yalnızca gönderilen alanlar değişir
+    sigs = [{"name": clip(x.get("name"), 60) or "İmza", "html": clean.editor_html(str(x.get("html") or "")[:20000])}
+            for x in (d["sigs"] if isinstance(d["sigs"], list) else [])[:20] if isinstance(x, dict)]
+    cal = d["cal"] if isinstance(d["cal"], dict) else {}
+    hour = lambda v, x: v if type(v) is int and 0 <= v <= 24 else x  # noqa: E731
+    a, b = hour(cal.get("from"), 8), hour(cal.get("to"), 18)
+    cats = d["cats"] if isinstance(d["cats"], dict) else {}
+    p = {"name": clip(d["name"], 100), "signature": "", "sigs": sigs, "page": pim.pick(d["page"], (25, 50, 100), 50),
+         "theme": pim.pick(d["theme"], ("auto", "light", "dark"), "auto"), "delay": pim.pick(d["delay"], (0, 5, 10, 30), 5),
+         "sort": pim.pick(d["sort"], tuple(imapx.SORTS), "date"),
+         "cats": {c: clip(cats.get(c), 40) for c in imapx.CATS if clip(cats.get(c), 40)},
+         "cal": {"view": pim.pick(cal.get("view"), ("month", "week", "day", "agenda"), "week"), "from": min(a, b), "to": max(a, b),
+                 "weekend": cal.get("weekend") is not False, "remind": pim.pick(cal.get("remind"), pim.REMIND, 15)},
+         **{k: d[k] is True for k in ("images", "preview", "receipt", "notify", "asc")}}
     store.save_settings(s["user"], {**store.settings(s["user"]), **p})
+    p["name"] = p["name"] or old["name"]
     return {"settings": p}
+
+
+# ---------------- takvim, görev, not, içe / dışa aktarma ----------------
+
+@app.get("/api/items")
+def items(request: Request, kind: str):
+    if kind not in pim.KINDS:
+        raise MailError("Geçersiz istek.")
+    return {"items": store.items(sess(request)["user"], kind)}
+
+
+@app.post("/api/items")
+async def item_save(request: Request):
+    s, d = sess(request), await body(request)
+    kind, iid = d.get("kind"), d.get("id") or 0
+    x = pim.normalize(kind, d)
+    if type(iid) is not int:
+        raise MailError("Geçersiz istek.")
+    if not iid and store.item_count(s["user"]) >= pim.MAX_ITEMS:
+        raise MailError(f"En fazla {pim.MAX_ITEMS} kayıt tutulabilir.")
+    got = store.save_item(s["user"], kind, x, iid)
+    if not got:
+        raise MailError("Kayıt bulunamadı; silinmiş olabilir.")
+    return {"item": {**x, "id": got}}
+
+
+@app.post("/api/items/delete")
+async def item_delete(request: Request):
+    s, d = sess(request), await body(request)
+    ids = d.get("ids")
+    if d.get("kind") not in pim.KINDS or not isinstance(ids, list) or len(ids) > pim.MAX_ITEMS or any(type(i) is not int for i in ids):
+        raise MailError("Geçersiz istek.")
+    store.delete_items(s["user"], d["kind"], ids)
+    return {"ok": True}
+
+
+@app.get("/api/export")
+def export(request: Request, kind: str):
+    u = sess(request)["user"]
+    if kind == "event":
+        return download("takvim.ics", pim.to_ics(store.items(u, "event")).encode(), "text/calendar")
+    if kind == "contact":
+        people = [p for p in store.contacts(u, limit=5000) if p["saved"]]
+        return download("kisiler.vcf", pim.to_vcf([{**pim.contact({}), **p} for p in people]).encode(), "text/vcard")
+    raise MailError("Geçersiz istek.")
+
+
+@app.post("/api/import")
+async def import_(request: Request):
+    d = await body(request)
+    return await run_in_threadpool(_import, sess(request), d)
+
+
+def _import(s, d):
+    u, src = s["user"], str(d.get("text") or "")
+    if d.get("kind") == "event":
+        new, bad, simple = pim.from_ics(src)
+        have = {(e["title"], e["start"], e["end"]) for e in store.items(u, "event")}
+        fresh = [e for e in new if (e["title"], e["start"], e["end"]) not in have]
+        if store.item_count(u) + len(fresh) > pim.MAX_ITEMS:
+            raise MailError(f"En fazla {pim.MAX_ITEMS} kayıt tutulabilir.")
+        for e in fresh:
+            store.save_item(u, "event", e)
+        return {"added": len(fresh), "same": len(new) - len(fresh), "skipped": bad, "simplified": simple}
+    if d.get("kind") == "contact":
+        people = pim.from_people(src)
+        good = [p for p in people if sieve.EMAIL.fullmatch(str(p.get("email", "")).lower())]
+        have = {c["email"] for c in store.contacts(u, limit=5000) if c["saved"]}
+        fresh = {p["email"].lower(): p for p in good if p["email"].lower() not in have}
+        if len(have) + len(fresh) > 5000:
+            raise MailError("En fazla 5000 kişi kaydedilebilir.")
+        for a, p in fresh.items():
+            store.save_contact(u, a, clip(p.get("name"), 100), pim.contact(p))
+        return {"added": len(fresh), "same": len(good) - len(fresh), "skipped": len(people) - len(good), "simplified": 0}
+    raise MailError("Geçersiz istek.")
 
 
 @app.get("/api/rules")
@@ -678,8 +918,24 @@ async def rules_save(request: Request):
     return await run_in_threadpool(_rules_save, sess(request), d)
 
 
+@app.post("/api/sender")
+async def sender(request: Request):
+    """Göndericiye güven / engelle (listeler birbirini dışlar)."""
+    s, d = sess(request), await body(request)
+    addr, op = str(d.get("email") or "").strip().lower(), d.get("op")
+    if op not in ("trust", "block", "clear") or not sieve.EMAIL.fullmatch(addr):
+        raise MailError("Geçersiz istek.")
+    r = sieve.normalize(store.settings(s["user"]).get("rules"))
+    for k in ("trusted", "blocked"):
+        r[k] = [a for a in r[k] if a != addr]
+    if op != "clear":
+        r["trusted" if op == "trust" else "blocked"].append(addr)
+    return await run_in_threadpool(_rules_save, s, r)
+
+
 def _rules_save(s, d):
-    r = sieve.normalize(d)
+    old = store.settings(s["user"]).get("rules") or {}
+    r = sieve.normalize({**{k: old.get(k) for k in ("trusted", "blocked")}, **d})
     if s["user"] in r["forward"]["to"]:
         raise MailError("Kutu kendisine yönlendirilemez.")
     info = helper("webmail_info", username=s["user"])

@@ -166,6 +166,20 @@ def quota(c):
 
 # ---------------- iletiler ----------------
 
+def parse(raw):
+    """İleti; başlığa kodlanmadan yazılmış UTF-8 / Türkçe (cp1254) harfler de okunur."""
+    msg = email.message_from_bytes(raw, policy=email.policy.compat32)
+
+    def fix(v):
+        b = v.encode("ascii", "surrogateescape")
+        try:
+            return b.decode("utf-8")
+        except UnicodeDecodeError:
+            return b.decode("cp1254", "replace")
+    msg._headers = [(k, fix(v) if isinstance(v, str) and re.search("[\udc80-\udcff]", v) else v) for k, v in msg.raw_items()]
+    return msg
+
+
 def header(v):
     if not v:
         return ""
@@ -195,13 +209,27 @@ def msg_ts(v, fallback=0):
         return fallback
 
 
-def criteria(q="", flt=""):
-    out = []
-    if flt == "unseen":
-        out.append(b"UNSEEN")
-    elif flt == "flagged":
-        out.append(b"FLAGGED")
-    keys = {"from": b"FROM", "kimden": b"FROM", "to": b"TO", "kime": b"TO", "subject": b"SUBJECT", "konu": b"SUBJECT"}
+CATS = ("red", "blue", "purple", "yellow", "orange", "green")
+CAT = "hpc-"
+FILTERS = {"unseen": [b"UNSEEN"], "seen": [b"SEEN"], "flagged": [b"FLAGGED"], "answered": [b"ANSWERED"],
+           "unanswered": [b"UNANSWERED"], "attach": [b"HEADER", b"Content-Type", b'"multipart/mixed"'],
+           "nocat": [x for c in CATS for x in (b"UNKEYWORD", (CAT + c).encode())],
+           **{"cat-" + c: [b"KEYWORD", (CAT + c).encode()] for c in CATS}}
+SORTS = {"date": "ARRIVAL", "from": "DISPLAYFROM", "subject": "SUBJECT", "size": "SIZE"}
+MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
+
+
+def criteria(q="", flt="", since="", before=""):
+    out = list(FILTERS.get(flt, []))
+    for k, v in ((b"SENTSINCE", since), (b"SENTBEFORE", before)):
+        if v:
+            try:
+                d = datetime.strptime(v, "%Y-%m-%d")
+            except ValueError:
+                raise MailError("Tarih geçersiz.")
+            out += [k, f"{d.day}-{MONTHS[d.month - 1]}-{d.year}".encode()]
+    keys = {"from": b"FROM", "kimden": b"FROM", "to": b"TO", "kime": b"TO", "subject": b"SUBJECT", "konu": b"SUBJECT",
+            "body": b"BODY", "metin": b"BODY"}
     for m in re.finditer(r'(?:(\w+):)?(?:"([^"]*)"|(\S+))', (q or "")[:300]):
         k, word = (m.group(1) or "").lower(), m.group(2) or m.group(3) or ""
         if not word:
@@ -214,8 +242,9 @@ def criteria(q="", flt=""):
     return out or [b"ALL"]
 
 
-def search(c, q="", flt=""):
-    data = ok(c.uid("SORT", "(REVERSE ARRIVAL)", "UTF-8", *criteria(q, flt)), "Arama yapılamadı.")
+def search(c, q="", flt="", since="", before="", sort="date", asc=False):
+    key = ("" if asc else "REVERSE ") + SORTS.get(sort, "ARRIVAL") + ("" if sort in ("", "date") else " REVERSE ARRIVAL")
+    data = ok(c.uid("SORT", f"({key})", "UTF-8", *criteria(q, flt, since, before)), "Arama yapılamadı.")
     return [int(x) for x in (data[0] or b"").split()]
 
 
@@ -236,7 +265,7 @@ def fetch_groups(data):
     return groups
 
 
-HDRS = "BODY.PEEK[HEADER.FIELDS (FROM TO SUBJECT DATE CONTENT-TYPE)]"
+HDRS = "BODY.PEEK[HEADER.FIELDS (FROM TO SUBJECT DATE CONTENT-TYPE X-PRIORITY)]"
 
 
 def listing(c, uids):
@@ -260,7 +289,7 @@ def listing(c, uids):
         pm = re.search(rb'PREVIEW (?:\(FUZZY\) )?"((?:[^"\\]|\\.)*)"', meta)
         if pm:
             prev = re.sub(rb"\\(.)", rb"\1", pm.group(1)).decode("utf-8", "replace")
-        h = email.message_from_bytes(raw, policy=email.policy.compat32)
+        h = parse(raw)
         idate = re.search(rb'INTERNALDATE "([^"]+)"', meta)
         ts = 0
         if idate:
@@ -268,11 +297,20 @@ def listing(c, uids):
         size = re.search(rb"RFC822.SIZE (\d+)", meta)
         res[uid] = {"uid": uid, "seen": "\\seen" in flags, "flagged": "\\flagged" in flags,
                     "answered": "\\answered" in flags, "draft": "\\draft" in flags,
-                    "forwarded": "$forwarded" in flags, "from": addrs(h.get_all("From") or [])[:3],
+                    "forwarded": "$forwarded" in flags, "cats": cats(flags), "priority": priority(h), "from": addrs(h.get_all("From") or [])[:3],
                     "to": addrs(h.get_all("To") or [])[:5], "subject": header(h.get("Subject")), "ts": ts,
                     "size": int(size.group(1)) if size else 0, "preview": prev[:200],
                     "attach": "multipart/mixed" in str(h.get("Content-Type", "")).lower()}
     return [res[u] for u in uids if u in res]
+
+
+def cats(flags):
+    return [c for c in CATS if CAT + c in flags]
+
+
+def priority(h):
+    m = re.match(r"\s*([1-5])", str(h.get("X-Priority") or ""))
+    return {"1": "high", "2": "high", "4": "low", "5": "low"}.get(m.group(1) if m else "", "")
 
 
 def fetch_raw(c, uid):
@@ -322,7 +360,7 @@ def part_name(p, i):
 
 def split(raw):
     """(ileti, html, metin, ekler, cid haritası)"""
-    msg = email.message_from_bytes(raw, policy=email.policy.compat32)
+    msg = parse(raw)
     html, text, files, cids = "", "", [], {}
     for i, p in enumerate(leaf_parts(msg)):
         ct = p.get_content_type()
@@ -342,7 +380,7 @@ def split(raw):
 
 
 def get_part(raw, idx):
-    msg = email.message_from_bytes(raw, policy=email.policy.compat32)
+    msg = parse(raw)
     for i, p in enumerate(leaf_parts(msg)):
         if i == idx:
             return part_name(p, i), p.get_content_type(), part_bytes(p)

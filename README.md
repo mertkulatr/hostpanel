@@ -1,4 +1,4 @@
-# Hostpanel 2.14
+# Hostpanel 2.15
 
 Tek sunucu için hafif ve güvenli bir hosting kontrol paneli:
 siteler, PHP 8.1–8.4, SSL, dosya yöneticisi, MariaDB, yedekler, e-posta (kendi sistemi + webmail veya mailcow), WordPress, istatistik.
@@ -178,6 +178,21 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   aşımı (8 sa / 2 sa boşta), DB tabanlı giriş kilidi, 2FA kurtarma kodları, **fail2ban** (sshd, panel girişi,
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
+
+### 2.15.0 (2026-12-28) — yeni webmail arayüzü
+- **Webmail** baştan tasarlandı: üst modül çubuğu, klasör ağacı, liste ve önizleme bölmesi, sağ tık menüsü, sürükleyip taşıma,
+  klavye kısayolları, ayrı pencerede açma, açık/koyu tema, telefon görünümü.
+- **Takvim** (ay, hafta, gün, gündem; yinelenen randevu, hatırlatma, .ics alma/verme, ekteki .ics'i ekleme), **Görevler**,
+  **Notlar**, **Kişiler** (kart/liste, .vcf ve .csv alma, .vcf verme).
+- **Gönderimi planlama**, gönderimi geri alma süresi, öncelik, okundu bilgisi isteği, çoklu imza, düz metin, yazı rengi/boyu.
+- Sıralama, süzme, gelişmiş arama, renkli kategoriler, güvenilir ve engellenen göndericiler, iletiden süzgeç oluşturma.
+- Planlanan iletiyi zamanı gelince gönderebilmek için kutu şifresi, ileti gidene kadar `/var/lib/hostpanel-webmail` altında
+  ayrı bir anahtarla şifreli tutulur; ileti gidince ya da vazgeçilince silinir. Bu iletiler yedeğe girmez.
+- Silinip aynı adla yeniden açılan kutu, eski sahibinin kişi ve ayarlarını artık görmez.
+- Gelen iletideki hazır `Authentication-Results` başlıkları silinir; doğrulama sonucunu yalnızca bizim sunucumuz yazar.
+- Webmail verisi gece yedeğine girer. Geri yükleme: `systemctl stop hostpanel-webmail`, yedekteki `webmail-yedek.db` dosyasını
+  `/var/lib/hostpanel-webmail/webmail.db` olarak kopyala (varsa `-wal` ve `-shm` dosyalarını sil), sahibini `hpwebmail` yap,
+  servisi başlat.
 
 ### 2.14.0 (2026-12-28) — e-posta sistemi ve webmail
 - **E-posta** sayfasında iki seçenek: Hostpanel e-posta (yeni) veya mailcow. İkisi de tek tıkla panelden kurulur.

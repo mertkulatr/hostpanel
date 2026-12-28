@@ -25,6 +25,22 @@ def line(v, n, what):
     return v
 
 
+def senders(v):
+    """Adres (a@b.com) veya alan adı (@b.com) listesi"""
+    v = v if isinstance(v, list) else re.split(r"[,;\s]+", str(v or ""))
+    out = [a for a in dict.fromkeys(str(x).strip().lower() for x in v) if a]
+    if len(out) > 300:
+        raise MailError("Gönderici listesinde en fazla 300 kayıt olabilir.")
+    for a in out:
+        if not EMAIL.fullmatch(a if not a.startswith("@") else "x" + a):
+            raise MailError(f"Geçersiz adres: {a[:80]} (alan adı için @ornek.com yaz)")
+    return out
+
+
+def matches(lst, addr):
+    return addr in lst or "@" + addr.rpartition("@")[2] in lst
+
+
 def normalize(r):
     """Gelen kural nesnesini doğrular; yalnızca bilinen alanlar kalır."""
     r = r if isinstance(r, dict) else {}
@@ -32,7 +48,8 @@ def normalize(r):
     out = {"vacation": {"on": bool(vac.get("on")), "subject": line(vac.get("subject"), 200, "Konu"),
                         "text": str(vac.get("text") or "").replace("\r\n", "\n").replace("\0", "")[:5000],
                         "from": "", "until": ""},
-           "forward": {"on": bool(fwd.get("on")), "to": [], "keep": bool(fwd.get("keep", True))}, "filters": []}
+           "forward": {"on": bool(fwd.get("on")), "to": [], "keep": bool(fwd.get("keep", True))}, "filters": [],
+           "blocked": senders(r.get("blocked")), "trusted": senders(r.get("trusted"))}
     for k in ("from", "until"):
         v = str(vac.get(k) or "")
         if v and not re.fullmatch(r"\d{4}-\d\d-\d\d", v):
@@ -57,7 +74,8 @@ def normalize(r):
         if f.get("field") not in FIELDS or f.get("op") not in OPS or f.get("action") not in ("move", "read", "flag", "delete") \
                 or not val:
             raise MailError("Süzgeç eksik veya geçersiz.")
-        x = {"field": f["field"], "op": f["op"], "value": val, "action": f["action"], "folder": ""}
+        x = {"field": f["field"], "op": f["op"], "value": val, "action": f["action"], "folder": "",
+             "on": f.get("on") is not False}
         if x["action"] == "move":
             x["folder"] = check_folder(f.get("folder"))
         out["filters"].append(x)
@@ -68,7 +86,13 @@ def script(r, addresses):
     """Doğrulanmış kurallardan Sieve betiği."""
     out = ['# hostpanel webmail tarafindan uretilir',
            'require ["fileinto", "mailbox", "copy", "vacation", "imap4flags", "date", "relational"];', ""]
+    for test, lst in (('address :is "from"', [a for a in r["blocked"] if a[0] != "@"]),
+                      ('address :domain :is "from"', [a[1:] for a in r["blocked"] if a[0] == "@"])):
+        if lst:
+            out.append(f'if {test} [{", ".join(s(a) for a in lst)}] {{ fileinto :create "Junk"; stop; }}')
     for f in r["filters"]:
+        if not f["on"]:
+            continue
         act = {"move": f"fileinto :create {s(f['folder'])}; stop;", "read": 'addflag "\\\\Seen";',
                "flag": 'addflag "\\\\Flagged";', "delete": 'fileinto :create "Trash"; stop;'}[f["action"]]
         test = FIELDS[f["field"]].format(op=OPS[f["op"]])
