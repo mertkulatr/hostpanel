@@ -9,15 +9,14 @@ Group=hostpanel
 WorkingDirectory=/opt/hostpanel/app
 # Panel ağ portu açmaz: yalnızca nginx'in (www-data) girebildiği dizindeki soketi dinler. Böylece sunucudaki
 # başka bir kullanıcı (ör. bir sitenin PHP'si) nginx'i atlayıp sahte istemci IP'siyle panele ulaşamaz.
-RuntimeDirectory=hostpanel-web
-RuntimeDirectoryMode=0750
-ExecStartPre=+/bin/chgrp www-data /run/hostpanel-web
+# (RuntimeDirectory= kullanılmaz: systemd dizinin grubunu her başlangıçta geri çevirir)
+ExecStartPre=+/usr/bin/install -d -o hostpanel -g www-data -m 0750 /run/hostpanel-web
 ExecStart=/opt/hostpanel/venv/bin/uvicorn main:app --uds /run/hostpanel-web/panel.sock --proxy-headers --forwarded-allow-ips=* --no-server-header
 Restart=on-failure
 UMask=0077
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadWritePaths=/opt/hostpanel/data
+ReadWritePaths=/opt/hostpanel/data -/run/hostpanel-web
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes

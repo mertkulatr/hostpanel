@@ -37,6 +37,17 @@ nginx_upstream() {
     return 1
   fi
 }
+# Panele ziyaretçinin gittiği yoldan (nginx üzerinden) bakar; soketin tek başına çalışması yetmez
+via_nginx() {
+  local d code
+  d=$(. /etc/hostpanel/hostpanel.conf 2>/dev/null; echo "${PANEL_DOMAIN:-}")
+  [ -n "$d" ] && [ -e "/etc/nginx/sites-enabled/$d" ] || return 0
+  for _ in 1 2 3 4 5; do
+    code=$(curl -sk -m 10 -o /dev/null -w '%{http_code}' --resolve "$d:443:127.0.0.1" "https://$d/login" || true)
+    [ "$code" = 200 ] && return 0; sleep 1
+  done
+  warn "panel nginx üzerinden yanıt vermiyor (HTTP $code)"; return 1
+}
 SOCK=unix:/run/hostpanel-web/panel.sock
 TCP=127.0.0.1:8000
 
@@ -119,7 +130,7 @@ systemctl enable --now hostpanel-backup.timer >/dev/null
 say "6/6 Servisler yeniden başlatılıyor"
 systemctl restart hostpanel-helper; sleep 1; systemctl restart hostpanel
 chmod 600 "$DST"/data/panel.db* 2>/dev/null || true
-if health && nginx_upstream "$TCP" "$SOCK" ":" ""; then
+if health && nginx_upstream "$TCP" "$SOCK" ":" "" && via_nginx; then
   echo "   OK  helper: $(python3 "$DST/helper/hpctl.py" ping | grep -o '"actions": [0-9]*')"
   echo "   OK  panel /login -> 200"
   say "Yayın tamam. Yedek: $B"

@@ -163,7 +163,7 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
 - Panel artık ağ portu açmaz: uvicorn, yalnızca nginx'in girebildiği `/run/hostpanel-web/panel.sock` soketini
   dinler. Yayın betiği mevcut nginx dosyasındaki adresi kendisi değiştirir, hata olursa birimleri de geri alır.
 - `hostpanel` servisi çok daha sıkı bir systemd kum havuzunda çalışır; panel veritabanı yalnızca sahibine açık.
-- Giriş ve API adreslerine nginx hız sınırı. Başkasının hatalı denemeleri, daha önce giriş yaptığın adresi kilitlemez.
+- Giriş ve API adreslerine nginx hız sınırı (eski kurulumda bir kez `sudo bash /opt/hostpanel-src/deploy/system-setup.sh`). Başkasının hatalı denemeleri, daha önce giriş yaptığın adresi kilitlemez.
 - 2FA kodu, kurtarma kodu, SSO bağlantısı ve tek seferlik gizli değerler tek adımda tüketilir.
 - Kurtarma kodu üretme, 2FA yenileme, yönetici ekleme ve silme mevcut şifreyi sorar.
 - Yedek geri yükleme ve klonlama dosyaları root yerine site kullanıcısıyla yazar; PHP logu sembolik link izlemez.
