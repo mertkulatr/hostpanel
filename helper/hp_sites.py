@@ -409,8 +409,68 @@ def refresh_vhosts():
         return [f.name for f in old]
 
 
-def fpm_reload(v):
+FPM_WAIT = 10   # sn; php-fpm yeniden yüklenirken süren isteklerin bitmesi için tanınan süre
+
+
+def ensure_fpm_wait(v):
+    """Varsayılan (0) sürede php-fpm, yeniden yüklenirken o sürümdeki bütün sitelerin süren isteklerini keser.
+    Paketin php-fpm.conf dosyasına dokunmamak için ayar pool.d içinde ayrı dosyada durur. Değiştiyse True döner."""
+    f = Path(f"/etc/php/{v}/fpm/pool.d/00-hostpanel.conf")
+    text = f"; Hostpanel\n[global]\nprocess_control_timeout = {FPM_WAIT}s\n"
+    if f.exists() and f.read_text() == text:
+        return False
+    old = f.read_text() if f.exists() else None
+    atomic(f, text)
+    rc, out = run([f"php-fpm{v}", "-t"])
+    if rc:
+        if old is None:
+            f.unlink(missing_ok=True)
+        else:
+            atomic(f, old)
+        raise HelperError(f"php-fpm hatasi: {out[-500:]}")
+    return True
+
+
+def fpm_wait_all():
+    """Açılışta bir kez: kurulu sürümlerde bekleme süresi yoksa ekler."""
+    n = 0
+    for v in installed_php():
+        with CONFIG_LOCK:
+            if ensure_fpm_wait(v):
+                fpm_reload(v)
+                n += 1
+    return n
+
+
+def fpm_signal(v):
+    """Yeniden yüklemeyi başlatır, bitmesini beklemez; fpm_ready için günlükteki yeri döndürür."""
+    log = Path(f"/var/log/php{v}-fpm.log")
+    pos = log.stat().st_size if log.exists() else 0
     must(["systemctl", "reload-or-restart", f"php{v}-fpm"], "php-fpm yuklenemedi")
+    return pos
+
+
+def fpm_ready(v, pos):
+    """Süren istekler bitip yeni yapılandırma devreye girene kadar bekler; yeni sitenin soketi ancak o zaman oluşur."""
+    log = Path(f"/var/log/php{v}-fpm.log")
+    end = time.monotonic() + FPM_WAIT + 3
+    while time.monotonic() < end:
+        try:
+            with open(log, "rb") as fh:
+                if os.fstat(fh.fileno()).st_size < pos:   # günlük döndürüldü
+                    pos = 0
+                fh.seek(pos)
+                if b"ready to handle connections" in fh.read():
+                    return True
+        except OSError:
+            pass
+        time.sleep(0.05)
+    return False
+
+
+def fpm_reload(v):
+    ensure_fpm_wait(v)   # sonradan kurulan PHP sürümü için
+    fpm_ready(v, fpm_signal(v))
 
 
 def nginx_test_reload(restore=None):
@@ -601,10 +661,15 @@ def a_site_delete(p):
               pool_path(v, u)):
         f.unlink(missing_ok=True)
     run(["systemctl", "reload", "nginx"])
-    run(["systemctl", "reload-or-restart", f"php{v}-fpm"])
+    try:
+        pos = fpm_signal(v)
+    except HelperError:
+        pos = None
     run(["crontab", "-r", "-u", u])
-    run(["pkill", "-u", u])
+    run(["pkill", "-u", u])   # silinen sitenin istekleri beklenmez, diğer sitelerinki beklenir
     time.sleep(0.5)
+    if pos is not None:
+        fpm_ready(v, pos)
     try:
         import hp_quota
         hp_quota.clear(u)
@@ -656,12 +721,12 @@ def a_site_set_php(p):
     def restore():
         atomic(snip, old_snip)
         newpool.unlink(missing_ok=True)
-        run(["systemctl", "reload-or-restart", f"php{v}-fpm"])
+        fpm_reload(v)
     nginx_test_reload(restore)
     oldpool.unlink(missing_ok=True)
     st["php"] = v
     save(st)
-    run(["systemctl", "reload-or-restart", f"php{old_v}-fpm"])
+    fpm_reload(old_v)
     return {"php": v}
 
 

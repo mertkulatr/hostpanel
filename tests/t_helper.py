@@ -1,5 +1,5 @@
 import sys
-import io, json, os, pwd, secrets, shutil, socket, sys, time, zipfile, gzip
+import io, json, os, pwd, secrets, shutil, socket, sys, threading, time, zipfile, gzip
 
 SOCK = os.environ.get("HP_SOCK", "/run/hostpanel/test-manual.sock")
 D = "hptest.invalid"
@@ -348,6 +348,23 @@ if step in ("all", "ext"):
     pool = open(f"/etc/php/8.3/fpm/pool.d/{ok('site_get', domain=D)['user']}.conf").read()
     expect("havuz ayari yazildi", "pm.max_children = 3" in pool and "request_terminate_timeout = 60s" in pool)
     bad("site_pool", "sinir disi", domain=D, max_children=999)
+    # PHP yeniden yüklenirken süren istek yarıda kesilmemeli; panel de yükleme bitmeden dönmemeli
+    slow = f"/var/www/{D}/public_html/yavas.php"
+    with open(slow, "w") as fh:
+        fh.write("<?php $t = microtime(true) + 3; while (microtime(true) < $t) usleep(5000); echo 'YAVAS-TAMAM';")
+    os.chmod(slow, 0o644)
+    got = {}
+    th = threading.Thread(target=lambda: got.update(r=http(D, "/yavas.php")))
+    th.start()
+    time.sleep(1)
+    t0 = time.time()
+    ok("site_pool", domain=D, max_children=4, idle_timeout=15, max_requests=200, request_timeout=60)
+    took = time.time() - t0
+    c, _, body = http(D, "/")
+    th.join()
+    expect("yeniden yuklemede suren istek kesilmez", got["r"][0] == "200" and "YAVAS-TAMAM" in got["r"][2], got["r"][0])
+    expect("yukleme bitince site hemen yanit verir", c == "200" and took < 12, f"{c} {took:.1f} sn")
+    os.unlink(slow)
     st = ok("site_stats", domain=D, days=7, refresh=True)
     expect("istatistik istekleri sayar", st and st["requests"] >= 10 and st["visitors"] >= 1, st and st["requests"])
     g = ok("site_get", domain=D)

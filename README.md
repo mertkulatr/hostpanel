@@ -179,6 +179,12 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.17.2 (2026-12-28) — PHP yeniden yüklenirken istekler kesilmez
+- Site açma, silme, PHP sürümü/ayarı değiştirme gibi işlemler PHP'yi yeniden yükler. Eskiden o sürümdeki **bütün** sitelerin o an
+  süren istekleri yarıda kesiliyordu; artık bitmeleri için en çok 10 saniye beklenir. Bu sırada gelen yeni istekler sıraya girer.
+- Ayar `/etc/php/*/fpm/pool.d/00-hostpanel.conf` dosyasındadır, güncellemede kendiliğinden eklenir.
+- Panel, yükleme bitmeden işlemi tamamlandı saymaz; yeni açılan site ilk saniyelerde 502 vermez.
+
 ### 2.17.1 (2026-12-28) — tasarım düzeltmeleri
 - **Webmail**: yeni kişi formunda kırmızı görünen Notlar alanı, çok satırlı adres, randevu/görev formu hizaları, takvimde kırpılan
   yazılar düzeltildi. Telefonda hafta yerine gün görünümü açılır, ay görünümünde başlıklar okunur.

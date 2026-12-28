@@ -143,7 +143,7 @@ def janitor():
 
 def migrate():
     """Eski sürümden kalan yapılandırmayı bir kez düzeltir. Açılışta MariaDB hazır olmayabilir; yeniden denenir."""
-    todo = {"vhost": hp_sites.refresh_vhosts, "yetki": hp_db.fix_grants, "e-posta": hp_mail.own.refresh}
+    todo = {"vhost": hp_sites.refresh_vhosts, "php-fpm": hp_sites.fpm_wait_all, "yetki": hp_db.fix_grants, "e-posta": hp_mail.own.refresh}
     for _ in range(30):
         for name in list(todo):
             try:
