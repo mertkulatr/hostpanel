@@ -27,7 +27,7 @@
     <td><progress class="mini" value="{{ b.quota_used|pct(b.quota) }}" max="100"></progress> <span class="muted">{{ b.quota_used|size }} / {{ b.quota|size if b.quota else "sınırsız" }}</span></td>
     <td>{{ b.messages }}</td>
     {% if own %}<td>{{ meter(b.sent_today, b.limit, "alıcı") }}</td>{% endif %}
-    <td>{% if b.active %}<span class="badge ok">etkin</span>{% else %}<span class="badge muted">pasif</span>{% endif %}</td>
+    <td>{% if b.active %}<span class="badge ok">etkin</span>{% else %}<span class="badge muted">pasif</span>{% endif %}{% if b.twofa %} <span class="badge info" title="İki adımlı doğrulama açık">2FA</span>{% endif %}</td>
     <td class="r nowrap"><details class="pop right" data-title="{{ b.username }}"><summary class="btn sm">{{ icon("edit") }} Düzenle</summary><div class="pop-body col">
       <form method="post" action="/mail/{{ d }}/mailboxes/edit"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="username" value="{{ b.username }}">
         <label class="field"><span>Ad</span><input name="name" value="{{ b.name }}"></label>
@@ -35,6 +35,7 @@
         <label class="field"><span>Kota (MB)</span><input name="quota_mb" type="number" min="{{ 1 if cap else 0 }}"{% if cap %} max="{{ cap }}"{% endif %} value="{{ (b.quota / 1048576)|int }}">{% if cap %}<small class="muted">En fazla {{ cap }} MB</small>{% endif %}</label>
         {% if own and role == "admin" %}<label class="field"><span>Günlük gönderim sınırı (alıcı, 0 = varsayılan)</span><input name="daily_limit" type="number" min="0" max="1000000" value="{{ b.daily_limit }}"></label>{% endif %}
         <label class="check"><input type="checkbox" name="active" value="1" {% if b.active %}checked{% endif %}> Etkin</label>
+        {% if b.twofa %}<label class="check"><input type="checkbox" name="reset_2fa" value="1"> İki adımlı doğrulamayı kapat (telefonunu kaybettiyse)</label>{% endif %}
         <button class="btn sm">Kaydet</button></form>
       <form method="post" action="/mail/{{ d }}/mailboxes/delete"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="username" value="{{ b.username }}">
         <label class="field"><span>Silmek için adresi yaz (tüm e-postalar silinir)</span><input name="confirm" placeholder="{{ b.username }}" autocomplete="off"></label>

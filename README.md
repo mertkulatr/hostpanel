@@ -179,6 +179,20 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.17.0 (2026-12-28) — webmail hesap güvenliği, bildirimler, güvenlik incelemesi
+- **İlk giriş kurulumu** (webmail): bölge saati, yedek e-posta adresi ve iki adımlı doğrulama. Her adım atlanabilir, sonradan
+  Ayarlar > Güvenlik ve Ayarlar > Görünüm bölümünden yapılabilir. Mevcut kutular da bu ekranı bir kez görür.
+- **İki adımlı doğrulama**: doğrulama uygulaması ve kurtarma kodları. Açıkken kutunun şifresi IMAP/SMTP'de geçmez; telefon ve
+  Outlook için ayrı uygulama şifresi (en çok 5) üretilir. Telefonunu ve kodlarını kaybeden için yönetici panelden kapatabilir.
+- **Şifremi unuttum**: doğrulanmış yedek adrese 30 dakika geçerli, tek kullanımlık bağlantı gider. Şifre değişince bütün uygulama
+  şifreleri silinir, açık oturumlar kapanır. Yedek adresi olmayan kutunun şifresini yönetici panelden değiştirir.
+- **Sistem bildirimleri** kutuya iletidir: gönderim sınırı %75/%90/%100, depolama %75/%90/%95/%100, güvenlik ayarı eksik olanlara
+  3 gün sonra ve ardından 30 günde bir hatırlatma (kapatılabilir), şifre/2FA/yönlendirme değişiklikleri.
+- **Güvenlik**: yeni yönlendirme adresi şifre ister ve kutuya haber verilir. Sitelerin PHP'si webmail'in iç portlarına (143, 4190,
+  10587) ve dışarıdaki 25'e bağlanamaz; site formları 465/587 ile kutu şifresi kullanarak gönderir. Dovecot'ta şifre değişikliği
+  anında geçerlidir. Rspamd kısıtlı ortamda çalışır. Giriş sonrası dönüş adresi denetimi sıkılaştırıldı. Geri yükleme ve klonlamada
+  dizin sahipliği sembolik link izlemeden ayarlanır. Telefonda kalan eski şifre artık webmail erişimini engelletmez.
+
 ### 2.16.0 (2026-12-28) — başka sunucudan posta taşıma, iç içe klasörler
 - **Posta taşıma** (webmail > Ayarlar > Posta taşıma): başka sunucudaki kutu IMAP ile klasör yapısı, tarihleri ve okundu/bayrak
   işaretleriyle kopyalanır. Eski kutu yalnızca okunur. Sayfa kapansa da sürer; kopan bağlantıda kaldığı yerden devam eder, yeniden

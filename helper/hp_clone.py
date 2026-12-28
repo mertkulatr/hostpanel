@@ -1,12 +1,11 @@
 """Site klonlama: dosyalar, veritabanları ve ayarlar yeni bir alan adına kopyalanır (staging)."""
 import io
-import os
 import re
 import subprocess
 import tempfile
 
 from hp_core import (
-    CONFIG_LOCK, WEB_ROOT, HelperError, check_bool, check_domain, load, save, site_ids, start_job,
+    CONFIG_LOCK, WEB_ROOT, HelperError, check_bool, check_domain, load, save, site_ids, start_job, web_dir_perms,
 )
 import hp_db
 import hp_files
@@ -99,9 +98,7 @@ def _clone_job(job, src, dst, copy_dbs):
         raise HelperError("kaynak sitenin public_html dizini sembolik link; klonlanamaz")
     job.log("Dosyalar kopyalaniyor...")
     _copy_files(s, d)
-    os.chown(WEB_ROOT / dst / "public_html", os.stat(WEB_ROOT / dst / "public_html").st_uid,
-             __import__("grp").getgrnam("www-data").gr_gid)
-    os.chmod(WEB_ROOT / dst / "public_html", 0o750)
+    web_dir_perms(WEB_ROOT / dst / "public_html")
     du_forget(WEB_ROOT / dst)
     mapping = {}
     if copy_dbs:

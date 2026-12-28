@@ -89,7 +89,7 @@ def get_session(cookie):
         return None
     if now - r["seen"] > 60:
         q("UPDATE sessions SET seen=? WHERE id=?", now, hid)
-    return {"id": hid, "user": r["user"], "password": pw, "key": key}
+    return {"id": hid, "user": r["user"], "password": pw, "key": key, "created": r["created"]}
 
 
 def drop(hid):
@@ -97,14 +97,15 @@ def drop(hid):
     shutil.rmtree(UPLOADS / hid, ignore_errors=True)
 
 
-def new_password(s, password):
-    """Şifre değişince bu oturum yeni şifreyle sürer, kutunun öbür oturumları kapanır."""
-    q("UPDATE sessions SET secret=? WHERE id=?", _fernet(s["key"]).encrypt(password.encode()), s["id"])
-    for r in q("SELECT id FROM sessions WHERE user=? AND id<>?", s["user"], s["id"]):
+def new_password(user, password, keep=None):
+    """Kutunun giriş bilgisi değişti (şifre ya da 2FA): keep oturumu yenisiyle sürer, öbürleri kapanır, bekleyen işler yenilenir."""
+    if keep:
+        q("UPDATE sessions SET secret=? WHERE id=?", _fernet(keep["key"]).encrypt(password.encode()), keep["id"])
+    for r in q("SELECT id FROM sessions WHERE user=? AND id<>?", user, keep["id"] if keep else ""):
         drop(r["id"])
-    for r in q("SELECT id FROM scheduled WHERE user=?", s["user"]):
+    for r in q("SELECT id FROM scheduled WHERE user=?", user):
         q("UPDATE scheduled SET secret=? WHERE id=?", _job_key().encrypt(password.encode()), r["id"])
-    q("UPDATE imports SET dest=? WHERE user=? AND dest IS NOT NULL", _job_key().encrypt(password.encode()), s["user"])
+    q("UPDATE imports SET dest=? WHERE user=? AND dest IS NOT NULL", _job_key().encrypt(password.encode()), user)
 
 
 def bind(user, created):

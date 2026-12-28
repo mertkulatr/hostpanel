@@ -11,7 +11,7 @@ from pathlib import Path
 
 from hp_core import (
     BACKUP_DIR, WEB_ROOT, HelperError, all_states, check_bool, check_domain,
-    check_int, domain_lock, load, must, run, save, site_ids, spool_create, spool_unlink, start_job,
+    check_int, domain_lock, load, must, run, save, site_ids, spool_create, spool_unlink, start_job, web_dir_perms,
 )
 import hp_db
 from hp_sites import du_forget
@@ -238,8 +238,7 @@ def _restore_job(job, d, name, files, dbs):
                 for sub in ("", "public_html"):
                     path = WEB_ROOT / d / sub
                     if path.is_dir() and not path.is_symlink():
-                        os.chown(path, os.stat(path).st_uid, _gid("www-data"))
-                        os.chmod(path, 0o750)
+                        web_dir_perms(path)
                 du_forget(WEB_ROOT / d)
                 job.log("Dosyalar geri yuklendi.")
             if dbs:
@@ -285,11 +284,6 @@ def as_user(st, cmd, msg, timeout=7200):
                        env={"PATH": "/usr/bin:/bin", "LC_ALL": "C.UTF-8"})
     if r.returncode:
         raise HelperError(f"{msg}: {(r.stderr or r.stdout)[-400:]}")
-
-
-def _gid(name):
-    import grp
-    return grp.getgrnam(name).gr_gid
 
 
 # ---------------- zamanlanmış yedekler ----------------

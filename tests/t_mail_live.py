@@ -180,7 +180,7 @@ try:
     sc = h.get("set-cookie", "")
     check("webmail girisi, guvenli cerez", code == 200 and all(x in sc for x in ("__Host-wm=", "HttpOnly", "Secure", "SameSite=strict")), (code, b, sc[:20]))
     code, _, me = w.req("/api/me")
-    check("hesap bilgisi", code == 200 and me["from"] == [A, f"satis@{D}"] and me["quota"] and me["sent_today"] == 2, me)
+    check("hesap bilgisi", code == 200 and me["from"] == [A, f"satis@{D}"] and me["quota"] and me["sent_today"] == 2 and me["settings"]["tz"] == "", me)
     code, _, b = w.req("/api/folders")
     check("ozel klasorler", {"inbox", "sent", "drafts", "junk", "trash", "archive"} <= {f["role"] for f in b.get("folders", [])}, b)
     check("klasor olustur (Turkce)", w.req("/api/folders", {"op": "create", "name": "İş/Şirket"})[0] == 200)
@@ -392,6 +392,108 @@ try:
     s = subprocess.run(["sqlite3", "/var/lib/hostpanel-webmail/webmail.db", "SELECT COUNT(*) FROM imports WHERE user LIKE '%@hpcanli%' AND (secret IS NOT NULL OR dest IS NOT NULL)"],
                        capture_output=True, text=True).stdout.strip()
     check("tasima: is bitince sifreler silindi", s == "0", s)
+    # iki adımlı doğrulama: gerçek Dovecot, Postfix ve webmail ile
+    def otp(sec, d=0):
+        import base64, hashlib, hmac, struct  # noqa: E401
+        x = hmac.new(base64.b32decode(sec), struct.pack(">Q", int(time.time()) // 30 + d), hashlib.sha1).digest()
+        o = x[-1] & 15
+        return f"{(struct.unpack('>I', x[o:o + 4])[0] & 0x7fffffff) % 10 ** 6:06d}"
+
+    def imap_ok(user, pw, ip="127.0.0.1", port=993):
+        c = imaplib.IMAP4_SSL(ip, port, ssl_context=CTX) if port == 993 else imaplib.IMAP4(ip, port)
+        try:
+            c.login(user, pw)
+            return True
+        except imaplib.IMAP4.error:
+            return False
+        finally:
+            c.shutdown()
+    IP = subprocess.run(["hostname", "-I"], capture_output=True, text=True).stdout.split()[0]
+    y2 = Web()
+    y2.req("/login", {"user": Y, "password": PW["yeni"]})
+    sec = lambda **d: y.req("/api/security", d)  # noqa: E731
+    me = y.req("/api/me")[2]
+    check("ilk giriste kurulum ekrani", me["setup"] is True and me["sec"] == {"twofa": False, "codes": 0, "recovery": "", "nag": True, "apps": []}, me)
+    y.req("/api/setup", {})
+    check("kurulum bir kez gorunur", y.req("/api/me")[2]["setup"] is False)
+    y.req("/api/send", {"to": Y, "subject": "planli2fa", "html": "x", "at": int(time.time()) + 3600})
+    b = sec(op="2fa_begin")[2]
+    check("karekod", b.get("qr", "").startswith("data:image/svg+xml;base64,") and len(b["secret"]) == 32, b)
+    TS = b["secret"]
+    code, _, b = sec(op="2fa_on", code=otp(TS, -1))
+    check("2FA acildi, bu oturum suruyor, oteki kapandi", code == 200 and len(b["codes"]) == 10 and y.req("/api/folders")[0] == 200 and y2.req("/api/folders")[0] == 401, b)
+    KC = b["codes"]
+    check("asil sifre artik IMAP ve SMTP'de gecmez", not imap_ok(Y, PW["yeni"]) and not imap_ok(Y, PW["yeni"], port=143) and "535" in refused(lambda: smtp(465, Y, PW["yeni"])))
+    ap = sec(op="app_add", name="Telefon")[2]["password"]
+    ap2 = sec(op="app_add", name="Outlook")[2]["password"]
+    time.sleep(1.5)
+    check("uygulama sifreleriyle IMAP (yerel ve dis adres) ve SMTP", imap_ok(Y, ap) and imap_ok(Y, ap2, IP) and not refused(lambda: smtp(465, Y, ap2)) and not refused(lambda: smtp(587, Y, ap)))
+    check("onbellekteyken de dogru", imap_ok(Y, ap2) and imap_ok(Y, ap) and not imap_ok(Y, ap2 + "x") and not imap_ok(E, ap))
+    check("2FA'li kutu webmailden gonderir", y.req("/api/send", {"to": Y, "subject": "2fa sonrasi", "html": "x"})[0] == 200)
+    check("2FA'li kutu kural kaydeder", y.req("/api/rules", {"trusted": ["a@example.com"]})[0] == 200)
+    j = y.req("/api/scheduled")[2]["jobs"][0]["id"]
+    y.req("/api/scheduled", {"id": j, "op": "now"})
+    check("2FA'dan once planlanan ileti de gider", wait(lambda: not y.req("/api/scheduled")[2]["jobs"], 30), y.req("/api/scheduled")[2])
+    ub = [m["subject"] for m in y.req("/api/messages")[2]["messages"]]
+    check("guvenlik bildirimleri gelen kutusunda", "İki adımlı doğrulama açıldı" in ub and "Uygulama şifresi oluşturuldu" in ub, ub[:6])
+    y2 = Web()
+    r = [y2.req("/login", {"user": Y, "password": PW["yeni"], **x}) for x in ({}, {"code": "000000"}, {"code": otp(TS)}, {"code": otp(TS)})]
+    check("giris: kod istenir, yanlis kod reddedilir, dogru kod gecer, ayni kod ikinci kez gecmez", r[0][2] == {"code": True} and "set-cookie" not in r[0][1]
+          and [x[0] for x in r] == [200, 401, 200, 401] and y2.req("/api/folders")[0] == 200, [x[2] for x in r])
+    WK = json.load(open("/var/lib/hostpanel-helper/mail-own.json"))["boxes"][Y]["web"]
+    check("webmail anahtari dis adresten gecmez", imap_ok(Y, WK, port=143) and not imap_ok(Y, WK, IP), "")
+    subprocess.run(["sqlite3", "/var/lib/hostpanel-webmail/webmail.db", f"UPDATE sessions SET created=created-1000 WHERE user='{Y}'"])
+    r = [sec(op="codes"), sec(op="app_add", name="x"), sec(op="rec_send", address="a@example.com"), sec(op="2fa_off", current=PW["yeni"], code="000000")]
+    check("eski oturumda sifre yeniden sorulur", [x[0] for x in r] == [403, 403, 403, 400] and r[0][2]["confirm"], [x[2] for x in r])
+    r = [y.req("/api/rules", {"forward": {"on": True, "to": A, "keep": True}, **x}) for x in ({}, {"current": "yanlis12345"}, {"current": PW["yeni"]})]
+    check("eski oturumda yonlendirme eklemek sifre ister", [x[0] for x in r] == [403, 400, 200] and r[0][2]["confirm"], [x[2] for x in r])
+    check("yonlendirme degismeden kural kaydi sifre istemez", y.req("/api/rules", {"blocked": ["k@example.com"]})[0] == 200)
+    y.req("/api/rules", {"forward": {"on": False, "to": A, "keep": True}})
+    # siteler (yetkisiz yerel kullanıcılar) iç portlara ve dışarıdaki 25'e bağlanamaz
+    probe = "import socket,sys\ntry:\n socket.create_connection((sys.argv[1],int(sys.argv[2])),5).close();print('acik')\nexcept OSError as x: print(type(x).__name__)"
+    con = lambda u, h, p: subprocess.run(["sudo", "-u", u, "python3", "-c", probe, h, str(p)], capture_output=True, text=True, cwd="/").stdout.strip()  # noqa: E731
+    r = {(u, h, p): con(u, h, p) for u, h, p in (("nobody", "127.0.0.1", 143), ("nobody", "127.0.0.1", 4190), ("nobody", "127.0.0.1", 10587), ("nobody", "192.0.2.1", 25),
+                                                  ("nobody", "127.0.0.1", 587), ("nobody", IP, 465), ("hpwebmail", "127.0.0.1", 143))}
+    check("yerel portlar: siteye kapali, webmail'e ve 465/587'ye acik", list(r.values()) == ["ConnectionRefusedError"] * 4 + ["acik"] * 3, r)
+    # yedek adres ve şifre sıfırlama (yedek adres: bu sunucudaki başka bir kutu)
+    letters = lambda s: [m for m in e.req("/api/messages?folder=INBOX")[2]["messages"] if s in m["subject"]]  # noqa: E731
+    check("yedek adres kodu istendi", sec(op="rec_send", address=E, current=PW["yeni"])[0] == 200)
+    ms = wait(lambda: letters("doğrulama kodu:"))
+    check("yedek adres dogrulandi", ms and sec(op="rec_set", code=ms[0]["subject"][-6:], current=PW["yeni"])[2]["sec"]["recovery"] == E, ms)
+    n = len(ms)
+    check("sifremi unuttum: iki adres icin de ayni yanit", Web().req("/forgot", {"user": Y})[::2] == Web().req("/forgot", {"user": "yok@yok.example"})[::2])
+    ms = wait(lambda: letters("şifre sıfırlama"))
+    txt = e.req(f"/api/message?folder=INBOX&uid={ms[0]['uid']}")[2]["text"] if ms else ""
+    tok = txt.partition("#reset/")[2].split()[0] if ms else ""
+    r = [Web().req("/reset", {"token": t, "password": x}) for t, x in ((tok, "kisa"), ("x" * 43, "Sifirlanan123"), (tok, "Sifirlanan123"), (tok, "Baska12345678"))]
+    check("sifre sifirlandi, baglanti bir kez gecer", f"https://{HOST}/#reset/" in txt and [x[0] for x in r] == [400, 400, 200, 400], [x[2] for x in r])
+    check("sifirlama butun oturumlari ve uygulama sifrelerini kapatir", y.req("/api/folders")[0] == 401 and wait(lambda: not imap_ok(Y, ap)))
+    y = Web()
+    r = [y.req("/login", {"user": Y, "password": "Sifirlanan123", **x}) for x in ({}, {"code": KC[0]}, {"code": KC[0]})]
+    check("sifirlamadan sonra kod yine gerekir, kurtarma kodu gecer", r[0][2] == {"code": True} and [x[0] for x in r] == [200, 200, 401], [x[2] for x in r])
+    y = Web()
+    y.req("/login", {"user": Y, "password": "Sifirlanan123", "code": KC[1]})
+    check("sifre degistirme 2FA ile", y.req("/api/password", {"current": "Sifirlanan123", "password": "Degisen123456"})[0] == 200 and y.req("/api/folders")[0] == 200)
+    code, _, b = sec(op="2fa_off", current="Degisen123456", code=KC[2])
+    time.sleep(1.2)
+    check("2FA kapatildi, sifre yeniden IMAP'te gecer, oturum suruyor", code == 200 and imap_ok(Y, "Degisen123456") and y.req("/api/folders")[0] == 200, b)
+    # bölge saati
+    y.req("/api/settings", {"tz": "Asia/Tokyo"})
+    y.req("/api/send", {"to": Y, "subject": "bolge", "html": "x"})
+    ms = wait(lambda: [m for m in y.req("/api/messages")[2]["messages"] if m["subject"] == "bolge"])
+    hd = y.req(f"/api/headers?folder=INBOX&uid={ms[0]['uid']}")[2]["text"] if ms else ""
+    check("gonderilen iletinin saati secilen bolgede", "+0900" in hd and abs(ms[0]["ts"] - time.time()) < 60, hd[-600:])
+    check("gecersiz bolge kabul edilmez", y.req("/api/settings", {"tz": "../../etc/passwd"})[2]["settings"]["tz"] == "")
+    # dolu kutuya da bildirim yazılır
+    helper("mail_mailbox_edit", username=Y, domain=D2, active=True, quota_mb=10)
+    time.sleep(1.5)
+    c = imaplib.IMAP4_SSL("127.0.0.1", 993, ssl_context=CTX)
+    c.login(Y, "Degisen123456")
+    big = msg("x@example.com", Y, "buyuk", body="\r\n".join(["x" * 900] * 5800)).encode()
+    full = [c.append("INBOX", None, None, big)[0] for _ in range(3)]
+    subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, '/opt/hostpanel/helper'); import hp_mailsec as s; "
+                    f"s.notice('{Y}', 'Dolu kutu denemesi', 'x')"])
+    check("dolu kutuya sistem bildirimi yazilir", "NO" in full and any(m["subject"] == "Dolu kutu denemesi" for m in y.req("/api/messages")[2]["messages"]), full)
     # silinip yeniden açılan kutu
     v = Web()
     v.req("/login", {"user": V, "password": new})

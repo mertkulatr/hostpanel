@@ -128,7 +128,7 @@ check("yonetici onayi akisi acar", "ok=" in post(f"/mail/{D2}/approve")[1] and f
 helper("mail_mailbox_delete", username=f"ece@{D2}", domain=D2)
 helper("mail_domain_delete", domain=D2)
 
-# ---- webmail soketi: yalnızca iki işlem ----
+# ---- webmail soketi: sınırlı işlemler ----
 WS = os.environ["HP_SOCK"] + ".webmail"
 i = helper("webmail_info", sock=WS, username=f"ali@{D}")
 check("webmail bilgisi: gonderici adresleri", i["from"] == [f"ali@{D}", f"satis@{D}"] and i["limit"] == 10, i)
@@ -143,8 +143,117 @@ for _ in range(5):
 check("sifre denemesi sinirlaniyor", fails(helper, "webmail_password", sock=WS, username=f"ali@{D}", current="YeniSifre12345",
                                          password="YeniSifre12345", text="cok fazla"))
 
+# ---- iki adımlı doğrulama, uygulama şifresi, yedek adres, şifre sıfırlama ----
+import hashlib, subprocess, time  # noqa: E402,E401
+AL = f"ali@{D}"
+helper("mail_mailbox_edit", username=AL, password="IlkSifre12345", active=True)  # yeni şifre
+wm = lambda a, **p: helper("webmail_" + a, sock=WS, username=AL, **p)  # noqa: E731
+state = lambda: json.loads((CONF / "mail-own.json").read_text())["boxes"][AL]  # noqa: E731
+dov = lambda n="users": (ROOT / f"etc/dovecot/hostpanel/{n}").read_text()  # noqa: E731
+mails = lambda: (ROOT / "bildirim.txt").read_text() if (ROOT / "bildirim.txt").exists() else ""  # noqa: E731
+
+
+def out_mail():
+    import email
+    import email.policy
+    m = email.message_from_bytes((ROOT / "giden.eml").read_bytes(), policy=email.policy.default)
+    return m, m.get_content()
+
+
+helper("mail_domain_edit", domain=D, active=True)
+check("2FA kapaliyken giris IMAP'e birakilir", wm("open", password="x") == {"twofa": False})
+check("yanlis sifreyle 2FA baslatilamaz", fails(wm, "2fa_begin", password="yanlis", text="Şifre yanlış"))
+g = wm("2fa_begin", password="IlkSifre12345")
+now = lambda sec, d=0: pyotp.TOTP(sec).at(time.time() + d)  # noqa: E731
+check("yanlis kodla 2FA acilmaz", fails(wm, "2fa_on", password="IlkSifre12345", code="000000" if now(g["secret"]) != "000000" else "111111") and not state().get("totp"))
+on = wm("2fa_on", password="IlkSifre12345", code=now(g["secret"], -30))
+check("2FA acildi: 10 kurtarma kodu, bildirim", len(on["codes"]) == 10 and f"{AL}|İki adımlı doğrulama açıldı" in mails(), mails())
+line = [x for x in dov().splitlines() if x.startswith(AL + ":")][0]
+check("2FA acikken asil sifre IMAP'te gecmez, webmail anahtari yalnizca yerelden", "SHA512-CRYPT" not in line and line.endswith(" allow_nets=127.0.0.1")
+      and "{SHA256.HEX}" + hashlib.sha256(on["key"].encode()).hexdigest() in line, line)
+i = wm("info")
+check("webmail gizli bilgileri goremez", i["sec"]["twofa"] and i["sec"]["codes"] == 10 and not any(x in json.dumps(i) for x in (g["secret"], on["key"], state()["hash"])), i)
+check("sifre dogru, kod gerekli", wm("open", password="IlkSifre12345") == {"twofa": True, "ok": False, "need": True})
+check("yanlis sifre kod sormaz", wm("open", password="x", code=now(g["secret"])) == {"twofa": True, "ok": False})
+check("kurulumda kullanilan kod yeniden kullanilamaz", not wm("open", password="IlkSifre12345", code=now(g["secret"], -30))["ok"])
+c1 = now(g["secret"])
+r1, r2 = (wm("open", password="IlkSifre12345", code=c1) for _ in range(2))
+check("kod bir kez gecer", r1.get("key") == on["key"] and not r2["ok"] and r2["bad"], (r1, r2))
+r1, r2 = (wm("open", password="IlkSifre12345", code=on["codes"][0].upper().replace("-", " ")) for _ in range(2))
+check("kurtarma kodu bir kez gecer", r1["ok"] and not r2["ok"] and wm("info")["sec"]["codes"] == 9, (r1, r2))
+for _ in range(8):
+    fails(wm, "open", password="IlkSifre12345", code="123123")
+check("kod denemesi sinirli ve haber verilir", fails(wm, "open", password="IlkSifre12345", code=on["codes"][1], text="Çok fazla") and "girilmeye çalışılıyor" in mails())
+ap = wm("app_add", password=on["key"], name="Telefon\n:x")["password"]
+check("uygulama sifresi", hashlib.sha256(ap.encode()).hexdigest() in dov("apps1") and dov("apps1").count("\n") == 1 and ap not in json.dumps(state()), dov("apps1"))
+for k in range(4):
+    wm("app_add", password="IlkSifre12345", name=f"u{k}")
+check("en fazla 5 uygulama sifresi", fails(wm, "app_add", password=on["key"], name="fazla", text="En fazla 5"))
+wm("app_del", password=on["key"], id=state()["apps"][0]["id"])
+check("silinen uygulama sifresi gecersiz", not any(hashlib.sha256(ap.encode()).hexdigest() in dov(f"apps{k}") for k in range(1, 6)))
+check("2FA oturum anahtariyla kapatilamaz", fails(wm, "2fa_off", password=on["key"], code=on["codes"][1], text="Şifre yanlış"))
+# yedek adres
+check("yedek adres kutunun kendisi olamaz", fails(wm, "rec_send", password=on["key"], address=AL) and fails(wm, "rec_send", password=on["key"], address=f"satis@{D}")
+      and fails(wm, "rec_send", password=on["key"], address="a@b.com\nBcc: x@y.com"))
+wm("rec_send", password=on["key"], address="Yedek@Example.com")
+m, txt = out_mail()
+code = re.search(r"kodu: (\d{6})", txt).group(1)
+raw = (ROOT / "giden.eml").read_bytes()
+check("yanlis kodla yedek adres eklenmez", fails(wm, "rec_set", password=on["key"], code="1" + code[1:] if code[0] != "1" else "2" + code[1:], text="Kod yanlış") and not state().get("recovery"))
+wm("rec_set", password=on["key"], code=code)
+check("yedek adres dogrulandi", state()["recovery"] == "yedek@example.com" and m["To"] == "yedek@example.com" and m["From"].endswith(f"<no-reply@{D}>"), m["From"])
+
+
+def dkim_ok(raw):
+    """İmza, üretimdekinden bağımsız biçimde açık anahtarla doğrulanır."""
+    import base64
+    sig, rest = raw.split(b"\r\n", 1)
+    f = dict(x.strip().split("=", 1) for x in sig.decode().split(": ", 1)[1].split(";"))
+    head, body = rest.split(b"\r\n\r\n", 1)
+    if base64.b64encode(hashlib.sha256(body.rstrip(b"\r\n") + b"\r\n").digest()).decode() != f["bh"]:
+        return False
+    hd = {}
+    for x in re.sub(rb"\r\n(?=[ \t])", b"", head).split(b"\r\n"):
+        k, v = x.split(b":", 1)
+        hd[k.decode().lower()] = b" ".join(v.split())
+    data = b"".join(n.encode() + b":" + hd[n] + b"\r\n" for n in f["h"].split(":")) + b"dkim-signature:" + sig.split(b": ", 1)[1].rsplit(b"b=", 1)[0] + b"b="
+    (ROOT / "imza").write_bytes(base64.b64decode(f["b"]))
+    subprocess.run(["openssl", "rsa", "-in", str(key), "-pubout", "-out", str(ROOT / "acik")], capture_output=True)
+    return b"Verified OK" in subprocess.run(["openssl", "dgst", "-sha256", "-verify", str(ROOT / "acik"), "-signature", str(ROOT / "imza")], input=data, capture_output=True).stdout
+
+
+check("sistem iletisi DKIM imzali", dkim_ok(raw) and not dkim_ok(raw.replace(b"To: ", b"To: x", 1)), raw[:900])
+# şifre sıfırlama
+F = ROOT / "giden.eml"
+F.unlink()
+check("sifirlama yaniti adresin varligini belli etmez", helper("webmail_forgot", sock=WS, username="yok@yok.com") == wm("forgot") == {})
+for _ in range(50):
+    if F.exists():
+        break
+    time.sleep(0.1)
+time.sleep(0.2)
+m, txt = out_mail()
+tok = re.search(r"#reset/(\S+)", txt).group(1)
+rs = lambda t, p: helper("webmail_reset", sock=WS, token=t, password=p)  # noqa: E731
+check("baglanti yapilandirilan adrese gider", "https://mail.hptest.invalid/#reset/" in txt and m["To"] == "yedek@example.com", txt)
+check("yanlis baglanti ve zayif sifre", fails(rs, "x" * 43, "YepyeniSifre1", text="süresi") and fails(rs, tok, "kisa", text="sifre"))
+r1 = rs(tok, "YepyeniSifre1")
+check("sifre sifirlandi, 2FA acik kaldi, eski anahtar ve uygulama sifreleri silindi", r1["username"] == AL and r1["key"] not in ("", on["key"])
+      and state()["totp"] and state()["apps"] == [] and wm("open", password="YepyeniSifre1")["need"], r1)
+check("baglanti bir kez gecer", fails(rs, tok, "BaskaSifre123", text="süresi"))
+check("yonlendirme sifre ister ve haber verir", fails(wm, "forward", password="yanlis", to=["a@example.com"], text="Şifre yanlış")
+      and wm("forward", password="YepyeniSifre1", to=["a@example.com"]) == {} and "Yönlendirme eklendi" in mails())
+wm("nag", on=False)
+check("hatirlatma kapatildi", wm("info")["sec"]["nag"] is False)
+helper("mail_mailbox_edit", username=AL, active=True, reset_2fa=True)
+check("yonetici 2FA'yi kapatabilir, sifre degismez", not state().get("totp") and "SHA512-CRYPT" in [x for x in dov().splitlines() if x.startswith(AL)][0]
+      and not helper("mail_mailboxes", domain=D)[0]["twofa"] and state()["recovery"])
+wm("rec_del", password="YepyeniSifre1")
+check("yedek adres kaldirildi", not state().get("recovery") and "Yedek e-posta adresi kaldırıldı" in mails())
+
 # ---- gönderim sınırı servisi ----
-sys.path[:0] = [str(T / "mail")]
+sys.path[:0] = [str(T / "mail"), str(T)]
+os.environ["HP_MAIL_ROOT"] = str(ROOT)
 os.environ.update(HP_POLICY_DB=str(ROOT / "policy.db"), HP_POLICY_LIMITS=str(ROOT / "etc/hostpanel/mail/limits.json"),
                   HP_POLICY_SOCK=str(ROOT / "policy.sock"))
 import policy  # noqa: E402
@@ -171,6 +280,29 @@ check("gunluk sinir mesaji", "gunluk" in ask(f"veli@{D}", 1))
 check("kimliksiz istek sayilmaz", ask("", 99) == "action=DUNNO\n\n")
 srv.shutdown()
 
+# ---- eşik bildirimleri ----
+import hp_mailown, hp_mailsec  # noqa: E402,E401
+hp_mailown.POLICY_DB, N = Path(os.environ["HP_POLICY_DB"]), (ROOT / "bildirim.txt")
+
+
+def fresh(**k):
+    N.write_text("")
+    hp_mailsec.watch(**k)
+    return [x.split("|") for x in N.read_text().splitlines()]
+
+
+VE, Q = f"veli@{D}", 100 * 1024 * 1024
+helper("mail_mailbox_edit", username=VE, active=True)
+a = fresh(quotas={VE: Q * 0.5})
+check("gonderim esikleri", [x for x in a if x[0] == VE] == [[VE, "Günlük gönderim sınırına ulaştın"]] and [AL, "Günlük gönderim sınırının %80 kadarını kullandın"] in a, a)
+check("ayni esik ikinci kez bildirilmez", not fresh(quotas={VE: Q * 0.7}))
+got = [[x[1] for x in fresh(quotas={VE: Q * v})] for v in (0.76, 0.80, 0.74, 0.76, 0.96, 1.0, 1.05, 0.5, 0.91)]
+check("doluluk esikleri", got == [["Posta kutunun %76 kadarı doldu"], [], [], [], ["Posta kutunun %96 kadarı doldu"], ["Posta kutun doldu"], [], [],
+      ["Posta kutunun %91 kadarı doldu"]], got)
+t0 = time.time()
+got = [[x for x in fresh(quotas={}, now=t0 + d * 86400) if "güvenli" in x[1]] for d in (2, 4, 5, 33, 35)]
+check("guvenlik hatirlatmasi: 3 gun sonra, sonra ayda bir; kapatana gitmez", got == [[], [[VE, "Hesabını daha güvenli hale getir"]], [], [], [[VE, "Hesabını daha güvenli hale getir"]]], got)
+
 # ---- kayıt çözümleme ----
 sys.path[:0] = [str(T)]
 os.environ["HP_MAIL_ROOT"] = str(ROOT)
@@ -191,6 +323,7 @@ fd = ROOT / "f2b"
 fd.mkdir()
 shutil.copy("/etc/fail2ban/filter.d/common.conf", fd)
 (fd / "posta.conf").write_text(O.F2B_FILTER)
+(fd / "webposta.conf").write_text(O.F2B_WEB_FILTER)
 src = Path("/opt/hostpanel-src/deploy/fail2ban")
 shutil.copy(src / "hostpanel-filter.conf", fd / "panel.conf")
 shutil.copy(src / "hostpanel-scan-filter.conf", fd / "tarama.conf")
@@ -198,7 +331,7 @@ for name, flt, text, want in (
         ("panel girisi", "panel", "h uvicorn[9]: hostpanel login failed ip=203.0.113.9 user='x'", 1),
         ("SMTP girisi", "posta", "h postfix/submission/smtpd[1]: warning: unknown[203.0.113.9]: SASL PLAIN authentication failed: x", 1),
         ("IMAP girisi", "posta", "h dovecot[1]: imap-login: Disconnected: Aborted login by logging out (auth failed, 1 attempts in 2 secs): user=<a@b.c>, method=PLAIN, rip=203.0.113.9, lip=1.2.3.4, TLS, session=<x>", 1),
-        ("webmail girisi", "posta", "h uvicorn[1]: hostpanel webmail login failed ip=203.0.113.9 user=a@b.c", 1),
+        ("webmail girisi", "webposta", "h uvicorn[1]: hostpanel webmail login failed ip=203.0.113.9 user=a@b.c", 1),
         ("basarili giris yakalanmaz", "posta", "h dovecot[1]: imap-login: Login: user=<a@b.c>, method=PLAIN, rip=203.0.113.9, lip=1.2.3.4, TLS", 0)):
     (fd / "satir").write_text("Dec 28 04:00:00 " + text + "\n")
     r = subprocess.run(["fail2ban-regex", str(fd / "satir"), str(fd / f"{flt}.conf")], capture_output=True, text=True)
@@ -274,6 +407,8 @@ check("kisi CSV", got[0]["name"] == "Ayşe Demir" and got[0]["email"] == "a@b.co
 U, U2 = f"ali@{D}", f"veli@{D}"
 i1 = store.save_item(U, "note", {"title": "gizli"})
 check("baskasinin kaydi degistirilemez", not store.save_item(U2, "note", {"title": "x"}, i1) and not store.items(U2, "note"))
+check("bolge saati: takvim ve gecersiz ad", pim.from_ics("BEGIN:VEVENT\nDTSTART:20260105T090000Z\nSUMMARY:x\nEND:VEVENT\n", __import__("zoneinfo").ZoneInfo("Asia/Tokyo"))[0][0]["start"]
+      == "2026-01-05T18:00")
 store.delete_items(U2, "note", [i1])
 check("baskasinin kaydi silinemez", len(store.items(U, "note")) == 1)
 jid = store.job_add({"user": U, "password": "gizliSifre2"}, 1, "s", U, [U2], [], b"ileti")

@@ -103,9 +103,9 @@ function compose(o) {
     S.pending = {flush: run};
   });
   const plan = () => {
-    const d = new Date(), at = (days, hr) => { const x = new Date(d); x.setDate(x.getDate() + days); x.setHours(hr, 0, 0, 0); return x; }, i = h("input", {type: "datetime-local", required: true, value: local(at(1, 9)), min: local(new Date(Date.now() + 120000)), "aria-label": "Gönderim zamanı"});
+    const d = zoned(), at = (days, hr) => { const x = new Date(d); x.setDate(x.getDate() + days); x.setHours(hr, 0, 0, 0); return x; }, i = h("input", {type: "datetime-local", required: true, value: local(at(1, 9)), min: local(new Date(+d + 120000)), "aria-label": "Gönderim zamanı"});
     const quick = [["Bugün 18:00", at(0, 18)], ["Yarın 09:00", at(1, 9)], ["Pazartesi 09:00", at(((8 - d.getDay()) % 7) || 7, 9)]].filter(x => x[1] - d > 120000);
-    dialog("Gönderimi planla", [h("div", {class: "chips"}, quick.map(([t, v]) => btn("clock", t, () => { i.value = local(v); }))), h("label", {}, "Tarih ve saat", i), h("p", {class: "small muted"}, "Zamanı gelince sen çevrimiçi olmasan da gönderilir. Bunun için kutu şifren, ileti gidene kadar sunucuda şifrelenmiş olarak saklanır.")], [{t: "Vazgeç"}, {t: "Planla", main: true, on: () => { send(Math.floor(new Date(i.value) / 1000)); }}], "sm");
+    dialog("Gönderimi planla", [h("div", {class: "chips"}, quick.map(([t, v]) => btn("clock", t, () => { i.value = local(v); }))), h("label", {}, "Tarih ve saat", i), h("p", {class: "small muted"}, "Zamanı gelince sen çevrimiçi olmasan da gönderilir. Bunun için kutu şifren, ileti gidene kadar sunucuda şifrelenmiş olarak saklanır.")], [{t: "Vazgeç"}, {t: "Planla", main: true, on: () => { send(Math.floor(unzone(new Date(i.value)) / 1000)); }}], "sm");
   };
   const go = h("button", {type: "button", class: "btn pri", onclick: () => send()}, icon("sent"), h("span", {}, "Gönder"));
   const file = h("input", {type: "file", multiple: true, hidden: true, onchange: () => { add(file.files).then(() => { file.value = ""; }); }});

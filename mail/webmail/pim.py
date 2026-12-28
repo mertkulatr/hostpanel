@@ -160,8 +160,8 @@ def props(src):
             yield m.group(1).upper(), m.group(2).upper(), m.group(3)
 
 
-def ics_time(params, v, tzname):
-    """(tüm gün mü, datetime): bölgeli ve UTC saatler sunucunun yerel saatine çevrilir."""
+def ics_time(params, v, tzname, home=None):
+    """(tüm gün mü, datetime): bölgeli ve UTC saatler kullanıcının bölgesine (seçilmemişse sunucununkine) çevrilir."""
     v = v.strip()
     if re.fullmatch(r"\d{8}", v):
         return True, datetime.strptime(v, "%Y%m%d")
@@ -170,16 +170,16 @@ def ics_time(params, v, tzname):
         raise ValueError(v)
     t = datetime.strptime(m.group(1), "%Y%m%dT%H%M")
     if m.group(2):
-        t = t.replace(tzinfo=timezone.utc).astimezone().replace(tzinfo=None)
+        t = t.replace(tzinfo=timezone.utc).astimezone(home).replace(tzinfo=None)
     elif tzname:
         try:
-            t = t.replace(tzinfo=ZoneInfo(tzname)).astimezone().replace(tzinfo=None)
+            t = t.replace(tzinfo=ZoneInfo(tzname)).astimezone(home).replace(tzinfo=None)
         except (ZoneInfoNotFoundError, ValueError, OSError):
             pass
     return False, t
 
 
-def from_ics(src):
+def from_ics(src, home=None):
     """(etkinlikler, atlanan sayısı, yinelemesi sadeleştirilen sayısı)"""
     out, cur, depth, bad, simple = [], None, 0, 0, 0
     raw_tz = {}
@@ -198,9 +198,9 @@ def from_ics(src):
                 depth -= 1
                 continue
             try:
-                allday, a = ics_time(*cur["DTSTART"], raw_tz.get(cur["DTSTART"][1].strip() + "DTSTART"))
+                allday, a = ics_time(*cur["DTSTART"], raw_tz.get(cur["DTSTART"][1].strip() + "DTSTART"), home)
                 if "DTEND" in cur:
-                    b = ics_time(*cur["DTEND"], raw_tz.get(cur["DTEND"][1].strip() + "DTEND"))[1]
+                    b = ics_time(*cur["DTEND"], raw_tz.get(cur["DTEND"][1].strip() + "DTEND"), home)[1]
                     b = b - timedelta(days=1) if allday else b
                 else:
                     b = a if allday else a + timedelta(hours=1)

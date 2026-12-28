@@ -255,6 +255,19 @@ if step in ("all", "ext"):
         else:
             fails += 1; print(f"FAIL {name} {info}")
     ok("file_write", domain=D, path="public_html/index.html", content="ANA-ICERIK\n")
+    # root'un sahiplik ayarı da linki izlememeli (geri yükleme/klonlama sırasında dizin linkle değiştirilirse)
+    sys.path.insert(0, os.environ.get("HP_T", "/opt/hostpanel-src/helper"))
+    import hp_core
+    os.makedirs("/tmp/hp-link/hedef", 0o700, exist_ok=True); os.symlink("/tmp/hp-link/hedef", "/tmp/hp-link/public_html")
+    try:
+        hp_core.web_dir_perms("/tmp/hp-link/public_html"); izledi = True
+    except hp_core.HelperError:
+        izledi = False
+    s_ = os.stat("/tmp/hp-link/hedef")
+    expect("izin ayari sembolik linki izlemez", not izledi and s_.st_gid == 0 and s_.st_mode & 0o777 == 0o700, s_)
+    hp_core.web_dir_perms("/tmp/hp-link/hedef"); s_ = os.stat("/tmp/hp-link/hedef")
+    expect("izin ayari gercek dizinde calisir", s_.st_gid == pwd.getpwnam("www-data").pw_gid and s_.st_mode & 0o777 == 0o750, s_)
+    shutil.rmtree("/tmp/hp-link")
     # 2.12.6: nginx, sahibi farklı bir dosyayı gösteren sembolik linki izlemez
     pub, owner_ = f"/var/www/{D}/public_html", pwd.getpwnam(ok("site_get", domain=D)["user"])
     other = "/var/www/html/hp-test-baska.txt"

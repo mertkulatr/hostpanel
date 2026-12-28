@@ -180,7 +180,7 @@ def _status():
 @router.post("/mail/{domain}/mailboxes/edit")
 def box_edit(request: Request, domain: str, csrf: str = Form(""), username: str = Form(""),
              password: str = Form(""), quota_mb: str = Form(""), name: str = Form(""),
-             active: str = Form(""), daily_limit: str = Form("")):
+             active: str = Form(""), daily_limit: str = Form(""), reset_2fa: str = Form("")):
     u = need(request, csrf)
     d = mdom(domain)
     params = {"username": username, "active": active == "1", "name": name, "domain": d}
@@ -188,6 +188,8 @@ def box_edit(request: Request, domain: str, csrf: str = Form(""), username: str 
         params["daily_limit"] = daily_limit.strip()
     if password:
         params["password"] = password
+    if reset_2fa == "1":
+        params["reset_2fa"] = True
     if quota_mb.strip():
         params["quota_mb"] = quota_mb.strip()
         o = A.owner("maildomain", d)

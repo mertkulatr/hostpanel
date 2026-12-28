@@ -21,8 +21,8 @@ function occur(a, b) {
   return out.sort((x, y) => x.s - y.s);
 }
 function remind() {
-  const now = Date.now(); let seen; try { seen = JSON.parse(sessionStorage.getItem("wm-rem") || "{}"); } catch { seen = {}; }
-  for (const o of occur(day0(new Date(), -1), day0(new Date(), 3))) {
+  const now = +zoned(); let seen; try { seen = JSON.parse(sessionStorage.getItem("wm-rem") || "{}"); } catch { seen = {}; }
+  for (const o of occur(day0(zoned(), -1), day0(zoned(), 3))) {
     if (o.e.remind < 0) continue; const t = o.s - o.e.remind * 60000, k = o.e.id + ":" + +o.s;
     if (now >= t && now < +o.s + 600000 && !seen[k]) { seen[k] = 1; notify("Hatırlatma", `${o.e.title} · ${o.e.allday ? dfmt(o.s, {day: "numeric", month: "long"}) : hm(o.s)}${o.e.location ? " · " + o.e.location : ""}`); }
   }
@@ -39,9 +39,9 @@ function drawCal() {
   const setView = guard(async x => { await saveSettings({cal: {...cal, view: x}}); drawCal(); }), go = n => { C.date = v === "month" ? new Date(d.getFullYear(), d.getMonth() + n, 1) : day0(d, v === "week" ? 7 * n : v === "agenda" ? 30 * n : n); drawCal(); };
   const ws = monday(d), we = day0(ws, 6), title = v === "month" ? dfmt(d, {month: "long", year: "numeric"}) : v === "day" ? dfmt(d, {day: "numeric", month: "long", year: "numeric", weekday: "long"}) : v === "agenda" ? `${dfmt(d, {day: "numeric", month: "long"})} sonrası 30 gün` : `${dfmt(ws, {day: "numeric", month: "short"})} – ${dfmt(we, {day: "numeric", month: "short", year: "numeric"})}`;
   const VT = {month: "Ay", week: "Hafta", day: "Gün", agenda: "Gündem"}, m1 = new Date(d.getFullYear(), d.getMonth(), 1), g0 = monday(m1), busy = new Set(occur(g0, day0(g0, 42)).map(o => ymd(o.s)));
-  sideList(h("div", {class: "mini"}, h("header", {}, ib("lt", "Önceki ay", () => { C.date = new Date(d.getFullYear(), d.getMonth() - 1, 1); drawCal(); }, "ghost"), h("b", {}, dfmt(d, {month: "long", year: "numeric"})), ib("rt", "Sonraki ay", () => { C.date = new Date(d.getFullYear(), d.getMonth() + 1, 1); drawCal(); }, "ghost")), h("div", {class: "days"}, DN.map(x => h("small", {}, x)), Array.from({length: 42}, (_, i) => { const x = day0(g0, i); return h("button", {type: "button", class: (x.getMonth() !== d.getMonth() ? "o " : "") + (ymd(x) === ymd(new Date()) ? "t " : "") + (ymd(x) === ymd(d) ? "on " : "") + (busy.has(ymd(x)) ? "b" : ""), onclick: () => { C.date = x; drawCal(); }}, String(x.getDate())); }))),
+  sideList(h("div", {class: "mini"}, h("header", {}, ib("lt", "Önceki ay", () => { C.date = new Date(d.getFullYear(), d.getMonth() - 1, 1); drawCal(); }, "ghost"), h("b", {}, dfmt(d, {month: "long", year: "numeric"})), ib("rt", "Sonraki ay", () => { C.date = new Date(d.getFullYear(), d.getMonth() + 1, 1); drawCal(); }, "ghost")), h("div", {class: "days"}, DN.map(x => h("small", {}, x)), Array.from({length: 42}, (_, i) => { const x = day0(g0, i); return h("button", {type: "button", class: (x.getMonth() !== d.getMonth() ? "o " : "") + (ymd(x) === ymd(zoned()) ? "t " : "") + (ymd(x) === ymd(d) ? "on " : "") + (busy.has(ymd(x)) ? "b" : ""), onclick: () => { C.date = x; drawCal(); }}, String(x.getDate())); }))),
     h("hr"), cbx("", C.tasks, "Görevleri göster", e => { C.tasks = e.target.checked; drawCal(); }), cbx("", cal.weekend, "Hafta sonunu göster", guard(async e => { await saveSettings({cal: {...cal, weekend: e.target.checked}}); drawCal(); })));
-  const bar = h("div", {class: "bar"}, mb("cal", VT[v], () => Object.entries(VT).map(([k, t]) => ({t, check: k === v, on: () => setView(k)})), "Görünüm"), mb("dots", "", () => [{t: "İçe aktar (.ics)", ic: "in", on: () => importFile("event")}, {t: "Dışa aktar (.ics)", ic: "down", on: () => { location.href = "/api/export?kind=event"; }}, {t: "Takvim ayarları", ic: "settings", on: () => { location.hash = "#settings/calendar"; }}], "İşlemler"), h("h2", {class: "ct"}, title), ib("lt", "Geri", () => go(-1)), btn("", "Bugün", () => { C.date = day0(new Date()); drawCal(); }), ib("rt", "İleri", () => go(1)));
+  const bar = h("div", {class: "bar"}, mb("cal", VT[v], () => Object.entries(VT).map(([k, t]) => ({t, check: k === v, on: () => setView(k)})), "Görünüm"), mb("dots", "", () => [{t: "İçe aktar (.ics)", ic: "in", on: () => importFile("event")}, {t: "Dışa aktar (.ics)", ic: "down", on: () => { location.href = "/api/export?kind=event"; }}, {t: "Takvim ayarları", ic: "settings", on: () => { location.hash = "#settings/calendar"; }}], "İşlemler"), h("h2", {class: "ct"}, title), ib("lt", "Geri", () => go(-1)), btn("", "Bugün", () => { C.date = day0(zoned()); drawCal(); }), ib("rt", "İleri", () => go(1)));
   panes.replaceChildren(h("div", {class: "cal"}, bar, v === "month" ? monthView(d, g0, cal) : v === "agenda" ? agenda(d) : grid(v === "day" || narrow ? [d] : Array.from({length: cal.weekend ? 7 : 5}, (_, i) => day0(ws, i)), cal)));
   const sc = panes.querySelector(".hours"); if (sc) sc.scrollTop = Math.max(0, cal.from - .5) * 48;
 }
@@ -52,19 +52,19 @@ function monthView(d, g0, cal) {
   const all = occur(g0, day0(g0, 42)), n = cal.weekend ? 7 : 5;
   return h("div", {class: "month n" + n}, DN.slice(0, n).map(x => h("div", {class: "dh"}, x)), Array.from({length: 42}, (_, i) => day0(g0, i)).filter((_, i) => i % 7 < n).map(x => {
     const it = [...all.filter(o => o.s < day0(x, 1) && (o.stop > x || +o.s === +x)).map(chip), ...dueOn(x).map(tchip)];
-    return h("div", {class: "cell" + (x.getMonth() !== d.getMonth() ? " o" : "") + (ymd(x) === ymd(new Date()) ? " t" : ""), onclick: () => eventForm({start: ymd(x), end: ymd(x), allday: true})}, h("button", {type: "button", class: "dn", onclick: e => { e.stopPropagation(); C.date = x; guard(async () => { await saveSettings({cal: {...cal, view: "day"}}); drawCal(); })(); }}, String(x.getDate())), it.slice(0, 4), it.length > 4 ? h("small", {class: "muted"}, `+${it.length - 4} daha`) : null);
+    return h("div", {class: "cell" + (x.getMonth() !== d.getMonth() ? " o" : "") + (ymd(x) === ymd(zoned()) ? " t" : ""), onclick: () => eventForm({start: ymd(x), end: ymd(x), allday: true})}, h("button", {type: "button", class: "dn", onclick: e => { e.stopPropagation(); C.date = x; guard(async () => { await saveSettings({cal: {...cal, view: "day"}}); drawCal(); })(); }}, String(x.getDate())), it.slice(0, 4), it.length > 4 ? h("small", {class: "muted"}, `+${it.length - 4} daha`) : null);
   }));
 }
 function grid(days, cal) {
   const col = d => {
     const list = occur(d, day0(d, 1)).filter(o => !o.e.allday && o.stop - o.s < 864e5), lanes = [];
     for (const o of list) { let i = lanes.findIndex(z => z <= +o.s); if (i < 0) i = lanes.length; lanes[i] = Math.max(+o.stop, +o.s + 1500000); o.lane = i; }
-    const c = h("div", {class: "col" + (ymd(d) === ymd(new Date()) ? " t" : ""), onclick: e => { const y = e.clientY - c.getBoundingClientRect().top, m = Math.floor(y / 24) * 30, s = new Date(+d + m * 60000), z = new Date(+s + 3600000); eventForm({start: `${ymd(s)}T${hm(s)}`, end: `${ymd(z)}T${hm(z)}`}); }}, Array.from({length: 24}, (_, i) => h("div", {class: "hr" + (i < cal.from || i >= cal.to || d.getDay() % 6 === 0 ? " off" : "")})),
+    const c = h("div", {class: "col" + (ymd(d) === ymd(zoned()) ? " t" : ""), onclick: e => { const y = e.clientY - c.getBoundingClientRect().top, m = Math.floor(y / 24) * 30, s = new Date(+d + m * 60000), z = new Date(+s + 3600000); eventForm({start: `${ymd(s)}T${hm(s)}`, end: `${ymd(z)}T${hm(z)}`}); }}, Array.from({length: 24}, (_, i) => h("div", {class: "hr" + (i < cal.from || i >= cal.to || d.getDay() % 6 === 0 ? " off" : "")})),
       list.map(o => { const a = Math.max(0, (o.s - d) / 3600000), z = Math.min(24, (o.stop - d) / 3600000), b = chip(o); b.style.top = a * 48 + "px"; b.style.height = Math.max(22, (z - a) * 48 - 2) + "px"; b.style.left = 100 * o.lane / lanes.length + "%"; b.style.width = `calc(${100 / lanes.length}% - 3px)`; if (o.e.location) b.append(h("small", {}, o.e.location)); return b; }));
-    if (ymd(d) === ymd(new Date())) { const n = h("div", {class: "now"}), t = new Date(); n.style.top = (t.getHours() + t.getMinutes() / 60) * 48 + "px"; c.append(n); }
+    if (ymd(d) === ymd(zoned())) { const n = h("div", {class: "now"}), t = zoned(); n.style.top = (t.getHours() + t.getMinutes() / 60) * 48 + "px"; c.append(n); }
     return c;
   };
-  const g = h("div", {class: "week"}, h("div", {class: "wh"}, h("div", {class: "gut"}), days.map(d => h("div", {class: "dh" + (ymd(d) === ymd(new Date()) ? " t" : "")}, `${pad(d.getDate())}/${pad(d.getMonth() + 1)} ${DN[(d.getDay() + 6) % 7]}`))),
+  const g = h("div", {class: "week"}, h("div", {class: "wh"}, h("div", {class: "gut"}), days.map(d => h("div", {class: "dh" + (ymd(d) === ymd(zoned()) ? " t" : "")}, `${pad(d.getDate())}/${pad(d.getMonth() + 1)} ${DN[(d.getDay() + 6) % 7]}`))),
     h("div", {class: "wh ad"}, h("div", {class: "gut"}, "Tüm gün"), days.map(d => h("div", {class: "cell", onclick: () => eventForm({start: ymd(d), end: ymd(d), allday: true})}, occur(d, day0(d, 1)).filter(o => o.e.allday || o.stop - o.s >= 864e5).map(chip), dueOn(d).map(tchip)))),
     h("div", {class: "hours"}, h("div", {class: "gut"}, Array.from({length: 24}, (_, i) => h("div", {class: "hr"}, i ? pad(i) + ":00" : ""))), days.map(col)));
   return g;
@@ -75,7 +75,7 @@ function agenda(d) {
   return h("div", {class: "agenda"}, out.length ? out : blank("cal", "Takvim", "Bu tarihlerde randevu yok."));
 }
 function eventForm(e) {
-  const n = new Date(); n.setMinutes(n.getMinutes() < 30 ? 30 : 60, 0, 0); const z = new Date(+n + 3600000), cal = S.me.settings.cal;
+  const n = zoned(); n.setMinutes(n.getMinutes() < 30 ? 30 : 60, 0, 0); const z = new Date(+n + 3600000), cal = S.me.settings.cal;
   const ad = h("input", {type: "checkbox", checked: !!e.allday, onchange: () => vis()}), s0 = e.start || `${ymd(n)}T${hm(n)}`, e0 = e.end || `${ymd(z)}T${hm(z)}`;
   const f = {title: h("input", {value: e.title || "", required: true, maxLength: 200, autofocus: true}), location: h("input", {value: e.location || "", maxLength: 200}), sd: h("input", {type: "date", required: true, value: s0.slice(0, 10)}), st: h("input", {type: "time", value: s0.slice(11) || "09:00", "aria-label": "Başlangıç saati"}), ed: h("input", {type: "date", required: true, value: e0.slice(0, 10)}), et: h("input", {type: "time", value: e0.slice(11) || "10:00", "aria-label": "Bitiş saati"}),
     color: pickSel(e.color || "blue", Object.entries(EV)), repeat: pickSel(e.repeat || "", RP, {onchange: () => vis()}), until: h("input", {type: "date", value: e.until || ""}), remind: pickSel(e.remind ?? cal.remind, RM), notes: h("textarea", {rows: 4})}; f.notes.value = e.notes || "";
@@ -95,7 +95,7 @@ const headBar = (left, q, set) => h("div", {class: "bar"}, left, h("span", {clas
 const tasksPage = guard(async () => { await loadPim(); drawTasks(); });
 function drawTasks() {
   if (mod() !== "tasks") return;
-  const today = ymd(new Date()), F = {"": ["Açık görevler", t => !t.done], today: ["Bugün", t => !t.done && t.due && t.due <= today], late: ["Geciken", t => !t.done && t.due && t.due < today], done: ["Tamamlanan", t => t.done], all: ["Tümü", () => true]};
+  const today = ymd(zoned()), F = {"": ["Açık görevler", t => !t.done], today: ["Bugün", t => !t.done && t.due && t.due <= today], late: ["Geciken", t => !t.done && t.due && t.due < today], done: ["Tamamlanan", t => t.done], all: ["Tümü", () => true]};
   sideList(h("div", {class: "tree"}, Object.entries(F).map(([k, [t, fn]]) => { const n = S.tasks.filter(fn).length; return h("button", {type: "button", class: "d0" + (V.tasks === k ? " on" : ""), onclick: () => { V.tasks = k; closeSide(); drawTasks(); }}, h("span", {}, t), n ? h("b", {class: k === "late" ? "hotb" : ""}, String(n)) : null); })));
   const body = h("div", {class: "scroll"}), draw = () => {
     const q = V.tq.toLocaleLowerCase("tr"), w = {high: 0, normal: 1, low: 2}, L = S.tasks.filter(F[V.tasks][1]).filter(t => (t.title + t.notes).toLocaleLowerCase("tr").includes(q)).sort((a, b) => (a.due || "9").localeCompare(b.due || "9") || w[a.priority] - w[b.priority]);

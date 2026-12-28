@@ -8,6 +8,7 @@ from pathlib import Path
 
 import hp_mailcow as cow
 import hp_mailown as own
+import hp_mailsec as sec
 from hp_core import (
     MAILCOW_CONF, STATE_ROOT, HelperError, atomic, check_bool, start_job,
 )
@@ -175,6 +176,7 @@ def watch_loop():
         try:
             if backend() == "own":
                 own.watch()
+                sec.watch()
         except Exception:  # noqa: BLE001
             traceback.print_exc()
         time.sleep(300)

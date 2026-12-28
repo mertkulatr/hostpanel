@@ -151,6 +151,26 @@ def atomic(path, text, mode=0o644):
     os.replace(tmp, path)
 
 
+def web_dir_perms(path):
+    """Site dizinini nginx'in okuyabileceği hale getirir. Dizinin sahibi site olduğundan yol adıyla değil açılmış dizinle
+    çalışılır: site tam o anda dizini bir bağlantıyla değiştirse bile başka bir yerin sahipliği değişmez."""
+    import grp
+    gid = grp.getgrnam("www-data").gr_gid
+    up = os.path.dirname(path)
+    parent = os.open(up, os.O_RDONLY | os.O_DIRECTORY | (0 if up == str(WEB_ROOT) else os.O_NOFOLLOW))
+    try:
+        fd = os.open(os.path.basename(path), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+    except OSError:
+        raise HelperError(f"{path} bir dizin degil")
+    finally:
+        os.close(parent)
+    try:
+        os.fchown(fd, -1, gid)
+        os.fchmod(fd, 0o750)
+    finally:
+        os.close(fd)
+
+
 def uname(d):
     return "s_" + hashlib.sha1(d.encode()).hexdigest()[:10]
 

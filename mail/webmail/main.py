@@ -12,12 +12,14 @@ import socket
 import threading
 import time
 from contextlib import asynccontextmanager, contextmanager
+from datetime import datetime
 from email.headerregistry import Address
 from email.message import EmailMessage
 from email.policy import SMTP as SMTP_POLICY
-from email.utils import formatdate, getaddresses, make_msgid
+from email.utils import format_datetime, getaddresses, make_msgid
 from pathlib import Path
 from urllib.parse import quote, urlsplit
+from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, File, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
@@ -200,23 +202,66 @@ def _login(request, d):
     if not EMAIL_RE.fullmatch(user) or not 1 <= len(pw) <= 256 or re.search(r"[\x00\r\n]", pw):
         throttled(keys[1:2], add=True)
         return JSONResponse({"error": "E-posta adresi veya şifre hatalı."}, 401)
+    code = str(d.get("code") or "")[:64]
+    st = helper("webmail_open", username=user, password=pw, code=code)
     try:
-        imapx.close(imapx.connect(user, pw))
+        if not st["twofa"]:
+            imapx.close(imapx.connect(user, pw))
+        elif not st["ok"]:
+            if st.get("need") and not code:
+                return JSONResponse({"code": True})
+            raise AuthError("Doğrulama kodu yanlış." if st.get("bad") else "E-posta adresi veya şifre hatalı.")
     except AuthError as e:
         throttled(keys, add=True)
         print(f"hostpanel webmail login failed ip={ip} user={user}", flush=True)
-        return JSONResponse({"error": str(e)}, 401)
+        if st["twofa"]:
+            time.sleep(2)  # IMAP'teki hatalı giriş gecikmesiyle aynı
+        return JSONResponse({"error": str(e), "code": bool(st.get("bad"))}, 401)
     throttled(keys[:1], clear=True)
     store.bind(user, helper("webmail_info", username=user).get("created", 0))
     old = store.get_session(request.cookies.get(COOKIE))
     if old:
         store.drop(old["id"])
     long = d.get("remember") is True
-    tok = store.new_session(user, pw, long, ip, request.headers.get("user-agent", ""))
+    tok = store.new_session(user, st.get("key") or pw, long, ip, request.headers.get("user-agent", ""))
     r = JSONResponse({"ok": True})
     r.set_cookie(COOKIE, tok, max_age=store.LONG_AGE if long else None, path="/", secure=True, httponly=True,
                  samesite="strict")
     return r
+
+
+@app.post("/forgot")
+async def forgot(request: Request):
+    d = await body(request)
+    return await run_in_threadpool(_forgot, request, d)
+
+
+def _forgot(request, d):
+    user, key = str(d.get("user") or "").strip().lower(), [("fp:" + (request.client.host if request.client else "-"), 5)]
+    if throttled(key):
+        return JSONResponse({"error": "Çok fazla istek. 15 dakika sonra tekrar dene."}, 429)
+    throttled(key, add=True)
+    if not EMAIL_RE.fullmatch(user):
+        raise MailError("E-posta adresini tam yaz (örn. ad@alanadi.com).")
+    helper("webmail_forgot", username=user)
+    return {"ok": True}
+
+
+@app.post("/reset")
+async def reset(request: Request):
+    d = await body(request)
+    return await run_in_threadpool(_reset, request, d)
+
+
+def _reset(request, d):
+    key = [("rs:" + (request.client.host if request.client else "-"), 20)]
+    if throttled(key):
+        return JSONResponse({"error": "Çok fazla deneme. 15 dakika sonra tekrar dene."}, 429)
+    throttled(key, add=True)
+    new = str(d.get("password") or "")
+    r = helper("webmail_reset", token=str(d.get("token") or "")[:200], password=new)
+    store.new_password(r["username"], r["key"] or new)
+    return {"ok": True, "user": r["username"]}
 
 
 @app.post("/logout")
@@ -232,7 +277,7 @@ def logout(request: Request):
 # ---------------- okuma ----------------
 
 DEFAULTS = {"name": "", "signature": "", "page": 50, "images": False, "theme": "auto", "sigs": [], "preview": True,
-            "delay": 5, "receipt": False, "notify": False, "sort": "date", "asc": False, "cats": {},
+            "delay": 5, "receipt": False, "notify": False, "sort": "date", "asc": False, "cats": {}, "tz": "",
             "cal": {"view": "week", "from": 8, "to": 18, "weekend": True, "remind": 15}}
 
 
@@ -263,7 +308,90 @@ def me(request: Request):
     p = prefs(s["user"])
     p["name"] = p["name"] or info["name"]
     return {"user": s["user"], "from": info["from"], "sent_today": info["sent_today"], "limit": info["limit"],
-            "quota": qt, "settings": p, "max_attach": MAX_ATTACH}
+            "quota": qt, "settings": p, "max_attach": MAX_ATTACH, "sec": info["sec"], "setup": not store.settings(s["user"]).get("setup")}
+
+
+def zone(name):
+    """Seçilen bölge; boş ya da tanınmıyorsa None (sunucunun saati)."""
+    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_+-]{1,32}(/[A-Za-z0-9_+-]{1,32}){0,2}", name):
+        return None
+    try:
+        return ZoneInfo(name)
+    except (KeyError, ValueError, OSError):
+        return None
+
+
+# ---------------- hesap güvenliği (kararı yetkili servis verir) ----------------
+
+@app.post("/api/setup")
+def setup_done(request: Request):
+    s = sess(request)
+    store.save_settings(s["user"], {**store.settings(s["user"]), "setup": True})
+    return {"ok": True}
+
+
+@app.post("/api/security")
+async def security(request: Request):
+    d = await body(request)
+    return await run_in_threadpool(_security, sess(request), d)
+
+
+class Confirm(Exception):
+    pass
+
+
+@app.exception_handler(Confirm)
+async def ask_password(request, e):
+    return JSONResponse({"error": "Devam etmek için şifreni yaz.", "confirm": True}, 403)
+
+
+def proof(s, d):
+    """Açık bırakılmış oturumla güvenlik ayarı değiştirilemesin: girişten 15 dakika sonra şifre yeniden sorulur."""
+    pw = str(d.get("current") or "")
+    if not pw and time.time() - s["created"] > 900:
+        raise Confirm()
+    return pw or s["password"]
+
+
+SEC_OPS = {"2fa_begin": (), "2fa_on": ("code",), "2fa_off": ("code",), "codes": (), "app_add": ("name",), "app_del": ("id",),
+           "rec_send": ("address",), "rec_set": ("code",), "rec_del": (), "nag": ("on",)}
+
+
+def _security(s, d):
+    op, u = d.get("op"), s["user"]
+    if op not in SEC_OPS:
+        raise MailError("Geçersiz işlem.")
+    pw = str(d.get("current") or "") if op in ("nag", "2fa_off") else proof(s, d)
+    r = helper("webmail_" + op, username=u, password=pw, **{k: d.get(k) for k in SEC_OPS[op]})
+    if op == "2fa_begin":
+        r["qr"] = qr(r.pop("uri"))
+    if op in ("2fa_on", "2fa_off"):  # 2FA açıkken oturum, kutu şifresi yerine ayrı anahtarla sürer
+        key = r.pop("key", "") or pw
+        store.new_password(u, key, s)
+        _settle(u, key)
+    return {**r, "sec": helper("webmail_info", username=u)["sec"]}
+
+
+def qr(text):
+    import base64
+    import io
+
+    import qrcode
+    from qrcode.image.svg import SvgPathFillImage
+    out = io.BytesIO()
+    qrcode.make(text, image_factory=SvgPathFillImage, box_size=12, border=3).save(out)
+    return "data:image/svg+xml;base64," + base64.b64encode(out.getvalue()).decode()
+
+
+def _settle(user, cred):
+    """Dovecot kullanıcı dosyasını en geç bir saniye sonra yeniden okur; yeni giriş bilgisi çalışana kadar bekler."""
+    for _ in range(4):
+        time.sleep(1.1)
+        try:
+            imapx.close(imapx.connect(user, cred))
+            return
+        except MailError:
+            continue
 
 
 @app.get("/api/folders")
@@ -556,7 +684,8 @@ def build(s, d, info, draft=False, at=0):
         if ps:
             m[h] = ad(ps)
     m["Subject"] = clip(d.get("subject"), 500)
-    m["Date"] = formatdate(at or None, localtime=True)
+    tz = zone(prefs(s["user"])["tz"])
+    m["Date"] = format_datetime(datetime.fromtimestamp(int(at or time.time()), tz).astimezone(tz))
     if d.get("priority") in ("high", "low"):
         m["X-Priority"], m["Importance"] = ("1 (Highest)", "High") if d["priority"] == "high" else ("5 (Lowest)", "Low")
     if d.get("receipt") is True:
@@ -830,7 +959,7 @@ async def settings_save(request: Request):
     cats = d["cats"] if isinstance(d["cats"], dict) else {}
     p = {"name": clip(d["name"], 100), "signature": "", "sigs": sigs, "page": pim.pick(d["page"], (25, 50, 100), 50),
          "theme": pim.pick(d["theme"], ("auto", "light", "dark"), "auto"), "delay": pim.pick(d["delay"], (0, 5, 10, 30), 5),
-         "sort": pim.pick(d["sort"], tuple(imapx.SORTS), "date"),
+         "sort": pim.pick(d["sort"], tuple(imapx.SORTS), "date"), "tz": d["tz"] if zone(d["tz"]) else "",
          "cats": {c: clip(cats.get(c), 40) for c in imapx.CATS if clip(cats.get(c), 40)},
          "cal": {"view": pim.pick(cal.get("view"), ("month", "week", "day", "agenda"), "week"), "from": min(a, b), "to": max(a, b),
                  "weekend": cal.get("weekend") is not False, "remind": pim.pick(cal.get("remind"), pim.REMIND, 15)},
@@ -894,7 +1023,7 @@ async def import_(request: Request):
 def _import(s, d):
     u, src = s["user"], str(d.get("text") or "")
     if d.get("kind") == "event":
-        new, bad, simple = pim.from_ics(src)
+        new, bad, simple = pim.from_ics(src, zone(prefs(u)["tz"]))
         have = {(e["title"], e["start"], e["end"]) for e in store.items(u, "event")}
         fresh = [e for e in new if (e["title"], e["start"], e["end"]) not in have]
         if store.item_count(u) + len(fresh) > pim.MAX_ITEMS:
@@ -1006,6 +1135,9 @@ def _rules_save(s, d):
     r = sieve.normalize({**{k: old.get(k) for k in ("trusted", "blocked")}, **d})
     if s["user"] in r["forward"]["to"]:
         raise MailError("Kutu kendisine yönlendirilemez.")
+    old_f = sieve.normalize({"forward": old.get("forward")})["forward"]
+    if r["forward"]["on"] and not (old_f["on"] and set(r["forward"]["to"]) <= set(old_f["to"])):
+        helper("webmail_forward", username=s["user"], password=proof(s, d), to=r["forward"]["to"])
     info = helper("webmail_info", username=s["user"])
     c = sieve.Client(s["user"], s["password"])
     try:
@@ -1024,14 +1156,7 @@ async def password(request: Request):
 
 def _password(s, d):
     new = str(d.get("password") or "")
-    helper("webmail_password", username=s["user"], current=str(d.get("current") or ""), password=new)
-    # Dovecot kullanıcı dosyasını en geç bir saniye sonra yeniden okur; yeni şifre çalışana kadar bekle
-    for _ in range(4):
-        time.sleep(1.1)
-        try:
-            imapx.close(imapx.connect(s["user"], new))
-            break
-        except MailError:
-            continue
-    store.new_password(s, new)
+    key = helper("webmail_password", username=s["user"], current=str(d.get("current") or ""), password=new)["key"] or new
+    store.new_password(s["user"], key, s)
+    _settle(s["user"], key)
     return {"ok": True}

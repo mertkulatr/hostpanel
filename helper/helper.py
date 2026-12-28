@@ -58,7 +58,7 @@ def dispatch(req):
 
 
 def dispatch_webmail(req):
-    """Webmail servisi (hpwebmail) yalnızca bu iki işlemi yapabilir."""
+    """Webmail servisi (hpwebmail) yalnızca WEBMAIL_ACTIONS'takileri yapabilir; gizli işlemler orada şifreyle doğrulanır."""
     fn = hp_mail.own.WEBMAIL_ACTIONS.get(req.get("action"))
     params = req.get("params") or {}
     if not fn or not isinstance(params, dict):

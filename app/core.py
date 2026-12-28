@@ -17,7 +17,7 @@ from fastapi.templating import Jinja2Templates
 
 import helper_client as helper
 
-VERSION = "2.16.0"
+VERSION = "2.17.0"
 BASE = Path(__file__).resolve().parent
 DB = os.environ.get("HP_DB", "/opt/hostpanel/data/panel.db")
 SPOOL = Path(os.environ.get("HP_SPOOL", "/opt/hostpanel/data/spool"))
@@ -290,7 +290,7 @@ def set_cookie(resp, tok):
 
 
 def _safe_next(path):
-    return path if path.startswith("/") and not path.startswith("//") else "/"
+    return path if re.match(r"/(?![/\\])", path) and not re.search(r"[\x00-\x20\x7f\\]", path) else "/"
 
 
 def chk(domain):

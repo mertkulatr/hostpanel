@@ -81,7 +81,7 @@ async function api(path, data, raw) {
   try { r = await fetch(path, o); } catch { throw new Error("Bağlantı kurulamadı."); }
   try { j = await r.json(); } catch { j = {error: r.status === 429 ? "Çok fazla istek, biraz bekle." : r.status === 413 ? "Dosya çok büyük." : "Sunucu hatası (" + r.status + ")."}; }
   if (j.login) { login(S.me ? j.error : ""); }
-  if (!r.ok) throw Object.assign(new Error(j.error || "Hata"), {login: j.login});
+  if (!r.ok) throw Object.assign(new Error(j.error || "Hata"), {login: j.login, confirm: j.confirm, code: j.code});
   return j;
 }
 const guard = fn => async (...a) => { try { return await fn(...a); } catch (e) { if (!e.login) toast(e.message, true); } };
@@ -100,9 +100,16 @@ function avatar(p, cls = "") {
   const t = who(p), k = (p && p.email) || t; let n = 0; for (const c of k) n = (n * 31 + c.codePointAt(0)) >>> 0;
   return h("span", {class: `av c${n % 10} ${cls}`, "aria-hidden": "true"}, ([...t.replace(/^[^\p{L}\p{N}]+/u, "")][0] || "?").toLocaleUpperCase("tr"));
 }
+/* Seçilen bölgenin duvar saatini yerel alanlarında taşıyan tarih; bölge seçilmemişse cihazın saati. unzone tersini yapar. */
+function zoned(d = new Date()) {
+  const z = S.me && S.me.settings.tz; if (!z) return new Date(d);
+  try { const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", {timeZone: z, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric"}).formatToParts(d).map(x => [x.type, +x.value])); return new Date(p.year, p.month - 1, p.day, p.hour, p.minute, p.second); }
+  catch { return new Date(d); }
+}
+const unzone = w => { let t = +w; for (let i = 0; i < 2; i++) t += +w - +zoned(new Date(t)); return new Date(t); };
 function when(ts, long) {
   if (!ts) return "";
-  const d = new Date(ts * 1000), n = new Date();
+  const d = zoned(new Date(ts * 1000)), n = zoned();
   if (long) return d.toLocaleString("tr-TR", {dateStyle: "long", timeStyle: "short"});
   if (d.toDateString() === n.toDateString()) return d.toLocaleTimeString("tr-TR", {hour: "2-digit", minute: "2-digit"});
   return d.toLocaleDateString("tr-TR", {day: "numeric", month: "2-digit", year: "numeric"});
@@ -116,18 +123,22 @@ const pickFile = accept => new Promise(ok => { const i = h("input", {type: "file
 const store = {get: k => { try { return localStorage.getItem("wm-" + k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem("wm-" + k, v); } catch { /* kapalı olabilir */ } }};
 
 /* ---- giriş ---- */
-function login(msg) {
+function login(msg, good) {
   clearInterval(poll); Object.assign(S, {me: null, comp: null, pending: null, list: null, msg: null, events: [], tasks: []}); S.sel.clear(); document.title = "Webmail"; closeMenu(); document.querySelectorAll("dialog").forEach(d => d.close());
   const err = h("div", {class: "err", role: "alert", hidden: !msg}, msg || "");
   const user = h("input", {type: "email", autocomplete: "username", required: true, name: "user"});
   const pw = h("input", {type: "password", autocomplete: "current-password", required: true, name: "password"});
   const rem = h("input", {type: "checkbox"}), go = h("button", {class: "btn pri"}, "Giriş Yap");
+  const code = codeIn({maxLength: 20, inputMode: "text"}), first = h("div"), second = h("div", {hidden: true}, h("label", {}, "Doğrulama uygulamasındaki kod", code), h("p", {class: "muted small"}, "Telefonun yanında değilse kurtarma kodlarından birini yazabilirsin.")); code.required = false;
   root.replaceChildren(h("div", {class: "login"}, h("form", {onsubmit: async e => {
     e.preventDefault(); go.disabled = true; err.hidden = true;
-    try { await api("/login", {user: user.value, password: pw.value, remember: rem.checked}); await start(); }
-    catch (x) { err.textContent = x.message; err.hidden = false; go.disabled = false; pw.select(); }
-  }}, h("img", {src: "/static/icon.svg", alt: ""}), h("h1", {}, "Webmail"), h("p", {class: "muted"}, "E-posta hesabınla giriş yap"), err,
-    h("label", {}, "E-posta adresi", user), h("label", {}, "Şifre", pw), h("label", {class: "sw"}, rem, h("i"), h("span", {}, "Beni hatırla")), go)));
+    try {
+      const r = await api("/login", {user: user.value, password: pw.value, remember: rem.checked, code: second.hidden ? "" : code.value});
+      if (r.code) { first.hidden = true; second.hidden = false; code.required = true; go.disabled = false; code.focus(); return; }
+      await start();
+    } catch (x) { err.textContent = x.message; err.hidden = false; go.disabled = false; if (x.code) code.select(); else { second.hidden = true; first.hidden = false; code.value = ""; code.required = false; pw.select(); } }
+  }}, h("img", {src: "/static/icon.svg", alt: ""}), h("h1", {}, "Webmail"), h("p", {class: "muted"}, "E-posta hesabınla giriş yap"), good ? h("div", {class: "note okn", role: "status"}, good) : null, err, first, second, h("div", {class: "ends"}, h("button", {type: "button", class: "lnk", onclick: () => forgotPage(user.value)}, "Şifremi unuttum"), go))));
+  first.append(h("label", {}, "E-posta adresi", user), h("label", {}, "Şifre", pw), h("label", {class: "sw"}, rem, h("i"), h("span", {}, "Beni hatırla")));
   user.focus();
 }
 
@@ -136,7 +147,8 @@ const MODS = [["mail", "E-posta", "mail"], ["calendar", "Takvim", "cal"], ["cont
 let app, side, panes, listEl, readEl, mods;
 const NEW = () => [{t: "E-posta", ic: "mail", on: () => compose({})}, {t: "Randevu", ic: "cal", on: () => eventForm({})}, {t: "Kişi", ic: "users", on: () => contactForm({})}, {t: "Görev", ic: "task", on: () => taskForm({})}, {t: "Not", ic: "note", on: () => noteForm({})}];
 async function start() {
-  S.me = await api("/api/me"); theme(S.me.settings.theme);
+  S.me = await api("/api/me"); theme(S.me.settings.theme); C.date = day0(zoned());
+  if (S.me.setup && !POP) await wizard();
   side = h("nav", {class: "side", "aria-label": "Yan menü"}); panes = h("main", {class: "panes"});
   listEl = h("section", {class: "list", "aria-label": "İletiler"}); readEl = h("section", {class: "read", "aria-label": "İleti"});
   mods = h("nav", {class: "mods", "aria-label": "Bölümler"});
@@ -146,7 +158,7 @@ async function start() {
     {t: "Kısayollar", ic: "keys", on: keysHelp}, {t: "Ayarlar", ic: "settings", on: () => { location.hash = "#settings"; }}, "-", {t: "Çıkış yap", ic: "logout", on: guard(async () => { if (S.pending) await S.pending.flush(); await api("/logout", {}); login(); })}])}, avatar({email: S.me.user, name: S.me.settings.name || S.me.user}));
   app = h("div", {class: "app" + (POP ? " pop" : "") + (store.get("side") === "0" ? " noside" : "")}, h("header", {class: "top"},
     ib("panel", "Yan menüyü aç / kapat", () => { if (matchMedia("(max-width:1000px)").matches) app.classList.toggle("open"); else store.set("side", app.classList.toggle("noside") ? "0" : "1"); }, "tb"), mods, split(neu, NEW, "Yeni öğe türü"), h("span", {class: "sp"}),
-    ib("keys", "Klavye kısayolları", keysHelp, "tb wide"), ib("search", "Gelişmiş arama", advanced, "tb"), me), side, panes);
+    ib("keys", "Klavye kısayolları", keysHelp, "tb wide"), ib("search", "Gelişmiş arama", advanced, "tb"), makeBell(), me), side, panes);
   root.replaceChildren(app); const w = store.get("list"); if (w) panes.style.setProperty("--list", w + "px");
   await loadFolders(); await route();
   clearInterval(poll); poll = setInterval(tick, 45000);
@@ -159,7 +171,7 @@ async function tick() {
     remind();
     const old = (S.folders.find(f => f.name === "INBOX") || {}).unseen || 0;
     if (document.hidden && !S.me.settings.notify) return;
-    await loadFolders();
+    await loadFolders(); await refreshMe();
     const now = (S.folders.find(f => f.name === "INBOX") || {}).unseen || 0;
     if (now > old) notify("Yeni ileti", `Gelen kutunda ${now} okunmamış ileti var.`);
     if (!document.hidden && mod() === "mail" && S.folder !== "~planned" && !S.sel.size && S.page === 1 && !openMenu) await load(true);
@@ -395,4 +407,4 @@ addEventListener("keydown", e => {
   const f = {n: () => app.querySelector(".new").click(), "?": keysHelp, ...(mail ? {r: () => m && reply(m), a: () => m && reply(m, true), f: () => m && forward(m), j: () => m ? step(1) : S.list?.messages[0] && nav(S.list.messages[0].uid), k: () => step(-1), s: () => { const r = pickRows(u); act(r.every(x => x.flagged) ? "unflag" : "flag", u); }, u: () => act("unread", u), e: () => act("archive", u), "!": () => act("spam", u), m: () => u.length && moveDlg(u), Delete: () => act("delete", u), "/": () => { S.findOpen = true; drawList(); listEl.querySelector(".find input")?.focus(); }, Escape: () => { if (S.sel.size) { S.sel.clear(); drawList(); } else if (m) nav(); }} : {})}[k.length === 1 ? k.toLowerCase() : k];
   if (f) { e.preventDefault(); f(); }
 });
-addEventListener("DOMContentLoaded", () => start().catch(e => { if (!root.firstChild) login(e.login ? "" : e.message); }));
+addEventListener("DOMContentLoaded", () => location.hash.startsWith("#reset/") ? resetPage(location.hash.slice(7)) : start().catch(e => { if (!root.firstChild) login(e.login ? "" : e.message); }));

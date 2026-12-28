@@ -119,6 +119,7 @@ command -v rclone >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -
   --no-install-recommends rclone >/dev/null 2>&1 || echo "   (rclone kurulamadı; uzak yedek için: apt install rclone)"
 REQ=requirements.lock.txt
 "$DST/venv/bin/python" -c 'import sys; sys.exit(sys.version_info < (3, 11))' || REQ=requirements.txt
+"$DST/venv/bin/pip" install -q -U "setuptools>=78.1.1" 2>&1 | grep -v 'already satisfied' || true  # eskisinde bilinen açıklar var
 "$DST/venv/bin/pip" install -q -r "$SRC/$REQ" 2>&1 | grep -v 'already satisfied' || true
 
 say "5/6 systemd birimleri"

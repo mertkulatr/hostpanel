@@ -45,6 +45,7 @@ PORTS = {25: "SMTP", 465: "SMTPS", 587: "Submission", 993: "IMAPS", 995: "POP3S"
 PACKAGES = ["postfix", "dovecot-core", "dovecot-imapd", "dovecot-pop3d", "dovecot-lmtpd", "dovecot-managesieved",
             "dovecot-sieve", "rspamd", "dnsutils"]
 DEFAULT_LIMITS = {"box_daily": 300, "box_hourly": 100, "domain_daily": 2000, "warn_pct": 80}
+APP_SLOTS = 5  # kutu başına uygulama şifresi (2FA açıkken); her biri ayrı Dovecot şifre dosyasındadır
 MB = 1024 * 1024
 MAIL_LOCK = threading.RLock()
 
@@ -213,19 +214,26 @@ def render_maps(s):
             must(["postmap", f"{_dbtype()}:{f}"], "postfix haritasi olusturulamadi")
             _newer(db, old_db)
         _newer(f, old)
-    users = [f"{a}:{{SHA512-CRYPT}}{b['hash']}:vmail:vmail::{VMAIL}/{a.partition('@')[2]}/{a.partition('@')[0]}::"
-             f"userdb_quota_rule=*:storage={int(b.get('quota_mb') or 0)}M" for a, b in sorted(logins.items())]
-    old = _mtime(DCH / "users")
-    atomic(DCH / "users", "\n".join(users) + "\n", 0o640)
-    _own(DCH / "users", "dovecot", 0o640)
-    _newer(DCH / "users", old)
+    # 2FA açık kutuda asıl şifre IMAP/SMTP'de geçmez: webmail'in ayrı anahtarı (yalnızca 127.0.0.1) ve uygulama şifreleri
+    import hashlib
+    users = [f"{a}:" + (f"{{SHA256.HEX}}{hashlib.sha256(b['web'].encode()).hexdigest()}" if b.get("totp") else f"{{SHA512-CRYPT}}{b['hash']}")
+             + f":vmail:vmail::{VMAIL}/{a.partition('@')[2]}/{a.partition('@')[0]}::"
+             f"userdb_quota_rule=*:storage={int(b.get('quota_mb') or 0)}M" + (" allow_nets=127.0.0.1" if b.get("totp") else "")
+             for a, b in sorted(logins.items())]
+    files = {"users": users}
+    for i in range(APP_SLOTS):
+        files[f"apps{i + 1}"] = [f"{a}:{{SHA256.HEX}}{b['apps'][i]['hash']}::::::" for a, b in sorted(logins.items())
+                                 if b.get("totp") and len(b.get("apps", [])) > i]
+    for name, rows in files.items():
+        old = _mtime(DCH / name)
+        atomic(DCH / name, "\n".join(rows) + "\n", 0o640)
+        _own(DCH / name, "dovecot", 0o640)
+        _newer(DCH / name, old)
     lim = {k: s["limits"][k] for k in ("box_daily", "box_hourly", "domain_daily")}
     lim["boxes"] = {a: b["daily_limit"] for a, b in s["boxes"].items() if b.get("daily_limit")}
     lim["domains"] = {d: x["daily_limit"] for d, x in s["domains"].items() if x.get("daily_limit")}
     atomic(LIMITS, json.dumps(lim), 0o640)
     _own(LIMITS, "hpmail", 0o640)
-    if LIVE:
-        run(["doveadm", "auth", "cache", "flush"], timeout=20)
 
 
 MAIN_CF = """# hostpanel tarafindan uretilir (helper/hp_mailown.py); elle duzenleme
@@ -375,14 +383,17 @@ auth_mechanisms = plain login
 auth_username_format = %Lu
 auth_username_chars = abcdefghijklmnopqrstuvwxyz0123456789.-_+@
 auth_failure_delay = 2 secs
-auth_cache_size = 10M
-auth_cache_ttl = 10 mins
-auth_cache_negative_ttl = 0
+# onbellek yok: kullanicilar zaten bellekteki dosyadan okunur, degisen sifre onbellekte gecerli kalmasin
+auth_cache_size = 0
 passdb {{
   driver = passwd-file
   args = scheme=SHA512-CRYPT username_format=%u /etc/dovecot/hostpanel/users
 }}
-userdb {{
+""" + "".join(f"""passdb {{{{
+  driver = passwd-file
+  args = scheme=SHA256.HEX username_format=%u /etc/dovecot/hostpanel/apps{i + 1}
+}}}}
+""" for i in range(APP_SLOTS)) + """userdb {{
   driver = passwd-file
   args = username_format=%u /etc/dovecot/hostpanel/users
 }}
@@ -558,26 +569,60 @@ try_fallback = true;
     "local.d/logging.inc": 'type = "syslog";\nfacility = "mail";\nlevel = "notice";\n',
 }
 
+# Dışarıdan gelen her iletiyi çözümleyen süreç: açığı çıkarsa sistem dosyalarına ve ayrıcalıklara ulaşamasın
+RSPAMD_UNIT = """# hostpanel tarafindan uretilir (helper/hp_mailown.py)
+[Service]
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+"""
+
 F2B = """# hostpanel tarafindan yonetilir (kendi e-posta sistemi)
 [hostpanel-mail]
 enabled = true
 filter = hostpanel-mail
+backend = systemd
+port = smtp,submission,465,imaps,pop3s
+maxretry = 8
+findtime = 10m
+bantime = 2h
+
+[hostpanel-webmail]
+enabled = true
+filter = hostpanel-webmail
 backend = systemd
 port = smtp,submission,465,imaps,pop3s,http,https
 maxretry = 8
 findtime = 10m
 bantime = 2h
 """
-F2B_FILTER = """# Postfix SASL, Dovecot ve webmail hatali girisleri
+F2B_FILTER = """# Postfix SASL ve Dovecot hatali girisleri. Yalnizca posta portlarini kapatir: 2FA acildiktan sonra telefonu eski
+# sifreyle denemeye devam eden kullanici webmail'e girip uygulama sifresi alabilmelidir
 [INCLUDES]
 before = common.conf
 [Definition]
-_daemon = (?:postfix(?:/[\\w-]+)+|dovecot|uvicorn|python3?)
+_daemon = (?:postfix(?:/[\\w-]+)+|dovecot)
 failregex = ^%(__prefix_line)swarning: [^\\[]*\\[<HOST>\\]: SASL \\S+ authentication failed
             ^%(__prefix_line)s(?:imap|pop3|managesieve)-login: .*\\(auth failed, \\d+ attempts.*rip=<HOST>,
-            ^%(__prefix_line)shostpanel webmail login failed ip=<HOST> user=
 ignoreregex =
-journalmatch = SYSLOG_FACILITY=2 + _SYSTEMD_UNIT=hostpanel-webmail.service
+journalmatch = SYSLOG_FACILITY=2
+"""
+F2B_WEB_FILTER = """# Webmail hatali girisleri
+[INCLUDES]
+before = common.conf
+[Definition]
+_daemon = (?:uvicorn|python3?)
+failregex = ^%(__prefix_line)shostpanel webmail login failed ip=<HOST> user=
+ignoreregex =
+journalmatch = _SYSTEMD_UNIT=hostpanel-webmail.service
 """
 
 WEB_VHOST = """# hostpanel webmail - helper/hp_mailown.py uretir; elle duzenleme
@@ -607,7 +652,7 @@ server {{
     proxy_set_header Host $host;
     proxy_set_header X-Forwarded-For $remote_addr;
     proxy_set_header X-Forwarded-Proto https;
-    location = /login {{
+    location ~ ^/(login|forgot|reset)$ {{
         limit_req zone=hp_webmail burst=15 nodelay;
         limit_req_status 429;
         client_max_body_size 64k;
@@ -707,6 +752,11 @@ def render_services(s):
     atomic(DCH / "spam.sieve", SPAM_SIEVE)
     for name, text in RSPAMD_FILES.items():
         atomic(RSPAMD / name, text)
+    d = ETC / "systemd/system/rspamd.service.d"
+    d.mkdir(parents=True, exist_ok=True)
+    atomic(d / "hostpanel.conf", RSPAMD_UNIT)
+    if LIVE:
+        run(["systemctl", "daemon-reload"])
     if LIVE:
         must(["sievec", str(DCH / "spam.sieve")], "spam kurali derlenemedi")
         os.chmod(DCH / "spam.svbin", 0o644)
@@ -785,6 +835,41 @@ def _firewall(s, on):
             run(["ufw", "delete", "allow", f"{p}/tcp"])
 
 
+LOCAL_PORTS = "143,4190,10587"  # yalnızca webmail'in kullandığı iç portlar
+
+
+def out_rules():
+    """Sunucudaki siteler (PHP) iç posta portlarına bağlanıp fail2ban'a görünmeden şifre deneyemez, 25'ten doğrudan dışarı
+    posta atamaz (ele geçirilen bir site sunucunun adresini kara listeye sokamaz). 465/587 ile kimlik doğrulayarak gönderim açık."""
+    own = lambda u: ["-m", "owner", "--uid-owner", u, "-j", "RETURN"]  # noqa: E731
+    syn, rst = ["-p", "tcp", "--syn"], ["-j", "REJECT", "--reject-with", "tcp-reset"]
+    inner, users = ["-o", "lo", *syn, "-m", "multiport", "--dports", LOCAL_PORTS], ["-o", "lo", *syn, "-m", "multiport", "--dports", "465,587,993,995"]
+    smtp = ["!", "-o", "lo", *syn, "--dport", "25"]
+    return [own("root"), [*inner, *own("hpwebmail")], [*inner, *rst], [*smtp, *own("postfix")], [*smtp, *rst],
+            [*users, "-m", "hashlimit", "--hashlimit-above", "120/min", "--hashlimit-burst", "60", "--hashlimit-name", "hpposta", *rst]]
+
+
+def guard_ports(on=True):
+    """HP-OUT zincirini kurar / kaldırır; ufw'nin zincirlerine dokunmaz. Yeniden başlatma ve ufw sıfırlaması sonrası watch() geri kurar."""
+    if not LIVE:
+        return
+    for ipt in ("iptables", "ip6tables"):
+        has = run([ipt, "-w", "5", "-C", "OUTPUT", "-j", "HP-OUT"])[0] == 0
+        if on and has:
+            continue
+        run([ipt, "-w", "5", "-D", "OUTPUT", "-j", "HP-OUT"])
+        run([ipt, "-w", "5", "-F", "HP-OUT"])
+        if not on:
+            run([ipt, "-w", "5", "-X", "HP-OUT"])
+            continue
+        run([ipt, "-w", "5", "-N", "HP-OUT"])
+        bad = [out for rc, out in (run([ipt, "-w", "5", "-A", "HP-OUT", *r]) for r in out_rules()) if rc]
+        if bad:  # yarım kural kümesi devreye girmesin
+            print(f"cikis kurallari kurulamadi ({ipt}): {bad[0][-200:]}", flush=True)
+            continue
+        run([ipt, "-w", "5", "-I", "OUTPUT", "1", "-j", "HP-OUT"])
+
+
 def restart_all():
     must(["systemctl", "daemon-reload"], "systemd yenilenemedi")
     for u in ("hostpanel-mailpolicy", "rspamd", "dovecot", "postfix", "hostpanel-webmail", "hostpanel-mailimport"):
@@ -851,6 +936,7 @@ def install_job(job, host):
     with MAIL_LOCK:
         s = load()
         _firewall(s, True)
+        guard_ports()
         store(s)
     for _ in range(20):
         bad = [n for n, st in service_states().items() if st != "active"]
@@ -866,6 +952,7 @@ def install_job(job, host):
 
 def write_jail():
     atomic(ETC / "fail2ban/filter.d/hostpanel-mail.conf", F2B_FILTER)
+    atomic(ETC / "fail2ban/filter.d/hostpanel-webmail.conf", F2B_WEB_FILTER)
     atomic(ETC / "fail2ban/jail.d/hostpanel-mail.local", F2B)
 
 
@@ -873,7 +960,7 @@ def template_rev():
     """Ayar şablonlarının özeti; panel güncellemesiyle değişirse kurulu sistem yeniden yazılır."""
     import hashlib
     parts = (MAIN_CF, SUBMISSION, MASTER_CF, DOVECOT_CF, SPAM_SIEVE, SUB_HEADERS, IN_HEADERS, json.dumps(RSPAMD_FILES, sort_keys=True),
-             F2B, F2B_FILTER, WEB_VHOST)
+             F2B, F2B_FILTER, F2B_WEB_FILTER, WEB_VHOST, RSPAMD_UNIT, "2.17")
     return hashlib.sha256("\0".join(parts).encode()).hexdigest()[:16]
 
 
@@ -881,7 +968,10 @@ def refresh():
     """Güncellemeden sonra (helper açılışında): şablonlar değiştiyse ayarları yeniler."""
     with MAIL_LOCK:
         s = load()
-        if not LIVE or not s["active"] or s.get("rev") == template_rev():
+        if not LIVE or not s["active"]:
+            return "guncel"
+        guard_ports()
+        if s.get("rev") == template_rev():
             return "guncel"
         render_services(s)
         render_maps(s)
@@ -907,11 +997,13 @@ def disable_job(job):
         for u in ("postfix", "dovecot", "rspamd", "hostpanel-webmail", "hostpanel-mailimport", "hostpanel-mailpolicy"):
             run(["systemctl", "disable", "--now", u], timeout=120)
         _firewall(s, False)
+        guard_ports(False)
         with CONFIG_LOCK:
             (NGX_ENABLED / VHOST).unlink(missing_ok=True)
             (NGX_AVAIL / VHOST).unlink(missing_ok=True)
             run(["systemctl", "reload", "nginx"])
         for f in ("fail2ban/jail.d/hostpanel-mail.local", "fail2ban/filter.d/hostpanel-mail.conf",
+                  "fail2ban/filter.d/hostpanel-webmail.conf",
                   "letsencrypt/renewal-hooks/deploy/hostpanel-mail.sh"):
             (ETC / f).unlink(missing_ok=True)
         run(["systemctl", "restart", "fail2ban"], timeout=60)
@@ -1090,7 +1182,7 @@ def mailboxes(p):
              "quota": (b.get("quota_mb") or 0) * MB, "quota_used": qa.get(a, (0, 0))[0],
              "messages": qa.get(a, (0, 0))[1], "last_login": _last_login(a),
              "daily_limit": b.get("daily_limit") or 0, "sent_today": us.get(a, {}).get("today", 0),
-             "limit": us.get(a, {}).get("limit", 0)}
+             "limit": us.get(a, {}).get("limit", 0), "twofa": bool(b.get("totp")), "recovery": bool(b.get("recovery"))}
             for a, b in sorted(boxes_of(s, d).items())]
 
 
@@ -1153,11 +1245,26 @@ def mailbox_edit(p):
             b["name"] = _name(p["name"])
         if p.get("daily_limit") not in (None, ""):
             b["daily_limit"] = check_int(p["daily_limit"], 0, 1000000, "gunluk gonderim siniri")
+        if p.get("reset_2fa") is True:
+            for k in ("totp", "totp_last", "codes", "web", "apps"):
+                b.pop(k, None)
         if h:
             b["hash"] = h
-    if LIVE and (h or not b.get("active", True)):
-        run(["doveadm", "kick", u], timeout=20)  # açık oturumlar eski şifreyle sürmesin
+            if b.get("totp"):  # webmail oturumları ve uygulama şifreleri de geçersiz kalır
+                b.update(web=secrets.token_urlsafe(32), apps=[])
+    if h or p.get("reset_2fa") is True or not b.get("active", True):
+        kick(u)  # açık oturumlar eski şifreyle sürmesin
     return {"username": u}
+
+
+def kick(u):
+    """Açık IMAP/POP3 bağlantılarını kapatır. Dovecot yeni dosyayı bir saniyeye kadar geç okuyabilir; o arada eski bilgiyle
+    bağlanan olursa ikinci tur kapatır."""
+    if LIVE:
+        run(["doveadm", "kick", u], timeout=20)
+        t = threading.Timer(2, run, (["doveadm", "kick", u],), {"timeout": 20})
+        t.daemon = True
+        t.start()
 
 
 def mailbox_delete(p):
@@ -1333,6 +1440,7 @@ def watch():
     import hp_notify
     if not load()["active"]:
         return
+    guard_ports()
     verify_pending()
     s = load()
     u = usage(s)
@@ -1538,7 +1646,12 @@ def webmail_info(p):
                        if u in a["goto"] and a.get("active", True) and not a["address"].startswith("@"))
     r = next(r for r in usage(s, u.partition("@")[2])["boxes"] if r["box"] == u)
     return {"name": b.get("name", ""), "from": frm, "sent_today": r["today"], "limit": r["limit"],
-            "created": b.get("created", 0)}
+            "created": b.get("created", 0), "sec": _sec_view(b)}
+
+
+def _sec_view(b):
+    import hp_mailsec
+    return hp_mailsec.view(b)
 
 
 _PW_FAIL = {}

@@ -1,6 +1,6 @@
 "use strict";
 /* Ayarlar: bölümler sol menüde, her bölümde kendi Kaydet düğmesi */
-const SECT = {account: "Hesap", webmail: "Webmail", sigs: "İmzalar", auto: "Oto cevaplayıcı", forward: "Yönlendirme", move: "Posta taşıma", filters: "İçerik filtreleme", senders: "Spam filtreleme", cats: "Kategoriler", calendar: "Takvim"};
+const SECT = {account: "Hesap", security: "Güvenlik", webmail: "Webmail", sigs: "İmzalar", auto: "Oto cevaplayıcı", forward: "Yönlendirme", move: "Posta taşıma", filters: "İçerik filtreleme", senders: "Spam filtreleme", cats: "Kategoriler", calendar: "Takvim"};
 const card = (t, ...k) => h("div", {class: "card"}, h("h2", {}, t), k);
 const saveBar = fn => h("div", {class: "bar"}, btn("", "Kaydet", guard(fn), "pri"));
 const getRules = async () => (await api("/api/rules")).rules;
@@ -11,15 +11,16 @@ const settingsPage = guard(async () => {
   const out = await SETS[key](S.me.settings); if (mod() === "settings") panes.replaceChildren(h("div", {class: "full"}, out));
 });
 const SETS = {
+  security: () => securityPage(),
   account(s) {
     const name = h("input", {value: s.name, maxLength: 100}), pw = n => h("input", {type: "password", autocomplete: n, required: true}), a = pw("current-password"), b = pw("new-password"), c = pw("new-password"), m = S.me;
     return [saveBar(async () => { await saveSettings({name: name.value}); toast("Kaydedildi"); }), h("div", {class: "cols"}, card("Kullanıcı", h("label", {}, "Görünen ad", name), h("p", {}, h("span", {class: "muted"}, "Gönderebildiğin adresler: "), m.from.join(", ")), m.limit ? h("p", {}, h("span", {class: "muted"}, "Bugünkü gönderim: "), `${m.sent_today} / ${m.limit} alıcı`) : null),
-      card("Parolayı değiştir", h("form", {onsubmit: guard(async e => { e.preventDefault(); if (b.value !== c.value) throw new Error("Yeni şifreler aynı değil."); await api("/api/password", {current: a.value, password: b.value}); a.value = b.value = c.value = ""; toast("Şifre değişti; öbür cihazlardaki oturumlar kapandı"); })}, h("label", {}, "Mevcut şifre", a), h("label", {}, "Yeni şifre (en az 10 karakter, harf ve rakam)", b), h("label", {}, "Yeni şifre (tekrar)", c), h("button", {class: "btn"}, "Şifreyi değiştir"))),
-      card("Telefon ve e-posta programı", h("p", {}, "Gelen (IMAP): ", h("b", {}, location.hostname), ", port 993, SSL"), h("p", {}, "Giden (SMTP): ", h("b", {}, location.hostname), ", port 465, SSL"), h("p", {class: "muted small"}, "Kullanıcı adı e-posta adresinin tamamıdır.")))];
+      card("Parolayı değiştir", h("form", {onsubmit: guard(async e => { e.preventDefault(); if (b.value !== c.value) throw new Error("Yeni şifreler aynı değil."); await api("/api/password", {current: a.value, password: b.value}); a.value = b.value = c.value = ""; toast("Şifre değişti; öbür cihazlardaki oturumlar kapandı"); if (S.me.sec.twofa) S.me.sec.apps = []; })}, h("label", {}, "Mevcut şifre", a), h("label", {}, "Yeni şifre (en az 10 karakter, harf ve rakam)", b), h("label", {}, "Yeni şifre (tekrar)", c), h("button", {class: "btn"}, "Şifreyi değiştir"))),
+      card("Telefon ve e-posta programı", h("p", {}, "Gelen (IMAP): ", h("b", {}, location.hostname), ", port 993, SSL"), h("p", {}, "Giden (SMTP): ", h("b", {}, location.hostname), ", port 465, SSL"), h("p", {class: "muted small"}, "Kullanıcı adı e-posta adresinin tamamıdır. " + (m.sec.twofa ? "Şifre olarak Güvenlik bölümünden aldığın uygulama şifresini yaz." : "Şifre kutu şifrendir."))))];
   },
   webmail(s) {
-    const th = pickSel(s.theme, [["auto", "Cihaza göre"], ["light", "Açık"], ["dark", "Koyu"]]), pg = pickSel(s.page, [25, 50, 100].map(x => [x, x])), de = pickSel(s.delay, [[0, "Hemen gönder"], [5, "5 saniye"], [10, "10 saniye"], [30, "30 saniye"]]), v = {preview: s.preview, images: s.images, receipt: s.receipt, notify: s.notify}, t = (k, x, fn) => sw(v[k], x, e => { v[k] = e.target.checked; fn && fn(e); });
-    return [saveBar(async () => { await saveSettings({theme: th.value, page: +pg.value, delay: +de.value, ...v}); S.list = null; toast("Kaydedildi"); }), h("div", {class: "cols"}, card("Görünüm", h("label", {}, "Tema", th), h("label", {}, "Sayfadaki ileti sayısı", pg), t("preview", "Önizleme bölmesini göster")),
+    const tz = zonePick(s.tz), th = pickSel(s.theme, [["auto", "Cihaza göre"], ["light", "Açık"], ["dark", "Koyu"]]), pg = pickSel(s.page, [25, 50, 100].map(x => [x, x])), de = pickSel(s.delay, [[0, "Hemen gönder"], [5, "5 saniye"], [10, "10 saniye"], [30, "30 saniye"]]), v = {preview: s.preview, images: s.images, receipt: s.receipt, notify: s.notify}, t = (k, x, fn) => sw(v[k], x, e => { v[k] = e.target.checked; fn && fn(e); });
+    return [saveBar(async () => { await saveSettings({tz: tz.value, theme: th.value, page: +pg.value, delay: +de.value, ...v}); S.list = null; toast("Kaydedildi"); }), h("div", {class: "cols"}, card("Görünüm", h("label", {}, "Tema", th), h("label", {}, "Bölge saati", tz), h("label", {}, "Sayfadaki ileti sayısı", pg), t("preview", "Önizleme bölmesini göster")),
       card("Okuma ve yazma", h("label", {}, "Gönderimi geciktir (bu sürede geri alınabilir)", de), t("receipt", "Varsayılan olarak okundu bilgisi iste"), t("images", "Uzak görselleri her zaman yükle (gönderen okuduğunu anlayabilir)")),
       card("Bildirimler", t("notify", "Yeni ileti ve hatırlatmalarda tarayıcı bildirimi göster", async e => { if (e.target.checked && (!("Notification" in window) || await Notification.requestPermission() !== "granted")) { e.target.checked = v.notify = false; toast("Tarayıcı bildirime izin vermedi.", true); } }), h("p", {class: "muted small"}, "Webmail açık bir sekmede dururken çalışır.")))];
   },
@@ -33,7 +34,7 @@ const SETS = {
   },
   async forward() {
     const F = (await getRules()).forward, on = h("input", {type: "checkbox", checked: F.on}), ke = h("input", {type: "checkbox", checked: F.keep}), to = h("input", {value: F.to.join(", "), placeholder: "baska@adres.com"});
-    return [saveBar(() => putRules({forward: {on: on.checked, to: to.value, keep: ke.checked}})), h("div", {class: "cols"}, card("Yönlendirme", h("label", {class: "sw"}, on, h("i"), h("span", {}, "Gelen iletileri başka adrese yönlendir")), h("label", {}, "Adresler (en fazla 3)", to), h("label", {class: "sw"}, ke, h("i"), h("span", {}, "Bir kopyası bu kutuda kalsın"))))];
+    return [saveBar(async () => { try { await secureOp("/api/rules")({...await getRules(), forward: {on: on.checked, to: to.value, keep: ke.checked}}); toast("Kaydedildi"); } catch (e) { if (!e.quiet) throw e; } }), h("div", {class: "cols"}, card("Yönlendirme", h("label", {class: "sw"}, on, h("i"), h("span", {}, "Gelen iletileri başka adrese yönlendir")), h("label", {}, "Adresler (en fazla 3)", to), h("label", {class: "sw"}, ke, h("i"), h("span", {}, "Bir kopyası bu kutuda kalsın"))))];
   },
   async move() { const {job} = await api("/api/move"); return moveBox(job); },
   async filters() {
