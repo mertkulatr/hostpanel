@@ -61,6 +61,39 @@ self_signed() {
   fi
 }
 
+retire_old_vhosts() {
+  # Panelin adresi değiştiyse eski adresin dosyası yenisiyle çakışır (aynı hız sınırı bölgeleri).
+  # Eski adres yalnızca yeni adrese yönlendirir; adı korunur ki müşteri site olarak ekleyemesin.
+  local f old c prot
+  RETIRED=()
+  for f in /etc/nginx/sites-available/*; do
+    old=$(basename "$f")
+    [ -f "$f" ] && [ "$old" != "$PANEL_DOMAIN" ] || continue
+    head -1 "$f" | grep -q '^# hostpanel paneli - deploy/system-setup.sh' || continue
+    bk "$f"; cp -a "$f" "$B/eski-$old"; RETIRED+=("$old")
+    c=/etc/letsencrypt/live/$old
+    {
+      echo "# hostpanel eski panel adresi - yeni adrese yonlendirir (deploy/system-setup.sh)"
+      echo "server {"
+      echo "    listen 80;"; echo "    listen [::]:80;"
+      if [ -s "$c/fullchain.pem" ]; then
+        echo "    listen 443 ssl;"; echo "    listen [::]:443 ssl;"
+        echo "    ssl_certificate $c/fullchain.pem;"; echo "    ssl_certificate_key $c/privkey.pem;"
+        echo "    include /etc/letsencrypt/options-ssl-nginx.conf;"
+        echo "    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;"
+      fi
+      echo "    server_name $old;"; echo "    server_tokens off;"
+      echo "    location ^~ /.well-known/acme-challenge/ { root /var/lib/hostpanel-acme; }"
+      echo "    location / { return 302 https://$PANEL_DOMAIN/; }"
+      echo "}"
+    } > "$f.new"
+    chmod 644 "$f.new"; mv "$f.new" "$f"
+    prot=" ${PROTECTED:-} "
+    case "$prot" in *" $old "*) ;; *) PROTECTED="${PROTECTED:+$PROTECTED }$old"; set_conf PROTECTED "\"$PROTECTED\"";; esac
+    echo "   eski adres $old artık $PANEL_DOMAIN adresine yönlendiriyor"
+  done
+}
+
 render_vhost() {
   local cert key V
   if [ "$PANEL_CERT" = letsencrypt ] && [ -s "/etc/letsencrypt/live/$PANEL_DOMAIN/fullchain.pem" ]; then
@@ -76,10 +109,12 @@ render_vhost() {
       -e "s|__PHP__|$PANEL_PHP|g" "$SRC/nginx/panel.conf.tmpl" > "$V.new"
   chmod 644 "$V.new"; mv "$V.new" "$V"
   ln -sfn "$V" "/etc/nginx/sites-enabled/$PANEL_DOMAIN"
+  retire_old_vhosts
   if nginx -t 2>/dev/null; then systemctl reload nginx; echo "   nginx yeniden yüklendi ($cert)"
   else
     warn "nginx -t hatası, eski dosya geri yüklendi"; nginx -t || true
     if [ -s "$B/vhost.prev" ]; then cp "$B/vhost.prev" "$V"; else rm -f "$V" "/etc/nginx/sites-enabled/$PANEL_DOMAIN"; fi
+    for old in "${RETIRED[@]}"; do cp -a "$B/eski-$old" "/etc/nginx/sites-available/$old"; done
     exit 1
   fi
 }
