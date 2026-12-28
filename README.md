@@ -179,6 +179,16 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.16.0 (2026-12-28) — başka sunucudan posta taşıma, iç içe klasörler
+- **Posta taşıma** (webmail > Ayarlar > Posta taşıma): başka sunucudaki kutu IMAP ile klasör yapısı, tarihleri ve okundu/bayrak
+  işaretleriyle kopyalanır. Eski kutu yalnızca okunur. Sayfa kapansa da sürer; kopan bağlantıda kaldığı yerden devam eder, yeniden
+  çalıştırılınca yalnızca yeni iletiler gelir. Gönderilenler, Taslaklar, Çöp gibi klasörler buradaki karşılıklarına eşlenir.
+- Taşımayı ayrı `hostpanel-mailimport` servisi yapar: yalnızca 993/143'e TLS ile ve yalnızca herkese açık adreslere bağlanır.
+  Webmail'in kendisi dış ağa çıkamaz. İki kutunun şifresi iş bitene kadar şifreli tutulur, bitince silinir, yedeğe girmez.
+- **İç içe klasörler**: Gelen Kutusu, Arşiv ve diğer özel klasörler dahil her klasörün altına klasör açılabilir, klasör altındakilerle
+  birlikte başka yere taşınabilir. Klasör adında nokta kullanılabilir.
+- Liste yüklenirken seçme, arama, sıralama ve süzme düğmeleri yerinde kalır.
+
 ### 2.15.0 (2026-12-28) — yeni webmail arayüzü
 - **Webmail** baştan tasarlandı: üst modül çubuğu, klasör ağacı, liste ve önizleme bölmesi, sağ tık menüsü, sürükleyip taşıma,
   klavye kısayolları, ayrı pencerede açma, açık/koyu tema, telefon görünümü.

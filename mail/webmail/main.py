@@ -26,6 +26,7 @@ from starlette.concurrency import run_in_threadpool
 
 import clean
 import imapx
+import importer
 import pim
 import sieve
 import store
@@ -280,8 +281,12 @@ async def folder_op(request: Request):
 def _folder_op(s, d):
     op, name = d.get("op"), imapx.check_folder(d.get("name"))
     with imap(s) as c:
-        special = {f["name"]: f["role"] for f in imapx.folders(c) if f["role"]}
+        every = imapx.folders(c)
+        special = {f["name"]: f["role"] for f in every if f["role"]}
+        kids = [f["name"] for f in every if f["name"].startswith(name + "/")]
         if op == "create":
+            if len(name.split("/")) > 10:
+                raise MailError("En fazla 10 seviye iç içe klasör açılabilir.")
             imapx.ok(c.create(imapx.quoted(name)), "Klasör oluşturulamadı.")
             c.subscribe(imapx.quoted(name))
         elif op == "empty":
@@ -295,9 +300,12 @@ def _folder_op(s, d):
         elif op == "rename":
             new = imapx.check_folder(d.get("to"))
             imapx.ok(c.rename(imapx.quoted(name), imapx.quoted(new)), "Klasör adı değiştirilemedi.")
-            c.unsubscribe(imapx.quoted(name))
-            c.subscribe(imapx.quoted(new))
+            for x in [name, *kids]:
+                c.unsubscribe(imapx.quoted(x))
+                c.subscribe(imapx.quoted(new + x[len(name):]))
         elif op == "delete":
+            if kids:
+                raise MailError("Önce alt klasörleri sil.")
             imapx.select(c, name)
             if imapx.search(c):
                 raise MailError("Klasör boş değil; önce iletileri taşı veya sil.")
@@ -905,6 +913,66 @@ def _import(s, d):
             store.save_contact(u, a, clip(p.get("name"), 100), pim.contact(p))
         return {"added": len(fresh), "same": len(good) - len(fresh), "skipped": len(people) - len(good), "simplified": 0}
     raise MailError("Geçersiz istek.")
+
+
+# ---------------- başka sunucudan posta taşıma ----------------
+
+@app.get("/api/move")
+def move_status(request: Request):
+    return move_view(sess(request))
+
+
+def move_view(s):
+    j = store.imp_get(s["user"])
+    if not j:
+        return {"job": None}
+    keys = ("name", "to", "role", "on", "total", "copied", "same", "bad", "bytes", "now", "fin")
+    return {"job": {**{k: j[k] for k in ("state", "host", "tls", "loose", "login", "error", "updated")},
+                    "folders": [{k: f.get(k) for k in keys} for f in json.loads(j["folders"])], "errors": json.loads(j["errors"])}}
+
+
+@app.post("/api/move")
+async def move_op(request: Request):
+    d = await body(request)
+    return await run_in_threadpool(_move_op, sess(request), d)
+
+
+def _move_op(s, d):
+    """connect: bağlanıp klasörleri okur, start: seçilenleri taşımaya başlar, stop: durdurur, clear: sonucu kaldırır."""
+    op, j = d.get("op"), store.imp_get(s["user"])
+    if op == "connect":
+        host, user, pw = str(d.get("host") or "").strip().lower().rstrip("."), str(d.get("login") or "").strip(), str(d.get("password") or "")
+        if not 1 <= len(user) <= 320 or not 1 <= len(pw) <= 512 or re.search(r"[\x00-\x1f\x7f]", user + pw):
+            raise MailError("Eski kutunun kullanıcı adını ve şifresini yaz.")
+        name = host or (user.rpartition("@")[2].lower() if "@" in user else "")
+        if len(name) > 253 or not re.fullmatch(r"([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9])?\.)+[a-z0-9][a-z0-9-]{0,61}", name):
+            raise MailError("IMAP sunucusunun adını yaz (örn. mail.alanadi.com).")
+        if d.get("tls") not in importer.PORTS:
+            raise MailError("Geçersiz istek.")
+        key = [("mv:" + s["user"], 12)]
+        if throttled(key):
+            raise MailError("Çok fazla bağlantı denemesi. 15 dakika sonra tekrar dene.")
+        throttled(key, add=True)
+        if not store.imp_new(s, host, d["tls"], d.get("loose") is True, user, pw):
+            raise MailError("Süren bir taşıma var; önce onu durdur.")
+    elif op == "start":
+        on = d.get("folders")
+        if not j or j["state"] != "ready":
+            raise MailError("Bağlantının süresi dolmuş; yeniden bağlan.")
+        fs = json.loads(j["folders"])
+        if not isinstance(on, list) or not on or any(type(i) is not int or not 0 <= i < len(fs) for i in on):
+            raise MailError("En az bir klasör seç.")
+        for i, f in enumerate(fs):
+            f["on"] = i in on
+        store.imp_set(j["id"], "ready", state="wait", tries=0, at=0, folders=json.dumps(fs))
+    elif op == "stop":
+        if j:
+            store.imp_end(j["id"], "stopped")
+    elif op == "clear":
+        store.q("DELETE FROM imports WHERE user=? AND state NOT IN ('wait','run')", s["user"])
+    else:
+        raise MailError("Geçersiz işlem.")
+    return move_view(s)
 
 
 @app.get("/api/rules")

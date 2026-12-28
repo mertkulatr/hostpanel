@@ -293,6 +293,36 @@ store.bind(U, 200)
 check("yeniden acilan kutu eski sahibin verisini gormez", not (store.items(U, "note") or store.settings(U) or store.contacts(U)
       or store.jobs(U) or store.get_session(tok) or store.job_file(jid).exists()))
 
+# ---- başka sunucudan posta taşıma: klasör planı, ileti anahtarı, iş kaydı ----
+import importer  # noqa: E402
+P2 = lambda lines, pre="": {f["name"]: f["to"] for f in importer.plan(importer.list_rows(lines), pre)}  # noqa: E731
+got = P2([b'(\\HasChildren) "." INBOX', b'(\\HasNoChildren) "." INBOX.Sent', b'(\\HasNoChildren) "." "INBOX.M&APwBXw-teri.2025"',
+          b'(\\HasNoChildren) "." "INBOX.M&APwBXw-teri"', (b'(\\HasNoChildren) "." {11}', b'INBOX.a/b"c')], "INBOX.")
+check("cPanel/Courier klasorleri: on ek atilir, yapi korunur", got == {"INBOX": "INBOX", "INBOX.Sent": "Sent", "INBOX.Müşteri": "Müşteri",
+      "INBOX.Müşteri.2025": "Müşteri/2025", 'INBOX.a/b"c': "a_b_c"}, got)
+got = P2([b'(\\Noselect) "/" "[Gmail]"', b'(\\Sent) "/" "[Gmail]/Gonderilmis"', b'(\\All) "/" "[Gmail]/Tum"', b'(\\Flagged) "/" "[Gmail]/Yildizli"',
+          b'() "/" INBOX', b'() "/" INBOX/Alt', b'() "/" INBOX/Alt/Dip', b'() "/" "Deleted Items"', b'() "/" "Deleted Items/Eski"', b'() "/" Trash', b'() "/" "~x"'])
+check("ozel klasorler ve gelen kutusunun altindakiler", got == {"INBOX": "INBOX", "INBOX/Alt": "INBOX/Alt", "INBOX/Alt/Dip": "INBOX/Alt/Dip",
+      "[Gmail]/Gonderilmis": "Sent", "[Gmail]/Tum": "Archive", "[Gmail]/Yildizli": "[Gmail]/Yildizli", "Trash": "Trash",
+      "Deleted Items": "Deleted Items", "Deleted Items/Eski": "Deleted Items/Eski", "~x": "_x"}, got)
+got = [f["name"] for f in importer.plan([([], "/", x) for x in (b"SENT ITEMS", b"INBOX", b"G&APY-NDER&ATA-LENLER")])]
+check("gelen kutusu once tasinir", got[0] == "INBOX", got)
+k = importer.key_of
+check("ileti anahtari", k(b"Subject: x\r\nMessage-ID:\r\n <a@b>\r\n\r\n") == k(b"MESSAGE-ID: <a@b>\r\nDate: y\r\n\r\n") != k(b"Date: y\r\n\r\n"))
+check("ic aga baglanilamaz", all(fails(importer.resolve, x, text="herkese açık") for x in ("127.0.0.1", "10.0.0.5", "169.254.169.254", "0.0.0.0")))
+W = {"user": U, "password": "gizliSifre3"}
+check("tasima isi acildi", store.imp_new(W, "h", "ssl", False, "eski@x.com", "eskiSifre4"))
+raw = b"".join(f.read_bytes() for f in (ROOT / "wm").glob("webmail.db*"))
+check("tasima sifreleri acik yazilmaz", b"gizliSifre3" not in raw and b"eskiSifre4" not in raw)
+j = store.imp_take()
+check("tasima isi bir kez sahiplenilir", j["state"] == "checking" and store.unseal(j["secret"]) == "eskiSifre4" and store.imp_take() is None)
+store.imp_set(j["id"], "checking", state="wait")
+j = store.imp_take()
+check("suren tasimanin ustune yazilmaz", j["state"] == "run" and not store.imp_new(W, "h2", "ssl", False, "a", "b"))
+store.imp_end(j["id"], "stopped")
+check("durdurulunca sifreler silinir, isci uzerine yazamaz", store.imp_get(U)["secret"] is None and store.imp_get(U)["dest"] is None
+      and not store.imp_set(j["id"], "run", tries=0) and not store.imp_end(j["id"], "done"))
+
 # ---- silme ----
 c, loc, b = post(f"/mail/{D}/delete", confirm=D)
 check("kutusu olan alan adi silinmez", "err=" in loc, loc)

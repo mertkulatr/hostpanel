@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS items(id INTEGER PRIMARY KEY AUTOINCREMENT, user TEXT
 CREATE INDEX IF NOT EXISTS item_user ON items(user, kind);
 CREATE TABLE IF NOT EXISTS scheduled(id TEXT PRIMARY KEY, user TEXT, at INTEGER, state TEXT, subject TEXT, frm TEXT,
   rcpt TEXT, bcc TEXT, secret BLOB, error TEXT, created INTEGER);
+CREATE TABLE IF NOT EXISTS imports(user TEXT PRIMARY KEY, id TEXT, state TEXT, host TEXT, tls TEXT, loose INTEGER, login TEXT,
+  secret BLOB, dest BLOB, folders TEXT, errors TEXT, error TEXT, tries INTEGER, at INTEGER, created INTEGER, updated INTEGER);
 CREATE TABLE IF NOT EXISTS owners(user TEXT PRIMARY KEY, created INTEGER);
 """
 
@@ -102,6 +104,7 @@ def new_password(s, password):
         drop(r["id"])
     for r in q("SELECT id FROM scheduled WHERE user=?", s["user"]):
         q("UPDATE scheduled SET secret=? WHERE id=?", _job_key().encrypt(password.encode()), r["id"])
+    q("UPDATE imports SET dest=? WHERE user=? AND dest IS NOT NULL", _job_key().encrypt(password.encode()), s["user"])
 
 
 def bind(user, created):
@@ -112,7 +115,7 @@ def bind(user, created):
             job_drop(r["id"])
         for r in q("SELECT id FROM sessions WHERE user=?", user):
             drop(r["id"])
-        for t in ("settings", "contacts", "items"):
+        for t in ("settings", "contacts", "items", "imports"):
             q(f"DELETE FROM {t} WHERE user=?", user)
     q("INSERT INTO owners VALUES(?,?) ON CONFLICT(user) DO UPDATE SET created=excluded.created", user, created)
 
@@ -221,6 +224,66 @@ def job_password(job):
         return _job_key().decrypt(job["secret"]).decode()
     except InvalidToken:
         return ""
+
+
+def unseal(blob):
+    return job_password({"secret": blob or b""})
+
+
+# ---------------- başka sunucudan posta taşıma ----------------
+# check > checking > ready > wait > run > done / failed / stopped. Şifreler yalnızca iş bitene kadar, şifreli durur.
+# İşi importer.py (ayrı süreç) yürütür; her güncelleme kimlik ve durumu birlikte denetler, durdurulan iş üzerine yazamaz.
+
+def imp_get(user):
+    rows = q("SELECT * FROM imports WHERE user=?", user)
+    return dict(rows[0]) if rows else None
+
+
+def imp_new(s, host, tls, loose, login, password):
+    now, k = int(time.time()), _job_key()
+    return bool(q("INSERT INTO imports VALUES(?,?,'check',?,?,?,?,?,?,'[]','[]','',0,0,?,?) ON CONFLICT(user) DO UPDATE SET "
+                  "id=excluded.id, state='check', host=excluded.host, tls=excluded.tls, loose=excluded.loose, login=excluded.login, "
+                  "secret=excluded.secret, dest=excluded.dest, folders='[]', errors='[]', error='', tries=0, at=0, "
+                  "created=excluded.created, updated=excluded.updated WHERE imports.state NOT IN ('wait','run') RETURNING id",
+                  s["user"], secrets.token_hex(12), host, tls, int(loose), login, k.encrypt(password.encode()),
+                  k.encrypt(s["password"].encode()), now, now))
+
+
+def imp_set(jid, was, **kv):
+    cols = ", ".join(f"{k}=?" for k in kv)
+    return bool(q(f"UPDATE imports SET {cols}, updated=? WHERE id=? AND state=? RETURNING id", *kv.values(), int(time.time()), jid, was))
+
+
+def imp_end(jid, state, error=""):
+    return bool(q("UPDATE imports SET state=?, error=?, secret=NULL, dest=NULL, updated=? WHERE id=? AND state NOT IN "
+                  "('done','failed','stopped') RETURNING id", state, error[:500], int(time.time()), jid))
+
+
+def imp_tries(jid):
+    rows = q("SELECT tries FROM imports WHERE id=?", jid)
+    return rows[0]["tries"] if rows else 99
+
+
+def imp_take():
+    for a, b in (("check", "checking"), ("wait", "run")):
+        rows = q("UPDATE imports SET state=?, tries=tries+1, error='', updated=? WHERE id=(SELECT id FROM imports WHERE state=? AND at<=? "
+                 "ORDER BY updated LIMIT 1) RETURNING *", b, int(time.time()), a, int(time.time()))
+        if rows:
+            return dict(rows[0])
+    return None
+
+
+def imp_recover():
+    """İşçi yeniden başladı: yarım kalanlar baştan alınır, taşınmış iletiler atlanır."""
+    q("UPDATE imports SET state='check' WHERE state='checking'")
+    q("UPDATE imports SET state='wait' WHERE state='run'")
+    for r in q("SELECT id FROM imports WHERE state IN ('check','wait') AND tries>=8"):
+        imp_end(r["id"], "failed", "Taşıma birkaç kez yarıda kaldı.")
+
+
+def imp_expire():
+    """Başlatılmadan bırakılan bağlantının şifresi bir saat sonra silinir."""
+    q("DELETE FROM imports WHERE state IN ('check','ready') AND updated<?", int(time.time()) - 3600)
 
 
 def job_state(jid, state, error="", at=None):

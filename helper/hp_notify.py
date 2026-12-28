@@ -212,7 +212,8 @@ def checks(cfg=None):
                           f"{mount} bölümünde {free // 1024 ** 3} GB boş alan kaldı "
                           f"(toplam {total // 1024 ** 3} GB).\nEski yedekleri ve logları temizlemeyi düşün."))
     units = ["nginx", "mariadb", "hostpanel"] + [f"php{v}-fpm" for v in installed_php()]
-    for extra in ("fail2ban", "docker", "postfix", "dovecot", "rspamd", "hostpanel-mailpolicy", "hostpanel-webmail"):
+    for extra in ("fail2ban", "docker", "postfix", "dovecot", "rspamd", "hostpanel-mailpolicy", "hostpanel-webmail",
+                  "hostpanel-mailimport"):
         rc, _ = run(["systemctl", "is-enabled", "--quiet", extra])
         if rc == 0:
             units.append(extra)

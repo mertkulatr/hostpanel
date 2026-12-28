@@ -40,7 +40,7 @@ ACME = Path("/var/lib/hostpanel-acme")
 TLS_DIR = ETC / "hostpanel/mail/tls"
 VHOST = "hostpanel-webmail"
 SELECTOR = "hp"
-SERVICES = ("postfix", "dovecot", "rspamd", "hostpanel-mailpolicy", "hostpanel-webmail")
+SERVICES = ("postfix", "dovecot", "rspamd", "hostpanel-mailpolicy", "hostpanel-webmail", "hostpanel-mailimport")
 PORTS = {25: "SMTP", 465: "SMTPS", 587: "Submission", 993: "IMAPS", 995: "POP3S"}
 PACKAGES = ["postfix", "dovecot-core", "dovecot-imapd", "dovecot-pop3d", "dovecot-lmtpd", "dovecot-managesieved",
             "dovecot-sieve", "rspamd", "dnsutils"]
@@ -394,7 +394,8 @@ first_valid_uid = {uid}
 last_valid_uid = {uid}
 mail_privileged_group = vmail
 mail_max_userip_connections = 40
-mail_plugins = $mail_plugins quota
+# listescape: klasör adında nokta kullanılabilsin (örn. "Örnek A.Ş.")
+mail_plugins = $mail_plugins quota listescape
 
 namespace inbox {{
   inbox = yes
@@ -786,7 +787,7 @@ def _firewall(s, on):
 
 def restart_all():
     must(["systemctl", "daemon-reload"], "systemd yenilenemedi")
-    for u in ("hostpanel-mailpolicy", "rspamd", "dovecot", "postfix", "hostpanel-webmail"):
+    for u in ("hostpanel-mailpolicy", "rspamd", "dovecot", "postfix", "hostpanel-webmail", "hostpanel-mailimport"):
         must(["systemctl", "enable", u], f"{u} etkinlestirilemedi", timeout=60)
         must(["systemctl", "restart", u], f"{u} baslatilamadi", timeout=120)
 
@@ -903,7 +904,7 @@ def disable_job(job):
     from hp_core import CONFIG_LOCK
     with MAIL_LOCK:
         s = load()
-        for u in ("postfix", "dovecot", "rspamd", "hostpanel-webmail", "hostpanel-mailpolicy"):
+        for u in ("postfix", "dovecot", "rspamd", "hostpanel-webmail", "hostpanel-mailimport", "hostpanel-mailpolicy"):
             run(["systemctl", "disable", "--now", u], timeout=120)
         _firewall(s, False)
         with CONFIG_LOCK:
@@ -1479,7 +1480,7 @@ def _webmail_copy():
         os.chmod(dst, 0o600)
         a.backup(b)
         have = {r[0] for r in b.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        for t in have & {"sessions", "scheduled"}:
+        for t in have & {"sessions", "scheduled", "imports"}:
             b.execute(f"DELETE FROM {t}")
         b.commit()
         b.execute("VACUUM")

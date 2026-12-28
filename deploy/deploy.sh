@@ -122,7 +122,7 @@ REQ=requirements.lock.txt
 "$DST/venv/bin/pip" install -q -r "$SRC/$REQ" 2>&1 | grep -v 'already satisfied' || true
 
 say "5/6 systemd birimleri"
-for u in hostpanel-helper.service hostpanel.service hostpanel-backup.service hostpanel-backup.timer hostpanel-mailpolicy.service hostpanel-webmail.service; do
+for u in hostpanel-helper.service hostpanel.service hostpanel-backup.service hostpanel-backup.timer hostpanel-mailpolicy.service hostpanel-webmail.service hostpanel-mailimport.service; do
   cmp -s "$SRC/deploy/systemd/$u" "/etc/systemd/system/$u" || install -m 644 "$SRC/deploy/systemd/$u" "/etc/systemd/system/$u"
 done
 systemctl daemon-reload
@@ -140,7 +140,7 @@ done
 say "6/6 Servisler yeniden başlatılıyor"
 systemctl restart hostpanel-helper; sleep 1; systemctl restart hostpanel
 # e-posta sistemi kuruluysa onun servisleri de yeni kodla açılır (kurulu değilse dokunulmaz)
-systemctl try-restart hostpanel-mailpolicy hostpanel-webmail 2>/dev/null || true
+systemctl try-restart hostpanel-mailpolicy hostpanel-webmail hostpanel-mailimport 2>/dev/null || true
 chmod 600 "$DST"/data/panel.db* 2>/dev/null || true
 if health && nginx_upstream "$TCP" "$SOCK" ":" "" && via_nginx; then
   echo "   OK  helper: $(python3 "$DST/helper/hpctl.py" ping | grep -o '"actions": [0-9]*')"

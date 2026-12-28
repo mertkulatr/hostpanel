@@ -172,7 +172,7 @@ fi
 chown -R root:root "$DST/venv"
 
 say "5/8 systemd servisleri"
-for u in hostpanel-helper.service hostpanel.service hostpanel-backup.service hostpanel-backup.timer hostpanel-mailpolicy.service hostpanel-webmail.service; do
+for u in hostpanel-helper.service hostpanel.service hostpanel-backup.service hostpanel-backup.timer hostpanel-mailpolicy.service hostpanel-webmail.service hostpanel-mailimport.service; do
   install -m 644 "$SRC/deploy/systemd/$u" "/etc/systemd/system/$u"
 done
 systemctl daemon-reload

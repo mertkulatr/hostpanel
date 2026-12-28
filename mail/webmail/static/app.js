@@ -89,6 +89,8 @@ const NAMES = {inbox: "Gelen Kutusu", drafts: "Taslaklar", sent: "Gönderilenler
 const CATS = {red: "Kırmızı", blue: "Mavi", purple: "Mor", yellow: "Sarı", orange: "Turuncu", green: "Yeşil"};
 const catName = c => S.me.settings.cats[c] || CATS[c] + " kategori";
 const fname = f => NAMES[f.role] || f.name.split("/").pop();
+const fpath = f => f.name.split("/").map((p, i, a) => { const x = S.folders.find(y => y.name === a.slice(0, i + 1).join("/")); return x ? fname(x) : p; }).join(" / ");
+const folderOpts = (keep = () => true) => S.folders.filter(keep).map(f => h("option", {value: f.name}, "\u00a0".repeat(4 * (f.name.split("/").length - 1)) + fname(f)));
 const roleOf = n => (S.folders.find(f => f.name === n) || {}).role || "";
 const size = b => b < 1024 ? b + " B" : b < 1048576 ? (b / 1024).toFixed(1).replace(".", ",") + " KB" : b < 1073741824 ? (b / 1048576).toFixed(1).replace(".", ",") + " MB" : (b / 1073741824).toFixed(1).replace(".", ",") + " GB";
 const who = p => p ? p.name || p.email : "(bilinmiyor)";
@@ -184,37 +186,54 @@ function drawSide() {
   const shut = new Set((store.get("shut") || "").split("\n")), names = S.folders.map(f => f.name), top = side.querySelector(".sidein")?.scrollTop || 0;
   const drop = f => ({ondragover: e => { if (S.drag && f.name !== S.folder) { e.preventDefault(); e.currentTarget.classList.add("drop"); } }, ondragleave: e => e.currentTarget.classList.remove("drop"), ondrop: e => { e.preventDefault(); e.currentTarget.classList.remove("drop"); if (S.drag) act("move", S.drag, {target: f.name}); }});
   const row = f => {
-    const kids = names.some(n => n.startsWith(f.name + "/")), depth = f.role ? 0 : f.name.split("/").length - 1, n = f.role === "drafts" ? f.total : ["trash", "sent"].includes(f.role) ? 0 : f.unseen;
-    const a = h("a", {href: "#/" + encodeURIComponent(f.name), class: "d" + Math.min(4, depth) + (f.name === S.folder ? " on" : ""), title: f.name, onclick: closeSide, ...(f.noselect ? {} : drop(f)), oncontextmenu: e => { e.preventDefault(); menu({x: e.clientX, y: e.clientY}, folderMenu(f)); }},
-      kids && !f.role ? h("button", {type: "button", class: "tw", "aria-label": "Alt klasörler", onclick: e => { e.preventDefault(); e.stopPropagation(); shut.has(f.name) ? shut.delete(f.name) : shut.add(f.name); store.set("shut", [...shut].join("\n")); drawSide(); }}, icon(shut.has(f.name) ? "rt" : "dn")) : null,
+    const kids = names.some(n => n.startsWith(f.name + "/")), depth = f.name.split("/").length - 1, n = f.role === "drafts" ? f.total : ["trash", "sent"].includes(f.role) ? 0 : f.unseen;
+    const a = h("a", {href: "#/" + encodeURIComponent(f.name), class: "d" + Math.min(4, depth) + (f.name === S.folder ? " on" : ""), title: fpath(f), onclick: e => { if (f.noselect) { e.preventDefault(); fold(f.name); } else closeSide(); }, ...(f.noselect ? {} : drop(f)), oncontextmenu: e => { e.preventDefault(); menu({x: e.clientX, y: e.clientY}, folderMenu(f)); }},
+      kids ? h("button", {type: "button", class: "tw", "aria-label": "Alt klasörler", "aria-expanded": String(!shut.has(f.name)), onclick: e => { e.preventDefault(); e.stopPropagation(); fold(f.name); }}, icon(shut.has(f.name) ? "rt" : "dn")) : null,
       h("span", {}, fname(f)), n ? h("b", {}, String(n)) : null);
     return a;
   };
   const vis = f => !f.name.split("/").slice(0, -1).some((_, i, p) => shut.has(p.slice(0, i + 1).join("/")));
-  const sys = S.folders.filter(f => f.role), own = S.folders.filter(f => !f.role && vis(f)), cur = S.folders.find(f => f.name === S.folder);
-  setSide(h("div", {class: "bar"}, ib("plus", "Yeni klasör", newFolder), mb("dots", "", () => folderMenu(cur), "Klasör işlemleri")),
+  const under = f => roleOf(f.name.split("/")[0]), sys = S.folders.filter(f => under(f) && vis(f)), own = S.folders.filter(f => !under(f) && vis(f)), cur = S.folders.find(f => f.name === S.folder);
+  setSide(h("div", {class: "bar"}, ib("plus", "Yeni klasör", () => newFolder(cur)), mb("dots", "", () => folderMenu(cur), "Klasör işlemleri")),
     h("div", {class: "tree"}, sys.map(row), h("a", {href: "#/~planned", class: "d0" + (S.folder === "~planned" ? " on" : ""), onclick: closeSide}, h("span", {}, "Planlandı"), S.jobs ? h("b", {class: S.jobsBad ? "hotb" : ""}, String(S.jobs)) : null), own.length ? h("hr") : null, own.map(row)));
   side.querySelector(".sidein").scrollTop = top;
 }
-const newFolder = guard(async () => { const n = await ask("Yeni klasör", "", "Alt klasör için Üst/Alt biçiminde yaz."); if (!n) return; await api("/api/folders", {op: "create", name: n}); await loadFolders(); });
-const folderMenu = f => [{t: "Yeni klasör", ic: "plus", on: newFolder}, f && {t: "Tümünü okundu yap", ic: "mail", off: !f.unseen, on: guard(async () => { await api("/api/action", {op: "read", all: true, folder: f.name}); await loadFolders(); if (f.name === S.folder) await load(true); })},
-  f && !f.role && {t: "Yeniden adlandır", ic: "drafts", on: guard(async () => { const n = await ask("Klasörün yeni adı", f.name); if (!n || n === f.name) return; await api("/api/folders", {op: "rename", name: f.name, to: n}); if (S.folder === f.name) location.hash = "#/" + encodeURIComponent(n); await loadFolders(); })},
+function fold(name, open) {
+  const shut = new Set((store.get("shut") || "").split("\n").filter(Boolean));
+  if (open) name.split("/").forEach((_, i, a) => shut.delete(a.slice(0, i + 1).join("/"))); else shut.has(name) ? shut.delete(name) : shut.add(name);
+  store.set("shut", [...shut].join("\n")); drawSide();
+}
+/* Klasör adı ve üst klasörü; tamamlanınca tam ad ("Üst/Alt") ile on() çağrılır */
+function folderDlg(title, leaf, parent, skip, on) {
+  const n = h("input", {value: leaf, required: true, maxLength: 100, autofocus: true}), up = h("select", {}, h("option", {value: ""}, "(En üst düzey)"), folderOpts(f => !skip || (f.name !== skip && !f.name.startsWith(skip + "/"))));
+  up.value = parent; if (up.selectedIndex < 0) up.value = "";
+  dialog(title, [h("label", {}, "Klasör adı", n), h("label", {}, "Şunun altında", up)], [{t: "Vazgeç"}, {t: "Kaydet", main: true, on: async () => { const v = n.value.trim(); if (!v) return false; await on((up.value ? up.value + "/" : "") + v); }}], "sm");
+}
+const newFolder = f => folderDlg("Yeni klasör", "", f ? f.name : "", "", async n => { await api("/api/folders", {op: "create", name: n}); await loadFolders(); if (n.includes("/")) fold(n.slice(0, n.lastIndexOf("/")), true); toast("Klasör oluşturuldu"); });
+const editFolder = f => folderDlg("Yeniden adlandır / taşı", f.name.split("/").pop(), f.name.split("/").slice(0, -1).join("/"), f.name, async n => {
+  if (n === f.name) return;
+  await api("/api/folders", {op: "rename", name: f.name, to: n}); await loadFolders(); if (n.includes("/")) fold(n.slice(0, n.lastIndexOf("/")), true);
+  if (S.folder === f.name || S.folder.startsWith(f.name + "/")) location.hash = "#/" + encodeURIComponent(n + S.folder.slice(f.name.length));
+});
+const folderMenu = f => [f && {t: "Altına klasör oluştur", ic: "plus", on: () => newFolder(f)}, {t: "Yeni ana klasör", ic: "folder", on: () => newFolder()}, f && "-", f && {t: "Tümünü okundu yap", ic: "mail", off: !f.unseen, on: guard(async () => { await api("/api/action", {op: "read", all: true, folder: f.name}); await loadFolders(); if (f.name === S.folder) await load(true); })},
+  f && !f.role && {t: "Yeniden adlandır / taşı", ic: "drafts", on: () => editFolder(f)},
   f && f.role !== "trash" && {t: "Klasördekilerin tümünü sil", ic: "trash", off: !f.total, on: guard(async () => { const gone = ["junk", "drafts"].includes(f.role); if (!await sure(`"${fname(f)}" klasöründeki ${f.total} ileti ${gone ? "kalıcı olarak silinsin" : "çöp kutusuna taşınsın"} mi?`, "Tümünü sil")) return; await api("/api/action", {op: "delete", all: true, folder: f.name}); S.msg = null; await loadFolders(); if (f.name === S.folder) { nav(); await load(); } })},
   f && ["trash", "junk"].includes(f.role) && {t: "Klasörü boşalt (kalıcı)", ic: "trash", off: !f.total, on: guard(async () => { if (!await sure(`"${fname(f)}" içindeki ${f.total} ileti kalıcı olarak silinsin mi?`, "Boşalt")) return; await api("/api/folders", {op: "empty", name: f.name}); S.msg = null; await loadFolders(); if (f.name === S.folder) { nav(); await load(); } })},
-  f && !f.role && {t: "Klasörü sil", ic: "trash", on: guard(async () => { if (!await sure(`"${f.name}" klasörü silinsin mi?`, "Sil")) return; await api("/api/folders", {op: "delete", name: f.name}); if (S.folder === f.name) location.hash = "#/INBOX"; await loadFolders(); })}];
+  f && !f.role && {t: "Klasörü sil", ic: "trash", on: guard(async () => { if (!await sure(`"${fpath(f)}" klasörü silinsin mi?`, "Sil")) return; await api("/api/folders", {op: "delete", name: f.name}); if (S.folder === f.name) location.hash = "#/INBOX"; await loadFolders(); })},
+  "-", {t: "Başka sunucudan posta taşı", ic: "in", on: () => { location.hash = "#settings/move"; }}];
 const route = guard(async () => {
   if (!S.me) return;
   closeMenu(); drawMods(); const m = mod(); app.dataset.mod = m;
   if (m !== "mail") { S.msg = null; panes.classList.remove("r"); return ({calendar: calendarPage, contacts: contactsPage, tasks: tasksPage, notes: notesPage, settings: settingsPage})[m](); }
   let [, f, uid] = location.hash.split("/");
   try { f = decodeURIComponent(f || "INBOX"); } catch { f = "INBOX"; }
-  const same = f === S.folder && S.list && panes.contains(listEl);
-  if (f !== S.folder) { S.page = 1; S.q = ""; S.adv = {}; S.filter = ""; }
+  const same = f === S.folder && S.list && !S.list.bad && panes.contains(listEl);
+  if (f !== S.folder) { S.list = null; S.findOpen = false; S.page = 1; S.q = ""; S.adv = {}; S.filter = ""; }
   S.folder = f; drawSide();
   if (f === "~planned") return plannedPage();
   if (!panes.contains(listEl)) panes.replaceChildren(listEl, h("div", {class: "grip", onmousedown: resize, title: "Genişliği ayarla"}), readEl);
   panes.classList.toggle("nopv", !S.me.settings.preview);
-  if (!same && !POP) { S.sel.clear(); await load(); }
+  if (!same && !POP) { S.sel.clear(); if (!uid) { S.msg = null; panes.classList.remove("r"); drawRead(); } await load(); }
   if (uid) await open(+uid); else { S.msg = null; panes.classList.remove("r"); drawRead(); drawList(); }
 });
 window.addEventListener("hashchange", route);
@@ -226,11 +245,15 @@ function resize(e) {
 }
 
 /* ---- liste ---- */
+const NOLIST = {messages: [], total: 0, page: 1, pages: 1};
 async function load(quiet) {
   const n = ++seq, st = S.me.settings;
-  if (!quiet) listEl.replaceChildren(h("div", {class: "empty"}, "Yükleniyor…"));
-  const r = await api("/api/messages?" + new URLSearchParams({folder: S.folder, page: S.page, q: S.q, filter: S.filter, since: S.adv.since || "", before: S.adv.before || "", sort: st.sort, asc: st.asc ? 1 : 0}));
+  if (!quiet) { if (!S.list || S.list.bad) S.list = {...NOLIST}; S.busy = true; drawList(); }  // düğmeler yerinde kalır, yalnızca satırlar beklenir
+  let r;
+  try { r = await api("/api/messages?" + new URLSearchParams({folder: S.folder, page: S.page, q: S.q, filter: S.filter, since: S.adv.since || "", before: S.adv.before || "", sort: st.sort, asc: st.asc ? 1 : 0})); }
+  catch (e) { if (n === seq && S.busy) { S.busy = false; S.list = {...NOLIST, bad: true}; drawList(); } throw e; }
   if (n !== seq) return;
+  S.busy = false;
   S.list = r; S.page = r.page; S.sel = new Set([...S.sel].filter(u => r.messages.some(m => m.uid === u)));
   drawList(); if (!S.msg) drawRead();
 }
@@ -252,7 +275,7 @@ const act = guard(async (op, uids, extra) => {
   }
   loadFolders().catch(() => {});
 });
-const moveDlg = uids => { const s = h("select", {size: 12, "aria-label": "Klasör"}, S.folders.filter(f => f.name !== S.folder && !f.noselect).map(f => h("option", {value: f.name}, f.role ? fname(f) : f.name))); dialog("Klasöre taşı", s, [{t: "Vazgeç"}, {t: "Taşı", main: true, on: () => { if (!s.value) return false; act("move", uids, {target: s.value}); }}], "sm"); };
+const moveDlg = uids => { const s = h("select", {size: 12, "aria-label": "Klasör"}, folderOpts(f => !f.noselect).map(o => { o.disabled = o.value === S.folder; return o; })); dialog("Klasöre taşı", s, [{t: "Vazgeç"}, {t: "Taşı", main: true, on: () => { if (!s.value) return false; act("move", uids, {target: s.value}); }}], "sm"); };
 const pickRows = uids => [...(S.list ? S.list.messages : []), ...(S.msg ? [S.msg] : [])].filter(m => uids.includes(m.uid));
 const getMsg = async uid => S.msg && S.msg.uid === uid && S.msg.folder === S.folder ? S.msg : api("/api/message?" + new URLSearchParams({folder: S.folder, uid}));
 const catMenu = uids => { const r = pickRows(uids); return [...Object.keys(CATS).map(c => { const all = r.length && r.every(m => m.cats.includes(c)); return {t: catName(c), dot: c, check: all, on: () => act(all ? "uncat" : "cat", uids, {cat: c})}; }), "-", {t: "Kategorileri yönet", ic: "tag", on: () => { location.hash = "#settings/cats"; }}]; };
@@ -281,14 +304,14 @@ function drawList() {
   if (!S.list || POP) return;
   const L = S.list, role = roleOf(S.folder), out = ["sent", "drafts"].includes(role), st = S.me.settings, uids = () => S.sel.size ? [...S.sel] : S.msg ? [S.msg.uid] : [], top = listEl.querySelector(".rows")?.scrollTop || 0;
   const all = L.messages.map(m => m.uid), cur = S.folders.find(f => f.name === S.folder), find = S.q || S.adv.since || S.adv.before;
-  const old = listEl.querySelector(".find input"), showFind = S.findOpen || S.q;
+  const old = listEl.querySelector(".find input"), typing = old && document.activeElement === old && [old.selectionStart, old.selectionEnd], showFind = S.findOpen || S.q;
   const bar = h("div", {class: "bar"}, mb("", S.sel.size ? S.sel.size + " seçili" : "Seç", () => [{t: "Tümünü seç", on: () => { S.sel = new Set(all); drawList(); }}, {t: "Seçimi kaldır", off: !S.sel.size, on: () => { S.sel.clear(); drawList(); }}, "-", {t: "Okunmamışları seç", on: () => { S.sel = new Set(L.messages.filter(m => !m.seen).map(m => m.uid)); drawList(); }}, {t: "Bayraklıları seç", on: () => { S.sel = new Set(L.messages.filter(m => m.flagged).map(m => m.uid)); drawList(); }}], "Seç", S.sel.size ? "act" : ""), h("span", {class: "sp"}),
     S.sel.size ? [ib("mail", "Okundu / okunmadı", () => { const r = pickRows(uids()); act(r.every(m => m.seen) ? "unread" : "read", uids()); }), ib("trash", "Sil", () => act("delete", uids()), "dan")] : [ib("search", "Ara", () => { S.findOpen = !showFind; drawList(); listEl.querySelector(".find input")?.focus(); }, showFind ? "act" : ""),
       mb("sort", "", () => [...SORT.map(([k, t]) => ({t, check: st.sort === k, on: () => resort({sort: k})})), "-", {t: "Ters sıra", check: st.asc, on: () => resort({asc: !st.asc})}], "Sırala"),
       mb("rules", "", () => [...FILTERS.map(([k, t]) => ({t, check: S.filter === k, on: () => refilter(k)})), "-", {t: "Kategorisiz", check: S.filter === "nocat", on: () => refilter("nocat")}, ...Object.keys(CATS).map(c => ({t: catName(c), dot: c, check: S.filter === "cat-" + c, on: () => refilter("cat-" + c)})), "-", {t: "Kategorileri yönet", ic: "tag", on: () => { location.hash = "#settings/cats"; }}], "Süz", S.filter ? "act" : "")],
-    mb("dots", "", () => [...(uids().length ? msgMenu(uids()) : []), "-", {t: "Yenile", ic: "refresh", on: guard(async () => { await loadFolders(); await load(); })}, ...folderMenu(cur).slice(1)], "İşlemler"));
+    mb("dots", "", () => [...(uids().length ? msgMenu(uids()) : []), "-", {t: "Yenile", ic: "refresh", on: guard(async () => { await loadFolders(); await load(); })}, ...folderMenu(cur)], "İşlemler"));
   const fi = h("input", {type: "search", value: old ? old.value : S.q, placeholder: "Ara… (konu: kimden: kime: metin:)", "aria-label": "Ara"});
-  const rows = h("ul", {class: "rows"}, L.messages.map(m => {
+  const rows = h("ul", {class: "rows", inert: !!S.busy}, L.messages.map(m => {
     const p = out ? m.to : m.from, on = S.sel.has(m.uid), open = () => role === "drafts" ? editDraft(m.uid) : nav(m.uid);
     return h("li", {class: "row" + (m.seen ? "" : " un") + (S.msg && S.msg.uid === m.uid ? " on" : "") + (on ? " sel" : ""), tabIndex: 0, draggable: true, "data-uid": m.uid, onclick: e => e.ctrlKey || e.metaKey || e.shiftKey ? toggleSel(m.uid, e) : open(), onkeydown: e => { if (e.key === "Enter" && e.target === e.currentTarget) open(); },
       ondragstart: e => { S.drag = on ? [...S.sel] : [m.uid]; e.dataTransfer.setData("text/plain", m.subject); e.dataTransfer.effectAllowed = "move"; }, ondragend: () => { S.drag = null; }, oncontextmenu: e => { e.preventDefault(); lastAt = {x: e.clientX, y: e.clientY}; menu({x: e.clientX, y: e.clientY}, msgMenu(on ? [...S.sel] : [m.uid])); }},
@@ -299,14 +322,15 @@ function drawList() {
         h("button", {type: "button", class: "fl" + (m.flagged ? " y" : ""), title: "Bayrak", "aria-label": "Bayrak", "aria-pressed": String(m.flagged), onclick: e => { e.stopPropagation(); act(m.flagged ? "unflag" : "flag", [m.uid]); }}, icon("flag"))));
   }));
   const pg = d => guard(async () => { S.page += d; S.sel.clear(); await load(); }), clear = guard(async () => { S.q = ""; S.adv = {}; S.filter = ""; S.findOpen = false; S.page = 1; await load(); });
-  listEl.replaceChildren(bar, showFind ? h("form", {class: "find", onsubmit: guard(async e => { e.preventDefault(); S.q = fi.value.trim(); S.page = 1; await load(); })}, icon("search"), fi) : "", find || S.filter ? h("div", {class: "crumb"}, h("span", {}, `${L.total} sonuç` + (S.filter ? " · " + ((FILTERS.find(f => f[0] === S.filter) || [])[1] || (S.filter === "nocat" ? "Kategorisiz" : catName(S.filter.slice(4)))) : "") + (S.q ? " · " + S.q : "")), h("button", {type: "button", class: "lnk", onclick: clear}, "Temizle")) : "",
-    L.messages.length ? rows : h("div", {class: "empty rows"}, icon("mail", "big"), h("p", {}, find || S.filter ? "Eşleşen ileti yok." : "Bu klasör boş.")),
-    h("div", {class: "foot"}, L.pages > 1 ? [ib("lt", "Önceki sayfa", pg(-1), "ghost" + (L.page <= 1 ? " off" : "")), h("span", {}, `${L.page}/${L.pages}`), ib("rt", "Sonraki sayfa", pg(1), "ghost" + (L.page >= L.pages ? " off" : ""))] : null, h("span", {class: "sp"}), h("span", {}, `${cur ? cur.unseen : 0} okunmamış / ${L.total} öğe`)));
-  rows.scrollTop = top;
+  listEl.replaceChildren(bar, showFind ? h("form", {class: "find", onsubmit: guard(async e => { e.preventDefault(); S.q = fi.value.trim(); S.page = 1; await load(); })}, icon("search"), fi) : "", find || S.filter ? h("div", {class: "crumb"}, h("span", {}, (S.busy ? "Aranıyor…" : `${L.total} sonuç`) + (S.filter ? " · " + ((FILTERS.find(f => f[0] === S.filter) || [])[1] || (S.filter === "nocat" ? "Kategorisiz" : catName(S.filter.slice(4)))) : "") + (S.q ? " · " + S.q : "")), h("button", {type: "button", class: "lnk", onclick: clear}, "Temizle")) : "",
+    h("div", {class: "wait" + (S.busy ? " on" : ""), role: "status", "aria-label": S.busy ? "Yükleniyor" : ""}),
+    L.messages.length ? rows : S.busy ? h("div", {class: "rows"}) : L.bad ? h("div", {class: "empty rows"}, h("p", {}, "İletiler yüklenemedi."), h("p", {}, btn("refresh", "Tekrar dene", guard(() => load())))) : h("div", {class: "empty rows"}, icon("mail", "big"), h("p", {}, find || S.filter ? "Eşleşen ileti yok." : "Bu klasör boş.")),
+    h("div", {class: "foot"}, L.pages > 1 ? [ib("lt", "Önceki sayfa", pg(-1), "ghost" + (L.page <= 1 ? " off" : "")), h("span", {}, `${L.page}/${L.pages}`), ib("rt", "Sonraki sayfa", pg(1), "ghost" + (L.page >= L.pages ? " off" : ""))] : null, h("span", {class: "sp"}), h("span", {}, `${cur ? cur.unseen : 0} okunmamış / ${S.busy && cur && !find && !S.filter ? cur.total : L.total} öğe`)));
+  rows.scrollTop = top; if (typing) { fi.focus(); fi.setSelectionRange(...typing); }
 }
 function advanced() {
   const i = (n, t = "text") => h("input", {type: t, "aria-label": n}), f = {from: i("Kimden"), to: i("Kime"), subject: i("Konu"), body: i("Metin")}, a = i("Başlangıç", "date"), b = i("Bitiş", "date");
-  const fo = h("select", {}, S.folders.filter(x => !x.noselect).map(x => h("option", {value: x.name}, x.role ? fname(x) : x.name))), fl = pickSel("", FILTERS); fo.value = S.folders.some(x => x.name === S.folder) ? S.folder : "INBOX";
+  const fo = h("select", {}, folderOpts(x => !x.noselect)), fl = pickSel("", FILTERS); fo.value = S.folders.some(x => x.name === S.folder) ? S.folder : "INBOX";
   dialog("Gelişmiş arama", h("div", {class: "two"}, h("label", {}, "Klasör", fo), h("label", {}, "Durum", fl), h("label", {}, "Kimden", f.from), h("label", {}, "Kime", f.to), h("label", {}, "Konu", f.subject), h("label", {}, "İleti metni", f.body), h("label", {}, "Şu tarihten sonra", a), h("label", {}, "Şu tarihten önce", b)), [{t: "Vazgeç"}, {t: "Ara", main: true, on: async () => {
     const q = Object.entries(f).filter(([, e]) => e.value.trim()).map(([k, e]) => `${k}:"${e.value.trim().replace(/"/g, "")}"`).join(" "), go = {q, adv: {since: a.value, before: b.value}, filter: fl.value, page: 1};
     S.folder = fo.value; Object.assign(S, go); S.msg = null; S.list = null; const t = "#/" + encodeURIComponent(fo.value); if (location.hash === t) await route(); else location.hash = t;

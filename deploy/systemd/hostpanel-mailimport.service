@@ -1,0 +1,45 @@
+[Unit]
+Description=Hostpanel posta tasima (baska sunucudan)
+After=network.target hostpanel-helper.service
+
+[Service]
+User=hpwebmail
+Group=hpwebmail
+WorkingDirectory=/opt/hostpanel/mail/webmail
+ExecStart=/opt/hostpanel/venv/bin/python importer.py
+StateDirectory=hostpanel-webmail
+StateDirectoryMode=0700
+Restart=always
+RestartSec=5
+Nice=10
+MemoryMax=900M
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProtectClock=yes
+ProtectHostname=yes
+ProtectControlGroups=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+# disaridaki posta sunucularina baglanir; ic aglara ve bu sunucunun oteki yerel adreslerine ulasamaz
+IPAddressDeny=0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 224.0.0.0/3
+IPAddressAllow=127.0.0.1 127.0.0.53
+
+[Install]
+WantedBy=multi-user.target

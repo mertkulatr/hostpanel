@@ -14,6 +14,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from urllib.parse import urlencode
 
 D, D2 = "hpcanli1.invalid", "hpcanli2.invalid"
 PW = {u: "T1" + secrets.token_urlsafe(14) for u in ("ali", "veli", "ece")}
@@ -117,7 +118,7 @@ def clean_up():
             pass
     subprocess.run(["sqlite3", "/var/lib/hostpanel-mail/policy.db", "DELETE FROM sent WHERE domain LIKE 'hpcanli%'"])
     subprocess.run(["sqlite3", "/var/lib/hostpanel-webmail/webmail.db", " ".join(
-        f"DELETE FROM {t} WHERE user LIKE '%@hpcanli%';" for t in ("sessions", "settings", "contacts", "items", "scheduled", "owners"))])
+        f"DELETE FROM {t} WHERE user LIKE '%@hpcanli%';" for t in ("sessions", "settings", "contacts", "items", "scheduled", "owners", "imports"))])
 
 
 clean_up()
@@ -313,6 +314,84 @@ try:
     time.sleep(1.5)
     check("art arda sifre degisikligi: son sifre gecerli", w.__class__().req("/login", {"user": A, "password": "Ardarda2Sifre99"})[0] == 200)
     check("art arda sifre degisikligi: eskisi gecersiz", w.__class__().req("/login", {"user": A, "password": "Ardarda1Sifre99"})[0] == 401)
+    # iç içe klasörler (gelen kutusu ve özel klasörlerin altında da)
+    fo = lambda x: [f["name"] for f in x.req("/api/folders")[2]["folders"]]  # noqa: E731
+    r = [e.req("/api/folders", {"op": "create", "name": n})[0] for n in ("INBOX/Müşteri", "INBOX/Müşteri/Örnek A.Ş.", "INBOX/Müşteri/Örnek A.Ş./2026", "Archive/2025")]
+    n = fo(e)
+    check("alt klasorler acildi, ust klasorun hemen altinda", r == [200] * 4 and n[:4] == ["INBOX", "INBOX/Müşteri", "INBOX/Müşteri/Örnek A.Ş.",
+          "INBOX/Müşteri/Örnek A.Ş./2026"] and n[n.index("Archive") + 1] == "Archive/2025", (r, n))
+    check("dolu ust klasor silinmez", "alt klasör" in e.req("/api/folders", {"op": "delete", "name": "INBOX/Müşteri"})[2].get("error", ""))
+    e.req("/api/folders", {"op": "rename", "name": "INBOX/Müşteri", "to": "Archive/Müşteri"})
+    n = fo(e)
+    check("klasor altindakilerle tasindi", "Archive/Müşteri/Örnek A.Ş./2026" in n and not [x for x in n if x.startswith("INBOX/")], n)
+    im = imaplib.IMAP4_SSL("127.0.0.1", 993, ssl_context=CTX)
+    im.login(E, PW["ece"])
+    check("abonelikler de tasindi", sum(b"Archive/M" in x for x in im.lsub()[1]) == 3 and not any(b"INBOX/" in x for x in im.lsub()[1]), im.lsub())
+    e.req("/api/rules", {"filters": [{"field": "subject", "op": "contains", "value": "noktali", "action": "move", "folder": "Archive/Müşteri/Örnek A.Ş."}]})
+    smtp(25).sendmail("test@debian.org", [E], msg("test@debian.org", E, "noktali"))
+    check("suzgec noktali alt klasore tasir", wait(lambda: e.req("/api/messages?" + urlencode({"folder": "Archive/Müşteri/Örnek A.Ş."}))[2].get("total")) == 1)
+
+    # başka sunucudan posta taşıma: kaynak olarak bu sunucunun dış adresindeki ikinci bir kutu
+    K, Y = f"eski@{D2}", f"yeni@{D2}"
+    PW["eski"], PW["yeni"] = ("T1" + secrets.token_urlsafe(14) for _ in range(2))
+    for a in ("eski", "yeni"):
+        helper("mail_mailbox_add", domain=D2, local_part=a, name=a, password=PW[a], quota_mb=100)
+    time.sleep(1.2)
+    im = imaplib.IMAP4_SSL("127.0.0.1", 993, ssl_context=CTX)
+    im.login(K, PW["eski"])
+    q7 = lambda x: '"' + x + '"'  # noqa: E731
+    boxes = {"INBOX": 250, "INBOX/Alt": 2, "INBOX/Alt/Dip": 1, "Sent": 3, "Firma A.S./M&APwBXw-teri": 4, "Bos": 0}
+    for b, n in boxes.items():
+        im.create(q7(b))
+        for i in range(n):
+            im.append(q7(b), "(\\Seen \\Flagged)" if i == 1 else None, '"05-Mar-2019 10:11:12 +0300"', msg("x@example.com", K, f"{b[:4]} {i}").encode())
+    im.append("INBOX", None, None, b"From: a@b.c\r\nSubject: kimliksiz\r\n\r\nx")
+    im.append("INBOX", None, None, b"From: a@b.c\r\nSubject: kimliksiz\r\n\r\nx")
+    y = Web()
+    y.req("/login", {"user": Y, "password": PW["yeni"]})
+    mv = lambda **d: y.req("/api/move", d)  # noqa: E731
+    st = lambda *a: (lambda j: j if j and j["state"] in a else None)(y.req("/api/move")[2]["job"])  # noqa: E731
+    end = ("ready", "failed", "done")
+    check("tasima: hatali istek", mv(op="connect", login="", password="x", tls="ssl")[0] == 400 and mv(op="connect", login="a@b.c", password="x", host="a b", tls="ssl")[0] == 400
+          and mv(op="start", folders=[0])[0] == 400)
+    mv(op="connect", login=K, password=PW["eski"], host="localhost.localdomain", tls="ssl")
+    j = wait(lambda: st(*end), 30)
+    check("tasima: ic adrese baglanmaz", j and j["state"] == "failed", j)
+    mv(op="connect", login=K, password="yanlisSifre1", host=HOST, tls="ssl")
+    j = wait(lambda: st(*end), 30)
+    check("tasima: yanlis sifre anlasilir hata", j and j["state"] == "failed" and "kabul etmedi" in j["error"], j)
+    code, _, b = mv(op="connect", login=K, password=PW["eski"], host=HOST, tls="ssl")
+    j = wait(lambda: st(*end), 30)
+    got = {f["name"]: (f["to"], f["total"]) for f in j["folders"]} if j else {}
+    check("tasima: klasorler ve sayilari okundu", got.get("INBOX") == ("INBOX", 252) and got.get("INBOX/Alt/Dip") == ("INBOX/Alt/Dip", 1)
+          and got.get("Firma A.S./Müşteri") == ("Firma A.S./Müşteri", 4) and got.get("Sent") == ("Sent", 3) and "Bos" in got, j)
+    check("tasima: yanitta sifre yok", PW["eski"] not in json.dumps(j) and "secret" not in json.dumps(j))
+    check("tasima baska kutudan gorunmez", e.req("/api/move")[2]["job"] is None)
+
+    def go(kill=False):
+        mv(op="start", folders=list(range(len(st("ready")["folders"]))))
+        if kill:  # iş sürerken servis yeniden başlar
+            wait(lambda: (lambda j: j["state"] == "run" and j["folders"][0]["copied"] > 20)(y.req("/api/move")[2]["job"]), 30)
+            subprocess.run(["systemctl", "restart", "hostpanel-mailimport"])
+        return wait(lambda: st("done", "failed"), 60)
+    j = go(kill=True)
+    n = {f["name"]: f["total"] for f in y.req("/api/folders")[2]["folders"]}
+    check("tasima: tamami geldi, yeniden baslatmada kopya olusmadi", j and j["state"] == "done" and all(
+        n.get({"Firma A.S./M&APwBXw-teri": "Firma A.S./Müşteri"}.get(b, b)) == c + (2 if b == "INBOX" else 0) for b, c in boxes.items()), (j, n))
+    m = y.req("/api/messages?folder=Sent&sort=subject&asc=1")[2]["messages"]
+    check("tasima: tarih ve isaretler korundu", len(m) == 3 and [x["seen"] for x in m] == [False, True, False] and m[1]["flagged"]
+          and m[0]["ts"] == 1551769872, m)
+    im.select("INBOX")
+    check("tasima: kaynak kutu degismedi", len(im.search(None, "UNSEEN")[1][0].split()) == 251 and len(im.search(None, "ALL")[1][0].split()) == 252)
+    im.append("INBOX", None, None, msg("x@example.com", K, "sonradan").encode())
+    mv(op="connect", login=K, password=PW["eski"], host=HOST, tls="ssl")
+    wait(lambda: st("ready"), 30)
+    j = go()
+    check("tasima: ikinci seferde yalnizca yeni ileti", j and j["state"] == "done" and sum(f["copied"] for f in j["folders"]) == 1
+          and y.req("/api/messages")[2]["total"] == 253, j)
+    s = subprocess.run(["sqlite3", "/var/lib/hostpanel-webmail/webmail.db", "SELECT COUNT(*) FROM imports WHERE user LIKE '%@hpcanli%' AND (secret IS NOT NULL OR dest IS NOT NULL)"],
+                       capture_output=True, text=True).stdout.strip()
+    check("tasima: is bitince sifreler silindi", s == "0", s)
     # silinip yeniden açılan kutu
     v = Web()
     v.req("/login", {"user": V, "password": new})

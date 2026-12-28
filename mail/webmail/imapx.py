@@ -85,7 +85,7 @@ def check_folder(name):
             or name.startswith("/") or name.endswith("/") or "//" in name \
             or any(p in (".", "..") or p.startswith("~") for p in name.split("/")):
         raise MailError("Geçersiz klasör adı.")
-    return name
+    return "INBOX" + name[5:] if name.split("/")[0].upper() == "INBOX" else name
 
 
 def quoted(name):
@@ -137,7 +137,10 @@ def folders(c):
         role = "inbox" if name.upper() == "INBOX" else next((ROLES[f] for f in flags if f in ROLES), "")
         n, unseen = stat.get(raw, (0, 0))
         out.append({"name": name, "role": role, "total": n, "unseen": unseen, "noselect": "\\noselect" in flags})
-    out.sort(key=lambda f: (ORDER.index(f["role"]), f["name"].lower()))
+    # alt klasörler üst klasörün hemen altında gelir (özel klasörlerin altındakiler de)
+    roles = {f["name"]: ORDER.index(f["role"]) for f in out if f["role"]}
+    out.sort(key=lambda f: [(roles.get(f["name"].split("/")[0], len(ORDER)) if i == 0 else 0, p.lower())
+                            for i, p in enumerate(f["name"].split("/"))])
     return out
 
 
