@@ -503,11 +503,20 @@ code, h, text = get("/settings/update/log.json")
 check("guncelleme kaydi json", text.startswith("{") and '"running"' in text)
 code, h, text = get("/settings/notify")
 check("bildirim sayfasi", "SMTP sunucusu" in text and "Panele her giriş" in text)
-loc = req("POST", "/settings/notify", {"csrf": CSRF, "enabled": "1", "to": "yanlis-adres", "host": "x.example.com"})[1].get("location", "")
-check("gecersiz bildirim ayari reddedildi", "err=" in loc)
-loc = req("POST", "/settings/notify", {"csrf": CSRF, "enabled": "1", "to": "admin@example.com", "host": ""})[1].get("location", "")
+res = req("POST", "/settings/notify", {"csrf": CSRF, "enabled": "1", "to": "yanlis-adres", "host": "x.example.com"})
+check("gecersiz bildirim ayari reddedildi", res[0] == 400 and b'class="alert err"' in res[2])
+code, h, c = req("POST", "/settings/notify", {"csrf": CSRF, "enabled": "1", "to": "a@example.com, b@example.com", "host": "",
+                 "port": "465", "security": "ssl", "user": "kutu@example.com", "from": "gonderen@example.com",
+                 "disk_pct": "23", "password": "YazilanSifre9", "ev_disk": "1"})
+text = c.decode()
 check("SMTP sunucusu bos: hata sayfada gorunur",
-      re.search(r'class="alert err">.*?SMTP sunucusu gerekli', get(loc or "/settings/notify")[2], re.S))
+      code == 400 and re.search(r'class="alert err">.*?SMTP sunucusu gerekli.*?şifreyi yeniden yaz', text, re.S))
+check("hatada yazilanlar korunur", all(x in text for x in (
+    'value="a@example.com, b@example.com"', 'value="465"', '<option value="ssl" selected', 'value="kutu@example.com"',
+    'value="gonderen@example.com"', 'value="23"', 'name="enabled" value="1" checked', 'name="ev_disk" value="1" checked'))
+    and 'name="ev_ssl" value="1" checked' not in text and 'name="verify" value="1" checked' not in text)
+check("hatada sifre sayfaya yazilmaz", "YazilanSifre9" not in text)
+check("hatali ayar kaydedilmez", "kutu@example.com" not in get("/settings/notify")[2])
 for tab in ("update", "notify", "remote", "quota"):
     for kind in ("ok", "err"):
         text = get(f"/settings/{tab}?{kind}=gorunurluk-denemesi")[2]
@@ -526,8 +535,17 @@ loc = post("/settings/remote", {"type": "s3", "path": "yedek", "keep_days": "14"
 check("uzak yedek ayari kaydedildi", "ok=" in loc)
 code, h, text = get("/settings/remote")
 check("s3 gizli anahtari sayfada yok", "S3cretKeyValue" not in text and "hp-yedek" in text)
-loc = req("POST", "/settings/remote", {"csrf": CSRF, "type": "s3", "s3_bucket": "X", "s3_access_key": "k"})[1].get("location", "")
-check("gecersiz uzak yedek reddedildi", "err=" in loc)
+code, h, c = req("POST", "/settings/remote", {"csrf": CSRF, "type": "sftp", "path": "yeni/klasor", "keep_days": "9",
+                 "sftp_host": "a b", "sftp_port": "2222", "sftp_user": "yedekci", "sftp_auth": "password",
+                 "sftp_password": "YazilanSifre9", "enabled": "1"})
+text = c.decode()
+check("gecersiz uzak yedek reddedildi", code == 400 and re.search(r'class="alert err">.*?SFTP sunucusu geçersiz', text, re.S))
+check("uzak yedek: hatada yazilanlar korunur", all(x in text for x in (
+    'value="yeni/klasor"', 'value="9"', 'value="a b"', 'value="2222"', 'value="yedekci"',
+    '<option value="password" selected', 'value="sftp" checked', 'name="enabled" value="1" checked')))
+check("uzak yedek: sifre yazilmaz, durum kayitli haliyle",
+      "YazilanSifre9" not in text and "/settings/remote/sync" not in text)
+check("uzak yedek: hatali ayar kaydedilmez", "yeni/klasor" not in get("/settings/remote")[2])
 loc = req("POST", "/settings/update/apply", {"csrf": CSRF})[1].get("location", "")
 check("onaysiz guncelleme reddedildi", "err=" in loc)
 req("POST", "/settings/notify", {"csrf": CSRF, "to": "", "host": ""})

@@ -3,6 +3,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import JSONResponse
 
 from core import act, audit, call, need, redirect, render
+from starlette.concurrency import run_in_threadpool
 
 router = APIRouter()
 
@@ -12,6 +13,17 @@ def _get(name, **p):
         return call(name, **p), ""
     except (RuntimeError, OSError) as e:
         return None, str(e)
+
+
+def _save(request, u, action, detail, typed_secret, params):
+    """Ayarı kaydet; hata metnini ya da "" döndür. Şifre sayfaya geri yazılmaz, yeniden istenir."""
+    try:
+        call(action, **params)
+    except (RuntimeError, OSError) as e:
+        audit(u["username"], request, action + ":HATA", f"{detail} {e}")
+        return f"{e}. Diğer alanlar korundu; şifreyi yeniden yaz." if typed_secret else str(e)
+    audit(u["username"], request, action, detail)
+    return ""
 
 
 @router.get("/settings")
@@ -93,9 +105,19 @@ async def notify_save(request: Request):
                  "user": g("user"), "from": g("from"), "verify": g("verify") == "1",
                  "password": str(form.get("password", "")), "clear_password": g("clear_password") == "1"},
     }
-    from starlette.concurrency import run_in_threadpool
-    return await run_in_threadpool(act, request, u, "notify_save", "", "Bildirim ayarları kaydedildi.",
-                                   "/settings/notify", **params)
+
+    def work():
+        err = _save(request, u, "notify_save", "", params["smtp"]["password"], params)
+        if not err:
+            return redirect("/settings/notify", ok="Bildirim ayarları kaydedildi.")
+        data, _ = _get("notify_get")
+        if data:   # kaydedilmedi: yazılanlar formda kalsın
+            c = data["conf"]
+            data["saved_enabled"] = c["enabled"]
+            c.update({k: params[k] for k in ("enabled", "disk_pct", "events")}, to=[params["to"]])
+            c["smtp"].update(params["smtp"], password="")
+        return render(request, "settings_notify.html", u, _status=400, tab="notify", n=data, err=err)
+    return await run_in_threadpool(work)
 
 
 @router.post("/settings/notify/test")
@@ -151,10 +173,22 @@ async def remote_save(request: Request):
                "secret_key": str(form.get("s3_secret_key", ""))},
         "local": {"dir": g("local_dir")},
     }
-    from starlette.concurrency import run_in_threadpool
-    return await run_in_threadpool(act, request, u, "remote_save", params["type"],
-                                   "Uzak yedek ayarları kaydedildi. Şimdi bağlantıyı test et.",
-                                   "/settings/remote", **params)
+
+    def work():
+        typed = params["sftp"]["password"] or params["s3"]["secret_key"]
+        err = _save(request, u, "remote_save", params["type"], typed, params)
+        if not err:
+            return redirect("/settings/remote", ok="Uzak yedek ayarları kaydedildi. Şimdi bağlantıyı test et.")
+        data, _ = _get("remote_get")
+        if data:   # kaydedilmedi: yazılanlar formda kalsın
+            data["saved_enabled"] = data["enabled"]
+            data.update({k: params[k] for k in ("enabled", "type", "path", "keep_days")})
+            data["sftp"].update(params["sftp"], password="")
+            data["s3"].update(params["s3"], secret_key="")
+            data["local"].update(params["local"])
+        return render(request, "settings_remote.html", u, _status=400, tab="remote", r=data, listing=None,
+                      lerr="", err=err)
+    return await run_in_threadpool(work)
 
 
 @router.post("/settings/remote/test")

@@ -2,12 +2,13 @@
 {% from "_macros.html" import icon, copy %}
 {% block settings %}
 {% if r %}
+{% set active = r.get("saved_enabled", r.enabled) %}
 {% if not r.rclone %}<div class="alert warn">{{ icon("alert") }}<span><code>rclone</code> kurulu değil. Sunucuda <code>sudo apt install rclone</code> çalıştır.</span></div>{% endif %}
 <form method="post" action="/settings/remote" data-remote-form><input type="hidden" name="csrf" value="{{ csrf }}">
 <div class="grid two">
 <section class="card">
   <div class="card-h"><h3>{{ icon("archive") }} Uzak yedek</h3>
-    {% if r.enabled %}<span class="badge ok">açık</span>{% else %}<span class="badge">kapalı</span>{% endif %}</div>
+    {% if active %}<span class="badge ok">açık</span>{% else %}<span class="badge">kapalı</span>{% endif %}</div>
   <p class="muted">Gece alınan site ve panel yedekleri ayrıca başka bir sunucuya veya bulut depolamaya kopyalanır.
     Bu sunucu tamamen kaybolsa bile yedeklerin güvende olur.</p>
   <label class="check"><input type="checkbox" name="enabled" value="1" {% if r.enabled %}checked{% endif %}> Her gece yedeklerden sonra uzağa kopyala</label>
@@ -74,7 +75,7 @@
   {% else %}<p class="muted">Henüz eşitleme yapılmadı.</p>{% endif %}
   <div class="row wrap mt">
     <form method="post" action="/settings/remote/test"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">{{ icon("check") }} Bağlantıyı test et</button></form>
-    {% if r.enabled %}<form method="post" action="/settings/remote/sync"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">{{ icon("upload") }} Şimdi eşitle</button></form>
+    {% if active %}<form method="post" action="/settings/remote/sync"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">{{ icon("upload") }} Şimdi eşitle</button></form>
     <a class="btn ghost" href="/settings/remote?files=1">{{ icon("list") }} Uzaktaki yedekler</a>{% endif %}
   </div>
 </section>

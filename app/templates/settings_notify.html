@@ -7,7 +7,7 @@
 <div class="grid two">
 <section class="card">
   <div class="card-h"><h3>{{ icon("mail") }} E-posta bildirimleri</h3>
-    {% if c.enabled %}<span class="badge ok">açık</span>{% else %}<span class="badge">kapalı</span>{% endif %}</div>
+    {% if n.get("saved_enabled", c.enabled) %}<span class="badge ok">açık</span>{% else %}<span class="badge">kapalı</span>{% endif %}</div>
   <label class="check"><input type="checkbox" name="enabled" value="1" {% if c.enabled %}checked{% endif %}> Bildirimleri gönder</label>
   <label class="field"><span>Alıcılar (virgülle, en fazla 5)</span><input name="to" value="{{ c.to|join(', ') }}" placeholder="sen@ornek.com"></label>
   <h4>Ne zaman?</h4>
@@ -29,7 +29,7 @@
     <label class="field span2"><span>Gönderen adresi</span><input name="from" value="{{ c.smtp['from'] }}" placeholder="panel@ornek.com"></label>
   </div>
   <label class="check sm"><input type="checkbox" name="verify" value="1" {% if c.smtp.verify %}checked{% endif %}> Sunucu sertifikasını doğrula</label>
-  {% if c.smtp.has_password %}<label class="check sm"><input type="checkbox" name="clear_password" value="1"> Kayıtlı şifreyi sil</label>{% endif %}
+  {% if c.smtp.has_password %}<label class="check sm"><input type="checkbox" name="clear_password" value="1" {% if c.smtp.clear_password %}checked{% endif %}> Kayıtlı şifreyi sil</label>{% endif %}
   <p class="hint">Bu sunucuda mailcow varsa bir posta kutusu açıp onun adresini ve şifresini kullanabilirsin
     (sunucu: posta sunucusunun adı, port 587, STARTTLS). Gmail için uygulama şifresi gerekir.</p>
 </section>

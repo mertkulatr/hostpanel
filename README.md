@@ -179,6 +179,10 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.19.2 (2026-12-28) — hatada form korunur
+- Bildirimler ve Uzak yedek formlarında kaydetme hata verirse yazılanlar silinmez. Şifre ve gizli anahtar
+  güvenlik için sayfaya geri yazılmaz, yeniden istenir.
+
 ### 2.19.1 (2026-12-28) — ayar hataları ekranda görünür
 - Ayarlar sayfalarında (Güncelleme, Bildirimler, Uzak yedek, Disk kotası) kaydetme ve test hataları
   yalnızca adres çubuğunda kalıyordu; artık sayfanın üstünde kırmızı kutuda gösterilir.
