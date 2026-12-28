@@ -177,9 +177,10 @@ def scan():
     soon = []
     try:
         import hp_notify
+        import hp_sites
         for st in states:
             if st.get("ssl"):
-                left = hp_notify._days_left(f"/etc/letsencrypt/live/{st['domain']}/fullchain.pem")
+                left = hp_notify._days_left(str(hp_sites.cert_dir(st) / "fullchain.pem"))
                 if left is not None and left < 14:
                     soon.append(f"{st['domain']} ({max(left, 0)} gün)")
     except Exception:  # noqa: BLE001

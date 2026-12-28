@@ -323,8 +323,16 @@ def _listen(ssl):
     return ["    listen 80;", "    listen [::]:80;"]
 
 
-def _ssl_lines(d):
-    cert = f"/etc/letsencrypt/live/{d}"
+IMPORTED_TLS = Path("/etc/hostpanel/tls-aktarim")   # başka Hostpanel'den gelen sertifikalar; DNS dönünce certbot'unkiyle değişir
+
+
+def cert_dir(st):
+    base = IMPORTED_TLS if (st.get("ssl") or {}).get("imported") else Path("/etc/letsencrypt/live")
+    return base / st["domain"]
+
+
+def _ssl_lines(st):
+    cert = cert_dir(st)
     return [f"    ssl_certificate {cert}/fullchain.pem;",
             f"    ssl_certificate_key {cert}/privkey.pem;",
             "    include /etc/letsencrypt/options-ssl-nginx.conf;",
@@ -370,11 +378,11 @@ def render_site(st):
     if serve_unc:
         # sertifikada olmayan alias'lar: SSL yenilenene kadar HTTP üzerinden sunulur
         out += _block([*_listen(False), f"    server_name {' '.join(serve_unc)};", *_site_body(st)])
-    out += _block([*_listen(True), f"    server_name {' '.join(serve_cov)};", *_ssl_lines(d),
+    out += _block([*_listen(True), f"    server_name {' '.join(serve_cov)};", *_ssl_lines(st),
                    *_site_body(st, https=True)])
     redir_cov = [n for n in redirect if n in covered]
     if redir_cov:
-        out += _block([*_listen(True), f"    server_name {' '.join(redir_cov)};", *_ssl_lines(d),
+        out += _block([*_listen(True), f"    server_name {' '.join(redir_cov)};", *_ssl_lines(st),
                        "    location / {", f"        return 301 https://{d}$request_uri;", "    }"])
     return "\n".join(out)
 
@@ -566,6 +574,11 @@ def pool_reload(st):
 def pool_stop(v, u):
     unit = site_unit(v, u)
     run(["systemctl", "disable", "--now", unit], timeout=60)
+    for _ in range(5):   # php o anda yeniden yükleniyorsa durdurma isteği düşebilir; ayarı silinen servis sürekli açılmaya çalışır
+        if run(["systemctl", "is-active", unit])[1].strip() in ("inactive", "failed", "unknown"):
+            break
+        time.sleep(0.5)
+        run(["systemctl", "stop", unit], timeout=60)
     run(["systemctl", "reset-failed", unit])
     pool_path(v, u).unlink(missing_ok=True)
     Path(fpm_sock(v, u)).unlink(missing_ok=True)
@@ -677,7 +690,7 @@ def ssl_expiry(d, st):
     if not st.get("ssl"):
         return None
     rc, out = run(["openssl", "x509", "-enddate", "-noout", "-in",
-                   f"/etc/letsencrypt/live/{d}/fullchain.pem"])
+                   str(cert_dir(st) / "fullchain.pem")])
     if rc:
         return None
     rc2, ts = run(["date", "-d", out.replace("notAfter=", ""), "+%s"])
@@ -826,7 +839,9 @@ def a_site_delete(p):
         pass
     run(["userdel", u])
     if st.get("ssl"):
-        run(["certbot", "delete", "--cert-name", d, "--non-interactive"], timeout=120)
+        if not st["ssl"].get("imported"):
+            run(["certbot", "delete", "--cert-name", d, "--non-interactive"], timeout=120)
+        shutil.rmtree(IMPORTED_TLS / d, ignore_errors=True)
     for f in HTPASSWD_DIR.glob(f"{d}-*"):
         f.unlink(missing_ok=True)
     if delete_dbs:
@@ -1013,6 +1028,7 @@ def _ssl_job(job, d, www, names, skipped=()):
         st["ssl"] = {"www": www, "names": list(names)}
         apply_vhost(st)
         save(st)
+        shutil.rmtree(IMPORTED_TLS / d, ignore_errors=True)
     job.log("HTTPS etkinlestirildi.")
     return {"ssl": True}
 
@@ -1023,8 +1039,10 @@ def a_site_ssl_disable(p):
     if not st.get("ssl"):
         raise HelperError("SSL zaten kapali")
     st.pop("ssl", None)
+    (st.get("moved") or {}).pop("ssl", None)   # taşınan sitede elle kapatılan HTTPS kendiliğinden açılmasın
     apply_vhost(st)
     save(st)
+    shutil.rmtree(IMPORTED_TLS / d, ignore_errors=True)
     return {"ssl": False}
 
 

@@ -138,6 +138,16 @@
   $$("[data-sel]").forEach((c) => c.addEventListener("change", updSel));
   if (bar) updSel();
 
+  // Aktarım listelerinde tablodaki alınabilir satırların tümünü seç / bırak
+  $$("[data-pick-all]").forEach((all) => {
+    const boxes = $$("tbody input[type=checkbox]:not(:disabled)", all.closest("table"));
+    const upd = () => { const n = boxes.filter((b) => b.checked).length; all.checked = n > 0 && n === boxes.length; all.indeterminate = n > 0 && n < boxes.length; };
+    all.disabled = !boxes.length;
+    all.addEventListener("change", () => { boxes.forEach((b) => { b.checked = all.checked; }); });
+    boxes.forEach((b) => b.addEventListener("change", upd));
+    upd();
+  });
+
   // Yükleme: ilerleme çubuğu + sürükle bırak
   const up = $("[data-upload]");
   if (up) {

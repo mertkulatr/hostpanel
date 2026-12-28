@@ -56,6 +56,7 @@ def domain_add(request: Request, csrf: str = Form(""), domain: str = Form(""),
         if A.is_admin(u):
             call("mail_domain_add", domain=d, mailboxes=mailboxes, quota_mb=quota_mb,
                  def_quota_mb=def_quota_mb, description=description)
+            A.q("DELETE FROM owned WHERE kind = 'maildomain' AND name = ?", (d,))   # eski sahiplik kaydı geçerli olmasın
         else:
             A.add_maildomain(u, A.get(u["admin_id"]), d, quota_mb, mailboxes, def_quota_mb, description)
         audit(u["username"], request, "mail_domain_add", d)

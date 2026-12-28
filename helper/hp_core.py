@@ -118,6 +118,13 @@ class HelperError(Exception):
     pass
 
 
+class Stream:
+    """İşlem bunu döndürürse yanıt satırından sonra üreteçten gelen ham veri soketten akıtılır (diske yazılmaz)."""
+
+    def __init__(self, gen):
+        self.gen = gen
+
+
 def domain_lock(d):
     with _DL_GUARD:
         return _DOMAIN_LOCKS.setdefault(d, threading.Lock())

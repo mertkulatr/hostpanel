@@ -64,6 +64,7 @@ def site_create(request: Request, csrf: str = Form(""), domain: str = Form(""),
     try:
         if A.is_admin(u):
             call("site_create", domain=d, php=php)
+            A.q("DELETE FROM owned WHERE kind = 'site' AND name = ?", (d,))   # eski bir sahiplik kaydı bu siteye geçmesin
             if quota_mb.strip().isdigit() and int(quota_mb):
                 call("site_quota_set", domain=d, quota_mb=int(quota_mb))
         else:

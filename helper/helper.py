@@ -26,14 +26,14 @@ from hp_core import (  # noqa: E402
     panel_uid,
 )
 import hp_sites, hp_files, hp_db, hp_backup, hp_cron, hp_system, hp_mail, hp_apps, hp_siteext, hp_clone  # noqa
-import hp_update, hp_notify, hp_remote, hp_metrics, hp_advisor, hp_quota, hp_firewall  # noqa: E402
+import hp_update, hp_notify, hp_remote, hp_metrics, hp_advisor, hp_quota, hp_firewall, hp_transfer  # noqa: E402
 
 SOCK = os.environ.get("HP_SOCK", "/run/hostpanel/helper.sock")
 MAX_REQ = 8 * 1024 * 1024
 
 ACTIONS = {}
 for mod in (hp_core, hp_sites, hp_files, hp_db, hp_backup, hp_cron, hp_system, hp_mail, hp_apps,
-            hp_siteext, hp_clone, hp_update, hp_notify, hp_remote, hp_metrics, hp_advisor, hp_quota, hp_firewall):
+            hp_siteext, hp_clone, hp_update, hp_notify, hp_remote, hp_metrics, hp_advisor, hp_quota, hp_firewall, hp_transfer):
     for name, spec in mod.ACTIONS.items():
         if name in ACTIONS:
             raise SystemExit(f"cift tanimli islem: {name}")
@@ -87,7 +87,10 @@ class Handler(socketserver.StreamRequestHandler):
             if len(line) > self.max_req:
                 raise HelperError("istek cok buyuk")
             req = json.loads(line)
-            resp = {"ok": True, "data": self.act(req)}
+            data = self.act(req)
+            if isinstance(data, hp_core.Stream):
+                return self.stream(data.gen)
+            resp = {"ok": True, "data": data}
         except HelperError as e:
             resp = {"ok": False, "error": str(e)}
         except (ValueError, KeyError, TypeError) as e:
@@ -100,6 +103,18 @@ class Handler(socketserver.StreamRequestHandler):
             self.wfile.write((json.dumps(resp) + "\n").encode())
         except (BrokenPipeError, ConnectionResetError, socket.timeout):
             pass
+
+
+    def stream(self, gen):
+        """Karşı taraf giderse üreteç kapatılır, arkasındaki süreç (tar, döküm) sonlanır."""
+        try:
+            self.wfile.write(b'{"ok": true, "data": {"stream": true}}\n')
+            for part in gen:
+                self.wfile.write(part)
+        except (BrokenPipeError, ConnectionResetError, socket.timeout):
+            pass
+        finally:
+            gen.close()
 
 
 class WebmailHandler(Handler):
@@ -206,6 +221,7 @@ def main():
     if os.environ.get("HP_MIGRATE", "1") == "1":
         threading.Thread(target=migrate, daemon=True, name="migrate").start()
         threading.Thread(target=hp_firewall.loop, daemon=True, name="firewall").start()
+        threading.Thread(target=hp_transfer.loop, daemon=True, name="transfer").start()
     if os.environ.get("HP_NOTIFY_LOOP", "1") == "1":
         threading.Thread(target=hp_notify.loop, daemon=True, name="notify").start()
     if os.environ.get("HP_QUOTA_LOOP", "1") == "1":

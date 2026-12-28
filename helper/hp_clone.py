@@ -27,7 +27,7 @@ def a_site_clone(p):
     return start_job("clone", f"Klonlama: {src} → {dst}", _clone_job, src, dst, copy_dbs, domain=src)
 
 
-def _wp_config_update(job, dst, mapping):
+def _wp_config_update(job, dst, mapping, url=True):
     """wp-config.php varsa veritabanı bilgilerini ve site adresini günceller."""
     st = load(dst)
     try:
@@ -43,6 +43,9 @@ def _wp_config_update(job, dst, mapping):
         cfg = re.sub(rf"define\(\s*'{key}'\s*,\s*'[^']*'\s*\)", lambda _m, k=key, v=val: f"define( '{k}', '{v}' )", cfg)
     hp_files.a_file_write({"domain": dst, "path": "public_html/wp-config.php", "content": cfg})
     hp_files.worker(st, {"op": "chmod", "path": "public_html/wp-config.php", "mode": "640"})
+    if not url:
+        job.log("   wp-config.php yeni veritabani bilgileriyle guncellendi")
+        return True
     prefix = re.search(r"\$table_prefix\s*=\s*'([A-Za-z0-9_]+)'", cfg)
     tp = prefix.group(1) if prefix else "wp_"
     scheme = "https" if st.get("ssl") else "http"

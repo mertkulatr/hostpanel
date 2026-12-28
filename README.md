@@ -179,6 +179,19 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.20.0 (2026-12-28) — sunucular arası aktarım
+Yeni **Sunucu aktarımı** sayfası: bir Hostpanel sunucusundakileri diğerine taşır ya da iki sunucuyu birleştirir. İki sunucu da 2.20.0
+veya üstü olmalıdır. Kaynak panelde *aktarım kodu* oluşturulur, hedef panele yapıştırılır ve alınacaklar seçilir.
+- **Taşınanlar**: siteler (dosyalar, PHP/nginx ayarları, ek alan adları, şifreli dizinler, zamanlanmış görevler, kota, SSL sertifikası),
+  veritabanları (ad, kullanıcı ve şifre aynı kalır), Hostpanel e-posta alan adları (kutular, şifreler, 2FA, iletiler, kurallar, kişiler,
+  takvim, DKIM) ve müşteri/bayi hesapları. Kaynakta hiçbir şey değişmez; hedefte aynı adla bulunan siteye dokunulmaz.
+- **Kesintisiz geçiş**: gelen site DNS dönene kadar bekler, zamanlanmış görevleri kapalıdır ve kaynaktan yeniden eşitlenebilir. DNS dönünce
+  kendiliğinden devreye girer ve yeni sertifikasını alır. E-posta MX kaydı dönene kadar posta akışına girmez.
+- **Güvenlik**: kod şifreyle oluşturulur, süreli ve iptal edilebilirdir, ilk kullanan IP'ye kilitlenir; veri HTTPS ile doğrudan akar.
+  Gelen her değer panelden girilmiş gibi denetlenir, dosyalar site kullanıcısıyla açılır, yarım kalan aktarım tamamlanmış sayılmaz.
+- **Taşınmayanlar**: mailcow kutuları, yönetici hesapları, güvenlik ve API anahtarları, eski yedekler, erişim kayıtları.
+- Site silinirken PHP yeniden yükleniyorsa geride çalışmaya uğraşan bir servis kalabiliyordu; artık durduğu doğrulanır.
+
 ### 2.19.2 (2026-12-28) — hatada form korunur
 - Bildirimler ve Uzak yedek formlarında kaydetme hata verirse yazılanlar silinmez. Şifre ve gizli anahtar
   güvenlik için sayfaya geri yazılmaz, yeniden istenir.

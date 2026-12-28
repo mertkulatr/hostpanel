@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, csrf_input, copy %}
+{% block title %}Sunucu aktarımı{% endblock %}
+{% block crumb %}Sunucu aktarımı{% endblock %}
+{% block actions %}<a class="btn ghost sm" href="/transfer">{{ icon("refresh") }} Yenile</a>{% endblock %}
+{% block body %}
+<div class="site-head"><div><h1>Sunucu aktarımı</h1>
+  <p class="muted">Bir Hostpanel sunucusundaki siteleri, veritabanlarını, e-postaları ve müşteri hesaplarını diğerine taşı ya da iki sunucuyu tek sunucuda birleştir. Kaynak sunucuda hiçbir şey silinmez veya değişmez.</p></div></div>
+
+{% if w and w.sites %}
+<section class="card">
+  <div class="card-h"><h3>{{ icon("clock") }} DNS bekleyen siteler</h3><span class="count">{{ w.sites|length }}</span></div>
+  <p class="muted">Bu siteler buraya kopyalandı, ziyaretçiler hâlâ eski sunucuya gidiyor. Alan adının A kaydını <code>{{ w.ip or "?" }}</code> {% if w.ip %}{{ copy(w.ip) }}{% endif %} yap; DNS dönünce site 10 dakika içinde kendiliğinden devreye girer. DNS'i çevirmeden hemen önce <b>Yeniden eşitle</b> ile son değişiklikleri al.</p>
+  <div class="table-wrap"><table class="table compact"><thead><tr><th>Site</th><th>DNS şu an</th><th>Durum</th><th></th></tr></thead><tbody>
+  {% for s in w.sites %}<tr><td><div><a href="/sites/{{ s.domain }}"><b>{{ s.domain }}</b></a><div class="muted sm">{{ s["from"] }} sunucusundan{% if s.cron %} · {{ s.cron }} zamanlanmış görev bekliyor{% endif %}</div>
+      {% for a, b in s.renamed.items() %}<div class="muted sm">veritabanı {{ a }} → <code>{{ b }}</code></div>{% endfor %}</div></td>
+    <td class="sm">{{ s.ips|join(", ") or "kayıt yok" }}</td>
+    <td>{% if not s.done %}<span class="badge danger">yarım kaldı</span>{% elif s.here %}<span class="badge ok">DNS döndü</span>{% else %}<span class="badge warn">bekliyor</span>{% endif %}<div class="muted sm">{% if s.done %}{{ s.done|ago }} eşitlendi{% endif %}</div></td>
+    <td class="r nowrap">{% for x in sources if x.host == s["from"] and loop.first %}<form method="post" action="/transfer/from/{{ x.id }}" class="inline" data-confirm="{{ s.domain }} kaynaktan yeniden alınsın mı? Buradaki kopyada yaptığın değişiklikler silinir.">{{ csrf_input(csrf) }}<input type="hidden" name="site" value="{{ s.domain }}"><button class="btn sm" {% if w.busy %}disabled{% endif %}>{{ icon("refresh") }} Yeniden eşitle</button></form>{% endfor %}
+      {% if s.done %}<form method="post" action="/transfer/activate" class="inline" data-confirm="{{ s.domain }} devreye alınsın mı? Zamanlanmış görevleri açılır ve kaynaktan bir daha eşitlenemez.">{{ csrf_input(csrf) }}<input type="hidden" name="domain" value="{{ s.domain }}"><button class="btn ghost sm">Devreye al</button></form>{% endif %}</td></tr>{% endfor %}
+  </tbody></table></div>
+  <p class="hint">Alan adı Cloudflare gibi bir hizmetin arkasındaysa DNS'ten anlaşılamaz; kaydı değiştirdikten sonra <b>Devreye al</b>'a bas.</p>
+</section>
+{% endif %}
+
+{% if w and w.mails %}
+<section class="card">
+  <div class="card-h"><h3>{{ icon("mail") }} Taşınan e-posta alan adları</h3></div>
+  <div class="table-wrap"><table class="table compact"><thead><tr><th>Alan adı</th><th>Durum</th><th></th></tr></thead><tbody>{% for m in w.mails %}<tr><td><div><a href="/mail/{{ m.domain }}"><b>{{ m.domain }}</b></a><div class="muted sm">{{ m["from"] }} sunucusundan</div></div></td>
+    <td>{% if m.pending %}<span class="badge warn">MX eski sunucuda</span>{% else %}<span class="badge ok">devrede</span>{% endif %}</td>
+    <td class="r">{% for x in sources if x.host == m["from"] and loop.first %}<form method="post" action="/transfer/from/{{ x.id }}" class="inline">{{ csrf_input(csrf) }}<input type="hidden" name="mail" value="{{ m.domain }}"><button class="btn sm" {% if w.busy %}disabled{% endif %}>{{ icon("refresh") }} Yeni iletileri al</button></form>{% endfor %}</td></tr>{% endfor %}</tbody></table></div>
+  <p class="hint">MX kaydını çevirdikten birkaç saat sonra <b>Yeni iletileri al</b>'a bir kez daha bas: eski sunucuya son anda düşen iletiler de gelir, buradakiler silinmez ve tekrarlanmaz.</p>
+</section>
+{% endif %}
+
+<div class="grid two">
+<section class="card">
+  <div class="card-h"><h3>{{ icon("download") }} Bu sunucuya al</h3></div>
+  {% if w and w.busy %}<div class="alert info">{{ icon("activity") }}<span>Süren bir aktarım var. <a href="/jobs">İşler</a> sayfasından izleyebilirsin.</span></div>{% endif %}
+  <p>Diğer sunucunun panelinde bu sayfadan bir <b>aktarım kodu</b> oluştur ve buraya yapıştır. Sonraki adımda neleri alacağını seçersin.</p>
+  <form method="post" action="/transfer/connect">{{ csrf_input(csrf) }}
+    <label class="field"><span>Aktarım kodu</span><textarea name="code" rows="3" required placeholder="hpt1...." autocomplete="off" spellcheck="false"></textarea></label>
+    <button class="btn primary mt">{{ icon("link") }} Bağlan</button></form>
+  {% if sources %}<h4 class="mt">Bağlı sunucular</h4><table class="table compact"><tbody>{% for x in sources %}<tr><td><b>{{ x.host }}</b><div class="muted sm">{{ x.added|ago }}</div></td>
+    <td class="r nowrap"><a class="btn sm" href="/transfer/from/{{ x.id }}">{{ icon("list") }} Seç ve aktar</a>
+      <form method="post" action="/transfer/from/{{ x.id }}/forget" class="inline" data-confirm="{{ x.host }} bağlantısı kaldırılsın mı? Yeniden eşitlemek için yeni kod gerekir.">{{ csrf_input(csrf) }}<button class="btn ghost sm" title="Bağlantıyı kaldır">{{ icon("x") }}</button></form></td></tr>{% endfor %}</tbody></table>{% endif %}
+</section>
+<section class="card">
+  <div class="card-h"><h3>{{ icon("upload") }} Bu sunucudan taşı</h3></div>
+  <p>Kodu yalnızca kendi diğer sunucunda kullan: süresi dolana kadar buradaki bütün siteleri, postaları ve müşteri hesaplarını okuyabilir. Kod, ilk kullanıldığı IP adresine kilitlenir.</p>
+  <form method="post" action="/transfer/code">{{ csrf_input(csrf) }}
+    <div class="form-grid two-col"><label class="field"><span>Geçerlilik</span><select name="hours">{% for h, t in hours.items() %}<option value="{{ h }}" {% if h == 24 %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
+      <label class="field"><span>Hedef sunucunun IP'si <small class="muted">(isteğe bağlı)</small></span><input name="ip" placeholder="ilk kullanana kilitlenir"></label>
+      <label class="field span2"><span>Panel şifren</span><input name="current" type="password" required autocomplete="current-password"></label></div>
+    <button class="btn primary mt">{{ icon("key") }} Aktarım kodu oluştur</button></form>
+  {% if codes %}<table class="table compact mt"><tbody>{% for c in codes %}<tr><td><code>{{ c.id }}</code><div class="muted sm">{{ c.expires|dt }} tarihine kadar</div></td>
+    <td class="sm">{% if c.last_used %}{{ c.ip }}<div class="muted">{{ c.last_used|ago }}</div>{% else %}<span class="muted">kullanılmadı</span>{% endif %}</td>
+    <td class="r"><form method="post" action="/transfer/code/{{ c.id }}/delete" class="inline">{{ csrf_input(csrf) }}<button class="btn ghost sm">İptal et</button></form></td></tr>{% endfor %}</tbody></table>{% endif %}
+</section>
+</div>
+
+<section class="card">
+  <div class="card-h"><h3>{{ icon("list") }} Neler taşınır?</h3></div>
+  <ul class="plain">
+    <li><b>Siteler:</b> bütün dosyalar, PHP sürümü ve ayarları, ek alan adları, şifreli dizinler, özel nginx ayarı, zamanlanmış görevler, disk kotası, SSL sertifikası.</li>
+    <li><b>Veritabanları:</b> ad, kullanıcı ve şifre aynı kalır, sitenin ayar dosyası değişmez. Ad burada doluysa yeni adla açılır; WordPress ayarı kendiliğinden düzeltilir.</li>
+    <li><b>E-posta:</b> kutular, şifreler, iki adımlı doğrulama, bütün iletiler ve klasörler, kurallar, yönlendirmeler, kişiler, takvim ve DKIM anahtarı. İki sunucuda da Hostpanel'in kendi e-posta sistemi gerekir; mailcow kutuları bu yolla taşınmaz.</li>
+    <li><b>Müşteri ve bayi hesapları:</b> kullanıcı adı, şifre, paket sınırları ve siteleriyle bağları.</li>
+    <li><b>Taşınmayanlar:</b> yönetici hesapları, güvenlik anahtarları, API anahtarları, eski yedekler ve erişim kayıtları. Burada aynı adla bulunan sitelere dokunulmaz.</li>
+  </ul>
+</section>
+{% if w and w.live %}<section class="card"><div class="card-h"><h3>{{ icon("check") }} Devreye giren siteler</h3></div>
+  <table class="table compact"><tbody>{% for s in w.live %}<tr><td><a href="/sites/{{ s.domain }}">{{ s.domain }}</a><div class="muted sm">{{ s["from"] }} sunucusundan</div></td><td class="muted">{{ s.at|dt }}</td><td>{% if s.cert %}<span class="badge warn">yeni sertifika bekleniyor</span>{% endif %}</td></tr>{% endfor %}</tbody></table></section>{% endif %}
+{% endblock %}

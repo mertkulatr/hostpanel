@@ -49,6 +49,8 @@ CREATE TABLE IF NOT EXISTS api_keys(id TEXT PRIMARY KEY, name TEXT, secret_hash 
     account_id INTEGER NOT NULL, ips TEXT DEFAULT '', created INTEGER, last_used INTEGER, last_ip TEXT);
 CREATE TABLE IF NOT EXISTS sso_tokens(token_hash TEXT PRIMARY KEY, account_id INTEGER NOT NULL,
     expires INTEGER NOT NULL, created_by TEXT);
+CREATE TABLE IF NOT EXISTS transfer_codes(id TEXT PRIMARY KEY, secret_hash TEXT NOT NULL, ip TEXT DEFAULT '', created INTEGER,
+    expires INTEGER NOT NULL, last_used INTEGER, created_by TEXT);
 """
 ADMIN_COLS = [("role", "TEXT DEFAULT 'admin'"), ("parent_id", "INTEGER"), ("email", "TEXT"),
               ("name", "TEXT"), ("disk_mb", "INTEGER DEFAULT 0"), ("max_sites", "INTEGER DEFAULT 0"),

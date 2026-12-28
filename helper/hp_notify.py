@@ -184,7 +184,8 @@ def checks(cfg=None):
     """Sorunları listeler: [(kind, key, subject, body)]"""
     cfg = cfg or load_conf()
     found = []
-    certs = [(st["domain"], f"/etc/letsencrypt/live/{st['domain']}/fullchain.pem")
+    from hp_sites import cert_dir
+    certs = [(st["domain"], str(cert_dir(st) / "fullchain.pem"))
              for st in all_states() if st.get("ssl")]
     if PANEL_DOMAIN and CONF.get("PANEL_CERT", "letsencrypt") == "letsencrypt":
         certs.append((PANEL_DOMAIN, f"/etc/letsencrypt/live/{PANEL_DOMAIN}/fullchain.pem"))
