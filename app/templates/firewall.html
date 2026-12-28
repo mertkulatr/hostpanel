@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, csrf_input %}
+{% block title %}Güvenlik duvarı{% endblock %}
+{% block crumb %}Güvenlik duvarı{% endblock %}
+{% block actions %}<a class="btn ghost sm" href="/firewall">{{ icon("refresh") }} Yenile</a>{% endblock %}
+{% macro delbtn(which, net, title) %}<form method="post" action="/firewall/list" class="inline">{{ csrf_input(csrf) }}<input type="hidden" name="which" value="{{ which }}"><input type="hidden" name="op" value="del"><input type="hidden" name="net" value="{{ net }}"><button class="btn ghost xs" title="{{ title }}">{{ icon("x") }}</button></form>{% endmacro %}
+{% block body %}
+{% if fw %}
+{% set c = fw.counters or {} %}
+{% if fw.live.error %}<div class="alert err">{{ icon("alert") }}<span>Güvenlik duvarı bir sorun bildirdi: {{ fw.live.error }}</span></div>{% endif %}
+{% if fw.mode == "off" %}<div class="alert warn">{{ icon("alert") }}<span>Koruma kapalı. Saldırıda yalnızca ufw ve fail2ban çalışır.</span></div>
+{% elif fw.counters is none %}<div class="alert err">{{ icon("alert") }}<span>Ağ kuralları yüklü değil; bir dakika içinde yeniden kurulacak.</span></div>{% endif %}
+<div class="stats">
+  <div class="stat"><div class="stat-h">{{ icon("shield") }} Durum</div>
+    <div class="stat-v sm">{% if fw.mode == "off" %}<span class="badge danger">kapalı</span>{% elif fw.mode == "on" %}<span class="badge warn">saldırı modu</span>{% elif fw.sites %}<span class="badge warn">{{ fw.sites|length }} site korumada</span>{% else %}<span class="badge ok">sakin</span>{% endif %}</div>
+    <div class="stat-f">{{ {"off": "Koruma kapalı", "auto": "Otomatik izleniyor", "on": "Bütün siteler doğrulamada"}[fw.mode] }}</div></div>
+  <div class="stat"><div class="stat-h">{{ icon("activity") }} Şu anki istek</div>
+    <div class="stat-v">{{ fw.live.rps }}<small>/sn</small></div><div class="stat-f">Bütün siteler, son 5 saniye</div></div>
+  <div class="stat"><div class="stat-h">{{ icon("lock") }} Engelli adres</div>
+    <div class="stat-v">{{ fw.auto_count + fw.deny|length }}</div><div class="stat-f">{{ fw.auto_count }} otomatik · {{ fw.deny|length }} elle</div></div>
+  <div class="stat"><div class="stat-h">{{ icon("x") }} Durdurulan paket</div>
+    <div class="stat-v">{{ (c.engelli or 0) + (c.hiz or 0) + (c.baglanti or 0) + (c.bozuk or 0) }}</div>
+    <div class="stat-f">{{ c.engelli or 0 }} engelli · {{ (c.hiz or 0) + (c.baglanti or 0) }} aşırı · {{ c.bozuk or 0 }} bozuk</div></div>
+</div>
+
+<div class="grid two">
+<section class="card">
+  <div class="card-h"><h3>{{ icon("shield") }} Koruma</h3></div>
+  <form method="post" action="/firewall/mode">{{ csrf_input(csrf) }}
+    <div class="fw-opts">
+    {% for v, t, d in [("auto", "Otomatik (önerilen)", "Aşırı istek gönderen adresleri engeller. Bir site saldırı altındaysa yalnızca ona tarayıcı doğrulaması koyar, sakinleşince kaldırır."),
+                       ("on", "Saldırı modu", "Bütün sitelerin PHP sayfaları tarayıcı doğrulamasından geçer. Yalnızca saldırı sürerken kullan."),
+                       ("off", "Kapalı", "Hız sınırı, otomatik engel ve listeler çalışmaz.")] %}
+      <label class="fw-opt"><input type="radio" name="mode" value="{{ v }}" {% if fw.mode == v %}checked{% endif %}><span><b>{{ t }}</b><small>{{ d }}</small></span></label>{% endfor %}
+    </div>
+    <label class="field mt"><span>Hassasiyet</span><select name="level">
+      {% for v, t in [("low", "Rahat: çok ziyaretçili siteler, ortak ağdan giren ofisler"), ("normal", "Normal"), ("high", "Sıkı: saldırı sürüyorsa")] %}<option value="{{ v }}" {% if fw.level == v %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
+    <button class="btn primary mt">{{ icon("check") }} Uygula</button>
+    <p class="hint">Şu anki sınır, ziyaretçi başına: saniyede {{ fw.limits.req }} istek (anlık {{ fw.limits.burst }}), {{ fw.limits.newconn }} yeni bağlantı, en çok {{ fw.limits.open }} açık bağlantı. Bir site saniyede {{ fw.limits.site }} isteği aşarsa saldırı sayılır.</p>
+    <p class="hint">Doğrulama sırasında JavaScript çalıştırmayan istemciler (arama botları, bazı uygulama ve GET ile gelen bildirimler) sayfa alamaz. POST istekleri doğrulanmaz.</p>
+  </form>
+</section>
+<section class="card">
+  <div class="card-h"><h3>{{ icon("globe") }} Siteler</h3></div>
+  {% if fw.sites %}<table class="table compact"><tbody>{% for d, x in fw.sites.items() %}<tr><td><b>{{ d }}</b><div class="muted sm">{{ "otomatik" if x.by == "auto" else "elle" }} · {{ x.since|ago }}</div></td>
+    <td><span class="badge warn">doğrulamada</span></td><td class="r"><form method="post" action="/firewall/site" class="inline">{{ csrf_input(csrf) }}<input type="hidden" name="domain" value="{{ d }}"><input type="hidden" name="hours" value="0"><button class="btn ghost xs">Kaldır</button></form></td></tr>{% endfor %}</tbody></table>
+  {% else %}<p class="muted">Doğrulamada site yok.</p>{% endif %}
+  {% if fw.mode == "auto" and fw.names %}<form method="post" action="/firewall/site" class="row mt fw-site">{{ csrf_input(csrf) }}
+    <select name="domain" aria-label="Site">{% for n in fw.names %}<option>{{ n }}</option>{% endfor %}</select>
+    <select name="hours" aria-label="Süre"><option value="1">1 saat</option><option value="6">6 saat</option><option value="24">1 gün</option></select>
+    <button class="btn sm">{{ icon("shield") }} Doğrulamaya al</button></form>{% endif %}
+  {% if fw.live.sites %}<h4 class="mt">Şu an istek alanlar</h4><table class="table compact"><tbody>{% for d, n in (fw.live.sites|dictsort(false, "value", true))[:6] %}<tr><td>{{ d }}</td><td class="r">{{ n }}/sn</td></tr>{% endfor %}</tbody></table>{% endif %}
+  {% if fw.live.top %}<h4 class="mt">En çok istek gönderen adresler</h4><table class="table compact"><tbody>{% for ip, n in fw.live.top %}<tr><td><code>{{ ip }}</code></td><td class="r">{{ n }} istek</td></tr>{% endfor %}</tbody></table>{% endif %}
+</section>
+
+<section class="card">
+  <div class="card-h"><h3>{{ icon("lock") }} Engelliler</h3></div>
+  <form method="post" action="/firewall/list">{{ csrf_input(csrf) }}<input type="hidden" name="which" value="deny"><input type="hidden" name="op" value="add">
+    <div class="form-grid"><label class="field"><span>IP veya ağ</span><input name="net" required placeholder="203.0.113.5"></label>
+      <label class="field"><span>Süre</span><select name="hours"><option value="0">Süresiz</option><option value="1">1 saat</option><option value="24">1 gün</option><option value="168">1 hafta</option></select></label>
+      <label class="field"><span>Not</span><input name="note" maxlength="80"></label></div>
+    <button class="btn sm mt">{{ icon("plus") }} Engelle</button></form>
+  {% if fw.deny or fw.auto %}<table class="table compact mt"><tbody>
+  {% for x in fw.deny %}<tr><td><code>{{ x.show }}</code>{% if x.note %}<div class="muted sm">{{ x.note }}</div>{% endif %}</td><td class="muted">{{ x.until|dt if x.until else "süresiz" }}</td><td class="r">{{ delbtn("deny", x.net, "Engeli kaldır") }}</td></tr>{% endfor %}
+  {% for x in fw.auto %}<tr><td><code>{{ x.show }}</code> <span class="badge warn">otomatik</span></td><td class="muted">{{ x.until|dt }}</td><td class="r">{{ delbtn("deny", x.net, "Engeli kaldır") }}</td></tr>{% endfor %}
+  </tbody></table>{% if fw.auto_count > fw.auto|length %}<p class="hint">En son {{ fw.auto|length }} otomatik engel gösteriliyor.</p>{% endif %}
+  {% else %}<p class="muted mt">Engelli adres yok.</p>{% endif %}
+  <p class="hint">Şifre deneyen ve açık arayan botları fail2ban ayrıca engeller; onlar <a href="/security">Güvenlik</a> sayfasındadır.</p>
+</section>
+<section class="card">
+  <div class="card-h"><h3>{{ icon("check") }} İzin listesi</h3></div>
+  <form method="post" action="/firewall/list">{{ csrf_input(csrf) }}<input type="hidden" name="which" value="allow"><input type="hidden" name="op" value="add">
+    <div class="form-grid two-col"><label class="field"><span>IP veya ağ</span><input name="net" required placeholder="198.51.100.0/24"></label>
+      <label class="field"><span>Not</span><input name="note" maxlength="80" placeholder="ofis"></label></div>
+    <button class="btn sm mt">{{ icon("plus") }} İzin ver</button></form>
+  {% if fw.allow or fw.trust %}<table class="table compact mt"><tbody>
+  {% for x in fw.allow %}<tr><td><code>{{ x.show }}</code>{% if x.note %}<div class="muted sm">{{ x.note }}</div>{% endif %}</td><td class="muted">süresiz</td><td class="r">{{ delbtn("allow", x.net, "Listeden çıkar") }}</td></tr>{% endfor %}
+  {% for x in fw.trust %}<tr><td><code>{{ x.ip }}</code>{% if x.ip == my_ip %} <span class="badge info">sen</span>{% endif %}<div class="muted sm">yönetici girişi</div></td><td class="muted">{{ x.until|dt }}</td><td class="r">{{ delbtn("allow", x.ip, "Listeden çıkar") }}</td></tr>{% endfor %}
+  </tbody></table>{% endif %}
+  <p class="hint">Bu adreslere hız sınırı ve doğrulama uygulanmaz. Yönetici girişi yapılan adres 7 gün kendiliğinden eklenir. Ödeme sağlayıcısı veya kendi başka sunucun varsa buraya ekle.</p>
+</section>
+
+<section class="card">
+  <div class="card-h"><h3>{{ icon("server") }} Açık portlar</h3></div>
+  {% if fw.ports is none %}<p class="muted">ufw etkin değil; portlar buradan yönetilemez.</p>{% else %}
+  <form method="post" action="/firewall/port" data-confirm="Port dışarıya açılsın mı?">{{ csrf_input(csrf) }}<input type="hidden" name="op" value="open">
+    <div class="form-grid"><label class="field"><span>Port</span><input name="port" required placeholder="8080" pattern="\d{1,5}(:\d{1,5})?"></label>
+      <label class="field"><span>Tür</span><select name="proto"><option value="tcp">TCP</option><option value="udp">UDP</option></select></label>
+      <label class="field"><span>Yalnızca bu IP</span><input name="src" placeholder="herkes"></label></div>
+    <button class="btn sm mt">{{ icon("plus") }} Port aç</button></form>
+  <table class="table compact mt"><tbody>{% for x in fw.ports %}<tr><td><b>{{ x.port }}</b>{% if x.proto %}/{{ x.proto }}{% endif %}{% if x.note %} <span class="muted sm">{{ x.note }}</span>{% endif %}</td><td class="muted">{{ x.src or "herkes" }}{% if x.action != "ALLOW" %} · {{ x.action }}{% endif %}</td>
+    <td class="r">{% if x.locked %}<span title="Panelden kapatılamaz">{{ icon("lock", "sm") }}</span>{% elif x.action == "ALLOW" %}<form method="post" action="/firewall/port" class="inline" data-confirm="{{ x.port }} portu kapatılsın mı?">{{ csrf_input(csrf) }}<input type="hidden" name="op" value="close"><input type="hidden" name="port" value="{{ x.port }}"><input type="hidden" name="proto" value="{{ x.proto }}"><input type="hidden" name="src" value="{{ x.src }}"><button class="btn ghost xs" title="Kapat">{{ icon("x") }}</button></form>{% endif %}</td></tr>{% endfor %}</tbody></table>
+  <p class="hint">SSH, web ve e-posta portları kilitlidir. Docker'ın yayınladığı portlar ufw'den geçmez, burada görünmez.</p>{% endif %}
+</section>
+<section class="card">
+  <div class="card-h"><h3>{{ icon("list") }} Son olaylar</h3></div>
+  {% if fw.events %}<table class="table compact"><tbody>{% for e in fw.events[:20] %}<tr><td class="muted nowrap">{{ e.ts|ago }}</td><td class="fw-ev">{{ e.text }}</td></tr>{% endfor %}</tbody></table>
+  {% else %}<p class="muted">Henüz olay yok.</p>{% endif %}
+  <p class="hint">İnternet hattını tamamen dolduran saldırıyı hiçbir sunucu kendi içinde durduramaz; onun için alan adını Cloudflare gibi bir hizmetin arkasına al. Hostpanel Cloudflare'i tanır ve gerçek ziyaretçi adresini kullanır.</p>
+</section>
+</div>
+{% endif %}
+{% endblock %}

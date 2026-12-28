@@ -107,6 +107,14 @@ def scan():
         if mat > 6:
             add("info", "ssh_tries", f"SSH deneme sınırı yüksek ({mat})", "", "MaxAuthTries 4")
 
+    # --- saldırı koruması
+    import hp_firewall
+    if hp_firewall.load()["mode"] == "off":
+        add("warn", "ddos", "Saldırı koruması kapalı", "İstek seline karşı hız sınırı ve otomatik engel çalışmıyor.",
+            "Güvenlik duvarı sayfasından Otomatik koruma seç.")
+    else:
+        add("ok", "ddos", "Saldırı koruması açık")
+
     # --- fail2ban
     rc, out = run(["fail2ban-client", "status"], timeout=15)
     if rc == 0:

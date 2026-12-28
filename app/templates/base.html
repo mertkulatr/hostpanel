@@ -29,7 +29,8 @@
     {% if pma and "web" in services %}<a href="/veritabani/" target="_blank" rel="noopener">{{ icon("db") }}<span>phpMyAdmin</span>{{ icon("external", "sm") }}</a>{% endif %}
     <div class="nav-h">Yönetim</div>
     {{ nav("/customers", "users", "Müşteriler") }}
-    {{ nav("/security", "shield", "Güvenlik") }}
+    {{ nav("/firewall", "shield", "Güvenlik duvarı") }}
+    {{ nav("/security", "lock", "Güvenlik") }}
     {{ nav("/admins", "user", "Yöneticiler") }}
     {{ nav("/settings", "settings", "Ayarlar") }}
     {% else %}

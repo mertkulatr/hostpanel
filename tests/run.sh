@@ -2,18 +2,22 @@
 # Hostpanel uçtan uca testleri. Canlı servislere dokunmaz: helper'ın kopyası ayrı sokette, panelin kopyası ayrı
 # portta, panel veritabanının kopyasıyla çalışır. Test siteleri (*.invalid) gerçek nginx/php-fpm/MariaDB
 # üzerinde oluşturulur ve sonunda silinir. "all" takımları aynı anda, birbirinden ayrı ortamlarda çalıştırır.
-#   sudo bash /opt/hostpanel-src/tests/run.sh [helper|panel|accounts|mail|all]
+#   sudo bash /opt/hostpanel-src/tests/run.sh [helper|panel|accounts|mail|firewall|all]
 #   sudo bash /opt/hostpanel-src/tests/run.sh up|down      # elle denemek için ortam (port 8001)
 set -uo pipefail
 SRC=/opt/hostpanel-src
 WHAT=${1:-all}
 [ "$(id -u)" = 0 ] || { echo "root olarak çalıştır"; exit 1; }
 
+if [ "$WHAT" = firewall ]; then   # kendi ağ alanını ve nginx sürecini açar, ortam gerekmez
+  python3 $SRC/tests/t_firewall.py && echo "=== firewall: GECTI ===" || { echo "=== firewall: HATA VAR ==="; exit 1; }
+  exit 0
+fi
 if [ "$WHAT" = all ]; then
   LOGS=$(mktemp -d); rc=0; pids=()
-  for s in helper panel accounts mail; do bash "$0" "$s" > "$LOGS/$s.log" 2>&1 & pids+=($!); done
+  for s in helper panel accounts mail firewall; do bash "$0" "$s" > "$LOGS/$s.log" 2>&1 & pids+=($!); done
   for p in "${pids[@]}"; do wait "$p" || rc=1; done
-  for s in helper panel accounts mail; do echo "######## $s"; cat "$LOGS/$s.log"; done
+  for s in helper panel accounts mail firewall; do echo "######## $s"; cat "$LOGS/$s.log"; done
   rm -rf "$LOGS"
   echo; [ $rc = 0 ] && echo "=== TUM TESTLER GECTI ===" || echo "=== TESTLERDE HATA VAR ==="
   exit $rc
@@ -46,7 +50,7 @@ up() {
     echo '{"active":true,"host":"mail.hptest.invalid"}' > $L/conf/mail-own.json
   fi
   # ayrı yapılandırma dizini: testler canlı bildirim/uzak yedek ayarlarına dokunmaz
-  HP_JOBS=$L/jobs.json HP_MIGRATE=0 HP_NOTIFY_LOOP=0 HP_QUOTA_LOOP=0 HP_REMOTE_TEST_LOCAL=1 HP_WEBMAIL_SOCK=$HP_SOCK.webmail \
+  HP_FW_ROOT=$L/fw HP_JOBS=$L/jobs.json HP_MIGRATE=0 HP_NOTIFY_LOOP=0 HP_QUOTA_LOOP=0 HP_REMOTE_TEST_LOCAL=1 HP_WEBMAIL_SOCK=$HP_SOCK.webmail \
     HP_UPDATE_UNIT=hostpanel-update-test-$I HP_UPDATE_LOG=$L/update.log \
     nohup python3 $T/helper.py > $L/helper.log 2>&1 < /dev/null &
   sqlite3 /opt/hostpanel/data/panel.db ".backup '$HP_TEST_DB'"

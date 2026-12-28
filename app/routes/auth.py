@@ -179,6 +179,11 @@ def finish_login(request, row, action, detail, dest):
              ua=request.headers.get("user-agent", "")[:200])
     except (RuntimeError, OSError):
         pass
+    if (row["role"] or "admin") == "admin":
+        try:
+            call("fw_trust", ip=ip)   # güvenlik duvarı yöneticinin adresini engellemesin
+        except (RuntimeError, OSError):
+            pass
     return set_cookie(redirect(dest), tok)
 
 

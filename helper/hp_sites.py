@@ -207,8 +207,12 @@ def htpasswd_path(d, pid):
     return HTPASSWD_DIR / f"{d}-{pid}"
 
 
+FW_CHALLENGE = Path("/etc/nginx/hostpanel/challenge.conf")   # hp_firewall üretir; $hp_challenge onunla birlikte tanımlanır
+
+
 def _php_loc(d, indent="    "):
     return [f"{indent}location ~ \\.php$ {{",
+            *([f"{indent}    if ($hp_challenge) {{ rewrite ^ /.hp-challenge last; }}"] if FW_CHALLENGE.exists() else []),
             f"{indent}    include snippets/fastcgi-php.conf;",
             f"{indent}    include {PHP_DIR}/{d}.conf;",
             f"{indent}}}"]
@@ -272,6 +276,8 @@ def _site_body(st, https=False):
         body += ["    gzip on;", "    gzip_vary on;", "    gzip_proxied any;", "    gzip_comp_level 5;",
                  "    gzip_min_length 256;", f"    gzip_types {GZIP_TYPES};"]
     body += [f"    include {CUSTOM_DIR}/{d}.conf;"]
+    if FW_CHALLENGE.exists():
+        body.append(f"    include {FW_CHALLENGE};")
     for pr in st.get("protected", []):
         path = pr["path"].rstrip("/")
         body += [

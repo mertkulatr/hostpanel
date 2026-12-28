@@ -179,6 +179,18 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.19.0 (2026-12-28) — güvenlik duvarı
+Panelde yeni **Güvenlik duvarı** sayfası; kurulum veya güncelleme sonrası *Otomatik* kipte açılır.
+- **Ağ katmanı** (nftables, tablo `inet hostpanel_fw`): web ve e-posta portlarında adres başına yeni bağlantı hızı ve açık bağlantı
+  sınırı, bozuk TCP paketleri, izin/engel listeleri. ufw, fail2ban ve Docker kurallarına dokunmaz; SSH'ye sınır koymaz.
+- **nginx katmanı** (`conf.d/hostpanel-fw.conf`): ziyaretçi başına istek ve eşzamanlılık sınırı (429), `wp-login`/`xmlrpc` yavaşlatma,
+  yavaş başlık saldırısı zaman aşımı, işçi başına 8192 bağlantı. IPv6'da sınır /64 ağ başınadır.
+- **Otomatik engel**: sınırı ısrarla aşan adres 10 dakikadan başlayıp yinelendikçe 24 saate kadar ağdan engellenir.
+- **Dağıtık saldırı**: aşırı istek alan site tarayıcı doğrulamasına alınır, sakinleşince kendiliğinden çıkar; öteki siteler etkilenmez.
+- **Kilitlenmeye karşı**: yönetici girişi yapılan adres 7 gün hiç engellenmez; kendi adresini engellemene izin verilmez.
+- **Cloudflare** arkasındaki sitelerde gerçek ziyaretçi adresi kullanılır. Açık portlar (ufw) sayfadan yönetilir; SSH/web kilitlidir.
+- Sınır: internet hattını dolduran saldırı sunucuda durdurulamaz; bunun için Cloudflare gibi bir hizmet gerekir.
+
 ### 2.18.1 (2026-12-28)
 - mailcow kullanan sunucularda Hostpanel'in kendi e-posta servisleri (`hostpanel-mailpolicy`, `-webmail`, `-mailimport`)
   kapalı olduğu hâlde arızalı gibi kırmızı görünüyordu; kullanılmıyorsa artık listelenmez.

@@ -188,7 +188,7 @@ if foreign:
     check("baskasinin dosyalari 404", c1.get(f"/sites/{foreign}/files")[0] == 404)
     check("baskasinin sitesine yukleme 404", c1.post(f"/sites/{foreign}/files/upload", {"path": "public_html"},
                                                      files=[("files", ("x.txt", b"x"))])[0] == 404)
-for p in ("/system", "/php", "/settings/update", "/admins", "/security", "/backups", "/customers",
+for p in ("/system", "/php", "/settings/update", "/admins", "/security", "/firewall", "/backups", "/customers",
           "/customers/api", "/system/status.json", "/mailsrv", "/mailsrv/logs", "/mailsrv/usage", "/mailsrv/queue"):
     check(f"musteri {p} -> 403", c1.get(p)[0] == 403)
 check("musteri /databases kendi listesi", c1.get("/databases")[0] == 200)
