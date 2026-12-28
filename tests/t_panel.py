@@ -505,6 +505,13 @@ code, h, text = get("/settings/notify")
 check("bildirim sayfasi", "SMTP sunucusu" in text and "Panele her giriş" in text)
 loc = req("POST", "/settings/notify", {"csrf": CSRF, "enabled": "1", "to": "yanlis-adres", "host": "x.example.com"})[1].get("location", "")
 check("gecersiz bildirim ayari reddedildi", "err=" in loc)
+loc = req("POST", "/settings/notify", {"csrf": CSRF, "enabled": "1", "to": "admin@example.com", "host": ""})[1].get("location", "")
+check("SMTP sunucusu bos: hata sayfada gorunur",
+      re.search(r'class="alert err">.*?SMTP sunucusu gerekli', get(loc or "/settings/notify")[2], re.S))
+for tab in ("update", "notify", "remote", "quota"):
+    for kind in ("ok", "err"):
+        text = get(f"/settings/{tab}?{kind}=gorunurluk-denemesi")[2]
+        check(f"ayarlar/{tab}: {kind} mesaji sayfada", re.search(rf'class="alert {kind}">.*?gorunurluk-denemesi', text, re.S))
 loc = post("/settings/notify", {"to": "admin@example.com", "host": "smtp.example.com", "port": "587",
                                 "security": "starttls", "user": "admin@example.com", "password": "PanelSmtp1",
                                 "from": "admin@example.com", "verify": "1", "ev_ssl": "1", "ev_disk": "1"})

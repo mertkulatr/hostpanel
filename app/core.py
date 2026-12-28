@@ -17,7 +17,7 @@ from fastapi.templating import Jinja2Templates
 
 import helper_client as helper
 
-VERSION = "2.19.0"
+VERSION = "2.19.1"
 BASE = Path(__file__).resolve().parent
 DB = os.environ.get("HP_DB", "/opt/hostpanel/data/panel.db")
 SPOOL = Path(os.environ.get("HP_SPOOL", "/opt/hostpanel/data/spool"))
@@ -350,8 +350,9 @@ def render(request, _name, u=None, _status=200, **ctx):
     ctx["pma"] = PMA.exists()
     ctx.setdefault("portal", portal_url())
     ctx["theme"] = (u["theme"] if u and "theme" in u.keys() else None) or "auto"
-    ctx.setdefault("ok", request.query_params.get("ok", "")[:400])
-    ctx.setdefault("err", request.query_params.get("err", "")[:400])
+    # sayfa boş değer (None, "") verse de yönlendirmeyle gelen mesaj görünmeli
+    for k in ("ok", "err"):
+        ctx[k] = ctx.get(k) or request.query_params.get(k, "")[:400]
     if u and "secret" not in ctx:
         ctx["secret"] = take_secret(u, request.query_params.get("secret"))
     return templates.TemplateResponse(request, _name, ctx, status_code=_status)

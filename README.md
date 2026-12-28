@@ -179,6 +179,10 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.19.1 (2026-12-28) — ayar hataları ekranda görünür
+- Ayarlar sayfalarında (Güncelleme, Bildirimler, Uzak yedek, Disk kotası) kaydetme ve test hataları
+  yalnızca adres çubuğunda kalıyordu; artık sayfanın üstünde kırmızı kutuda gösterilir.
+
 ### 2.19.0 (2026-12-28) — güvenlik duvarı
 Panelde yeni **Güvenlik duvarı** sayfası; kurulum veya güncelleme sonrası *Otomatik* kipte açılır.
 - **Ağ katmanı** (nftables, tablo `inet hostpanel_fw`): web ve e-posta portlarında adres başına yeni bağlantı hızı ve açık bağlantı
