@@ -51,7 +51,7 @@
   <table class="table fm-table">
     <thead><tr><th class="w1"><input type="checkbox" data-selall></th><th>Ad</th><th class="r hide-m">Boyut</th><th class="hide-m">Değiştirilme</th><th class="hide-m">İzin</th><th></th></tr></thead>
     <tbody>
-    {% if cur %}<tr><td></td><td colspan="5"><a href="/sites/{{ d }}/files?path={{ cur|parent|urlencode }}">{{ icon("folder", "fi dir") }} ..</a></td></tr>{% endif %}
+    {% if cur %}<tr><td></td><td colspan="2"><a href="/sites/{{ d }}/files?path={{ cur|parent|urlencode }}">{{ icon("folder", "fi dir") }} ..</a></td><td class="hide-m" colspan="3"></td></tr>{% endif %}
     {% for it in listing["items"] %}{% set p = cur|pjoin(it.name) %}
     <tr>
       <td><input type="checkbox" form="bulk" name="paths" value="{{ p }}" data-sel></td>

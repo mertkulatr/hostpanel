@@ -12,7 +12,7 @@
   <label class="field"><span>Alıcılar (virgülle, en fazla 5)</span><input name="to" value="{{ c.to|join(', ') }}" placeholder="sen@ornek.com"></label>
   <h4>Ne zaman?</h4>
   {% for k, label in n.events.items() %}
-    <label class="check"><input type="checkbox" name="ev_{{ k }}" value="1" {% if c.events[k] %}checked{% endif %}> {{ label }}</label>
+    <label class="check line"><input type="checkbox" name="ev_{{ k }}" value="1" {% if c.events[k] %}checked{% endif %}> {{ label }}</label>
   {% endfor %}
   <label class="field mt"><span>Disk uyarı eşiği (% boş alanın altında)</span><input class="num" name="disk_pct" type="number" min="1" max="50" value="{{ c.disk_pct }}"></label>
   <p class="hint">Kontroller saatte bir yapılır. Aynı sorun için en fazla günde bir e-posta gönderilir.</p>

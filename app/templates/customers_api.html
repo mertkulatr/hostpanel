@@ -25,7 +25,7 @@
   <div class="card-h"><h3>{{ icon("clock") }} Müşteri oturumu</h3></div>
   <form method="post" action="/customers/session" class="form-grid tight"><input type="hidden" name="csrf" value="{{ csrf }}">
     <label class="field span3"><span>Müşteri paneli adresi</span><input name="portal_url" value="{{ portal }}" placeholder="https://musteri.ornek.com" inputmode="url"></label>
-    <label class="field"><span>En uzun oturum (dk)</span><input name="total_min" type="number" min="10" max="1440" value="{{ cust_total }}"></label>
+    <label class="field"><span>Oturum (dk)</span><input name="total_min" type="number" min="10" max="1440" value="{{ cust_total }}"></label>
     <label class="field"><span>Hareketsizlik (dk)</span><input name="idle_min" type="number" min="5" max="1440" value="{{ cust_idle }}"></label>
     <div class="field"><span>&nbsp;</span><button class="btn primary sm">Kaydet</button></div>
     <p class="hint span3">Müşteri çıkış yapınca bu adrese döner; giriş sayfasında da "Müşteri paneline dön" düğmesi çıkar. Müşteri oturumu en uzun süre dolunca veya belirtilen süre işlem yapılmazsa kapanır (yönetici ve bayi oturumları etkilenmez).</p>
@@ -45,7 +45,7 @@ header("Location: " . $j["login_url"]);</pre>
 
 <section class="card">
   <div class="card-h"><h3>{{ icon("code") }} API başvurusu</h3><span class="muted sm">Temel adres: <code>{{ base }}/api/v1</code> · Kimlik: <code>Authorization: Bearer hp_…</code> · JSON</span></div>
-  <table class="table compact"><tbody>
+  <table class="table compact apis"><tbody>
   <tr><td><code>POST /accounts</code></td><td>Hesap aç (+ web alanı + e-posta). Gövde: <code>username, email, name, password?, role?, disk_mb, mail_mb?, max_sites, max_mailboxes, domain?, php?, site_quota_mb?, mail?, mail_quota_mb?, mailboxes?</code>. Yanıtta <code>login_url</code> ve şifre üretildiyse <code>password</code>. <code>mail_mb</code> (≥100) verilirse e-posta alanı web diskinden ayrı hesaplanır; site kotası web diskinin tamamı olur.</td></tr>
   <tr><td><code>GET /accounts</code> · <code>GET /accounts/{kullanıcı}</code></td><td>Hesaplar; tek hesapta paket, dağıtılan pay ve gerçek kullanım.</td></tr>
   <tr><td><code>PATCH /accounts/{kullanıcı}</code></td><td>Paket yükselt/düşür: <code>disk_mb, mail_mb, max_sites, max_mailboxes, email, name, password</code>.</td></tr>

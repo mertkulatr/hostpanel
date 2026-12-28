@@ -179,6 +179,14 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.17.1 (2026-12-28) — tasarım düzeltmeleri
+- **Webmail**: yeni kişi formunda kırmızı görünen Notlar alanı, çok satırlı adres, randevu/görev formu hizaları, takvimde kırpılan
+  yazılar düzeltildi. Telefonda hafta yerine gün görünümü açılır, ay görünümünde başlıklar okunur.
+- **Panel**: telefonda taşan sayfalar (dosyalar, güvenlik, e-posta, API, hesap, yedekler), karttan taşan tablolar, yönetici silme
+  satırı ve soluk yazılar düzeltildi.
+- **DKIM**: DNS sayfasındaki değerin sonuna karışan "writing RSA key" yazısı kaldırıldı. Kaydı daha önce kopyaladıysan yenile.
+- WordPress kurulumu, o sırada PHP yeniden yüklenirse yarıda kalmaz; yeniden denenir.
+
 ### 2.17.0 (2026-12-28) — webmail hesap güvenliği, bildirimler, güvenlik incelemesi
 - **İlk giriş kurulumu** (webmail): bölge saati, yedek e-posta adresi ve iki adımlı doğrulama. Her adım atlanabilir, sonradan
   Ayarlar > Güvenlik ve Ayarlar > Görünüm bölümünden yapılabilir. Mevcut kutular da bu ekranı bir kez görür.

@@ -66,7 +66,7 @@ function moveBox(job) {
   const box = h("div", {class: "scroll mv"}), num = n => n.toLocaleString("tr-TR"); let last = "", timer = 0;
   const send = guard(async d => { draw((await api("/api/move", d)).job); }), to = f => f.to.split("/").map((p, i) => i ? p : NAMES[{INBOX: "inbox", Sent: "sent", Drafts: "drafts", Junk: "junk", Trash: "trash", Archive: "archive"}[p]] || p).join(" / ");
   const form = j => {
-    const lo = h("input", {value: j ? j.login : "", autocomplete: "off", placeholder: "ad@eskialanadi.com"}), pw = h("input", {type: "password", autocomplete: "off"}), ho = h("input", {value: j ? j.host : "", placeholder: "boş bırakırsan adresten bulunur (örn. mail.alanadi.com)", autocapitalize: "off"}),
+    const lo = h("input", {value: j ? j.login : "", autocomplete: "off", placeholder: "ad@eskialanadi.com"}), pw = h("input", {type: "password", autocomplete: "off"}), ho = h("input", {value: j ? j.host : "", placeholder: "boşsa kendiliğinden bulunur", autocapitalize: "off"}),
       tl = pickSel(j ? j.tls : "ssl", [["ssl", "SSL/TLS (993)"], ["starttls", "STARTTLS (143)"]]); let loose = !!(j && j.loose);
     return h("form", {onsubmit: e => { e.preventDefault(); send({op: "connect", login: lo.value, password: pw.value, host: ho.value, tls: tl.value, loose}); }}, card("Eski posta kutun", h("p", {class: "muted"}, "Başka bir sunucudaki kutunun iletileri, klasör yapısı, tarihleri ve okundu / bayrak işaretleriyle bu kutuya kopyalanır. Eski kutudan hiçbir şey silinmez veya değişmez."),
       h("label", {}, "Kullanıcı adı (genellikle e-posta adresi)", lo), h("label", {}, "Şifre", pw), h("div", {class: "two"}, h("label", {}, "IMAP sunucusu", ho), h("label", {}, "Güvenlik", tl)),

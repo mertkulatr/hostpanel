@@ -99,7 +99,7 @@ key = ROOT / f"var/lib/rspamd/dkim/{D}.hp.key"
 check("DKIM anahtari", key.exists() and "BEGIN" in key.read_text() and oct(key.stat().st_mode & 0o777) == "0o640")
 r = helper("mail_dns", domain=D)["records"]
 check("DNS kayitlari", {"A", "MX", "TXT", "SRV"} <= {x["type"] for x in r}
-      and any(x["value"].startswith("v=DKIM1; k=rsa; p=MII") for x in r), r)
+      and any(re.fullmatch(r"v=DKIM1; k=rsa; p=MII[A-Za-z0-9+/]+IDAQAB", x["value"]) for x in r), r)
 
 # ---- düzenleme, pasif kutu, sınırlar ----
 c, loc, b = post(f"/mail/{D}/mailboxes/edit", username=f"veli@{D}", name="V", quota_mb=100, daily_limit=5)

@@ -1055,8 +1055,12 @@ def dkim_key(d, new=False):
         key = key[key.index("-----BEGIN"):key.rindex("-----") + 5]
         atomic(f, key + "\n", 0o640)
         _own(f, "_rspamd", 0o640)
-    pub = must(["openssl", "rsa", "-in", str(f), "-pubout"], "DKIM anahtari okunamadi")
-    b64 = "".join(x for x in pub[pub.index("-----BEGIN"):].splitlines() if not x.startswith("-"))
+    out = must(["openssl", "rsa", "-in", str(f), "-pubout"], "DKIM anahtari okunamadi")
+    # openssl kendi bilgi satırlarını da ("writing RSA key") yazar: yalnızca anahtar bloğu alınır
+    m = re.search(r"-----BEGIN PUBLIC KEY-----(.+?)-----END PUBLIC KEY-----", out, re.S)
+    if not m:
+        raise HelperError("DKIM anahtari okunamadi")
+    b64 = "".join(m[1].split())
     return f"v=DKIM1; k=rsa; p={b64}"
 
 

@@ -23,8 +23,8 @@
   {% if boxes %}
   <div class="table-wrap"><table class="table"><thead><tr><th>Adres</th><th>Ad</th><th>Kota</th><th>İleti</th>{% if own %}<th>Bugün gönderilen</th>{% endif %}<th>Durum</th><th></th></tr></thead><tbody>
   {% for b in boxes %}<tr>
-    <td><b>{{ b.username }}</b> {{ copy(b.username) }}</td><td>{{ b.name }}</td>
-    <td><progress class="mini" value="{{ b.quota_used|pct(b.quota) }}" max="100"></progress> <span class="muted">{{ b.quota_used|size }} / {{ b.quota|size if b.quota else "sınırsız" }}</span></td>
+    <td class="addr"><b>{{ b.username }}</b> {{ copy(b.username) }}</td><td class="addr">{{ b.name }}</td>
+    <td><progress class="mini" value="{{ b.quota_used|pct(b.quota) }}" max="100"></progress> <span class="muted nowrap">{{ b.quota_used|size }} / {{ b.quota|size if b.quota else "sınırsız" }}</span></td>
     <td>{{ b.messages }}</td>
     {% if own %}<td>{{ meter(b.sent_today, b.limit, "alıcı") }}</td>{% endif %}
     <td>{% if b.active %}<span class="badge ok">etkin</span>{% else %}<span class="badge muted">pasif</span>{% endif %}{% if b.twofa %} <span class="badge info" title="İki adımlı doğrulama açık">2FA</span>{% endif %}</td>

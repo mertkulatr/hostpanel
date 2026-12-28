@@ -62,7 +62,7 @@ function dialog(title, body, buttons, cls = "") {
   const run = b => guard(async () => { if (!b.on || await b.on() !== false) d.close(); });
   d.append(h("form", {onsubmit: e => { e.preventDefault(); const p = buttons.find(b => b.main); if (p) run(p)(); }}, h("header", {}, h("b", {}, title), ib("x", "Kapat", () => d.close(), "ghost")), h("div", {class: "in"}, body),
     h("footer", {}, buttons.map(b => h("button", b.main ? {class: "btn " + (b.cls || "pri")} : {type: "button", class: "btn " + (b.cls || ""), onclick: run(b)}, b.t)))));
-  document.body.append(d); d.showModal(); d.querySelector("[autofocus],.in input,.in textarea,.in select")?.focus();
+  document.body.append(d); d.showModal(); (d.querySelector("[autofocus]") || d.querySelector(".in input,.in textarea,.in select"))?.focus();
   return d;
 }
 const sure = (text, yes, danger = true) => new Promise(ok => { let r = false; dialog("Onay", h("p", {}, text), [{t: "Vazgeç"}, {t: yes, main: true, cls: danger ? "dan" : "pri", on: () => { r = true; }}], "sm").addEventListener("close", () => ok(r)); });

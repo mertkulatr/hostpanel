@@ -3,7 +3,7 @@
 {% macro level(r) %}{% if r.level == 2 %}<span class="badge danger">sınırda</span>{% elif r.level == 1 %}<span class="badge warn">yaklaşıyor</span>{% elif r.today %}<span class="badge ok">normal</span>{% else %}<span class="badge muted">göndermedi</span>{% endif %}{% endmacro %}
 {% macro usage_table(rows, key, head) %}
 <div class="table-wrap"><table class="table"><thead><tr><th>{{ head }}</th><th>Bugün (alıcı)</th><th>Durum</th><th>Bu saat</th><th>İleti</th><th>Engellenen</th><th>Son 7 gün</th></tr></thead><tbody>
-{% for r in rows %}<tr><td>{% if key == "domain" %}<a class="strong" href="/mail/{{ r.domain }}">{{ r.domain }}</a>{% else %}<a class="strong" href="/mailsrv/logs?q={{ r.box|urlencode }}">{{ r.box }}</a>{% endif %}</td>
+{% for r in rows %}<tr><td class="addr">{% if key == "domain" %}<a class="strong" href="/mail/{{ r.domain }}">{{ r.domain }}</a>{% else %}<a class="strong" href="/mailsrv/logs?q={{ r.box|urlencode }}">{{ r.box }}</a>{% endif %}</td>
   <td>{{ meter(r.today, r.limit, "alıcı") }}</td><td>{{ level(r) }}</td><td>{{ r.hour }}</td><td>{{ r.msgs }}</td>
   <td>{% if r.blocked %}<span class="badge danger">{{ r.blocked }}</span>{% else %}0{% endif %}</td><td class="muted nowrap">{{ r.week|join(" · ") }}</td></tr>{% endfor %}
 </tbody></table></div>{% endmacro %}

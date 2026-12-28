@@ -26,12 +26,12 @@
   <div class="card-h"><h3>{{ icon("shield") }} fail2ban</h3></div>
   {% if sec.fail2ban is none %}<p class="muted">fail2ban çalışmıyor.</p>
   {% else %}
-  <table class="table compact"><thead><tr><th>Kural</th><th>Şu an başarısız</th><th>Toplam engel</th><th>Engelli IP'ler</th></tr></thead><tbody>
-  {% for jl in sec.fail2ban %}<tr><td><b>{{ jl.name }}</b></td><td>{{ jl.failed }}</td><td>{{ jl.total }}</td>
+  <div class="table-wrap"><table class="table compact"><thead><tr><th>Kural</th><th>Hatalı</th><th>Toplam engel</th><th>Engelli</th></tr></thead><tbody>
+  {% for jl in sec.fail2ban %}<tr><td class="nowrap"><b>{{ jl.name }}</b></td><td>{{ jl.failed }}</td><td>{{ jl.total }}</td>
     <td>{% for ip in jl.banned %}<form method="post" action="/security/unban" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="jail" value="{{ jl.name }}"><input type="hidden" name="ip" value="{{ ip }}">
       <button class="badge danger btnlike" title="Engeli kaldır">{{ ip }} ×</button></form>{% else %}<span class="muted">-</span>{% endfor %}</td></tr>{% endfor %}
-  </tbody></table>
+  </tbody></table></div>
   {% endif %}
   {% if top %}<h4 class="mt">Son 7 günde en çok deneyen IP'ler</h4>
   <table class="table compact"><tbody>{% for t in top %}<tr><td><code>{{ t.ip }}</code></td><td>{{ t.n }} deneme</td><td class="muted">{{ t.last|ago }}</td></tr>{% endfor %}</tbody></table>{% endif %}
@@ -40,12 +40,12 @@
   <div class="card-h"><h3>{{ icon("user") }} Açık oturumlar</h3>
     <form method="post" action="/security/sessions/revoke" data-confirm="Senin dışındaki tüm oturumlar kapatılsın mı?"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="token" value="others">
       <button class="btn ghost sm">Diğerlerini kapat</button></form></div>
-  <table class="table compact"><tbody>
+  <div class="table-wrap"><table class="table compact sess"><tbody>
   {% for x in sessions %}<tr><td><b>{{ x.username }}</b>{% if x.token_hash == me %} <span class="badge info">bu oturum</span>{% endif %}
-      <div class="muted sm ellip">{{ x.ua or "" }}</div></td>
-    <td><code>{{ x.ip or "?" }}</code></td><td class="muted">{{ x.last_seen|ago }}</td>
+      <div class="muted sm ellip ua" title="{{ x.ua or "" }}">{{ x.ua or "" }}</div></td>
+    <td><code>{{ x.ip or "?" }}</code></td><td class="muted nowrap">{{ x.last_seen|ago }}</td>
     <td class="r">{% if x.token_hash != me %}<form method="post" action="/security/sessions/revoke" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="token" value="{{ x.token_hash }}"><button class="btn ghost xs">{{ icon("x") }}</button></form>{% endif %}</td></tr>{% endfor %}
-  </tbody></table>
+  </tbody></table></div>
   {% if sec.ufw %}<details class="mt"><summary>Güvenlik duvarı (ufw)</summary><pre class="log">{{ sec.ufw }}</pre></details>{% endif %}
 </section>
 </div>

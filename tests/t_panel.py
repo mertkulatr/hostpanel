@@ -454,7 +454,7 @@ check("yonetici eklemede sifre sorulur", "err=" in req("POST", "/admins", {"csrf
 loc = post("/admins", {"username": "gecici", "password": "GeciciSifre123", "current": PW})
 code, h, text = get(loc)
 check("yeni yonetici QR", "<svg" in text and "2FA anahtarı" in text)
-aid = re.findall(r'/admins/(\d+)/delete" class="inline" data-confirm="gecici', text)
+aid = re.findall(r'/admins/(\d+)/delete" class="row end" data-confirm="gecici', text)
 if aid:
     dbx("INSERT INTO admin_keys(admin_id, name, cred_id, cred, rp_id) VALUES(?, 'g', 'ab', x'00', 'x')", aid[0])
 post(f"/admins/{aid[0]}/delete", {"current": PW}) if aid else check("gecici admin id", False)

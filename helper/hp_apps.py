@@ -117,16 +117,23 @@ def _wp_job(job, d, title, admin, email, pw):
     # form stdin'den gider: komut satirindaki sifreyi sunucudaki baska kullanicilar gorebilirdi
     form = urlencode({"weblog_title": title, "user_name": admin, "admin_password": pw, "admin_password2": pw,
                       "pw_weak": "1", "admin_email": email, "blog_public": "1", "language": ""})
-    rc, out = run(["curl", "-sk", "-m", "120", "--resolve", f"{d}:{port}:127.0.0.1",
-                   "-o", "/dev/null", "-w", "%{http_code}", "--data-binary", "@-",
-                   f"{url}/wp-admin/install.php?step=2"], timeout=150, input=form)
     ok = False
-    if rc == 0 and out.strip() == "200":
-        try:
-            n = hp_db.load_sql(db["name"], db["user"], io.BytesIO(b"SELECT COUNT(*) FROM `wp_users`;\n")).strip()
-            ok = n.isdigit() and int(n) >= 1
-        except HelperError:
-            ok = False
+    for i in range(3):
+        # Başka bir site açılırken PHP yeniden yüklenirse istek yarıda kesilebilir; WordPress eksik kurulumu kaldığı yerden tamamlar
+        if i:
+            time.sleep(2)
+        rc, out = run(["curl", "-sk", "-m", "120", "--resolve", f"{d}:{port}:127.0.0.1",
+                       "-o", "/dev/null", "-w", "%{http_code}", "--data-binary", "@-",
+                       f"{url}/wp-admin/install.php?step=2"], timeout=150, input=form)
+        if rc == 0 and out.strip() == "200":
+            try:
+                n = hp_db.load_sql(db["name"], db["user"], io.BytesIO(b"SELECT COUNT(*) FROM `wp_users`;\n")).strip()
+                ok = n.isdigit() and int(n) >= 1
+            except HelperError:
+                ok = False
+        if ok:
+            break
+        job.log(f"Kurulum istegi tamamlanamadi (HTTP {out.strip()[-60:]}), deneme {i + 1}/3")
     if ok:
         job.log(f"Kurulum tamam. Yonetim: {url}/wp-admin/  Kullanici: {admin}")
     else:

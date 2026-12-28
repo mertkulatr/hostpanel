@@ -9,7 +9,7 @@
   {% for r in rows %}<tr><td><b>{{ r.username }}</b>{% if r.id == me_id %} <span class="badge info">sen</span>{% endif %}</td>
     <td class="muted">{{ r.created|dt }}</td><td class="muted">{{ r.last_login|dt }}</td>
     <td class="muted">{{ r["keys"] or "yok" }}{% if r.key_required and r["keys"] %} <span class="badge ok">zorunlu</span>{% endif %}</td>
-    <td class="r">{% if r.id != me_id %}<form method="post" action="/admins/{{ r.id }}/delete" class="inline" data-confirm="{{ r.username }} silinsin mi?"><input type="hidden" name="csrf" value="{{ csrf }}"><input name="current" type="password" placeholder="Kendi şifren" aria-label="Kendi şifren" autocomplete="current-password" required><button class="btn ghost xs" aria-label="{{ r.username }} sil">{{ icon("trash") }}</button></form>{% endif %}</td></tr>{% endfor %}
+    <td class="r">{% if r.id != me_id %}<form method="post" action="/admins/{{ r.id }}/delete" class="row end" data-confirm="{{ r.username }} silinsin mi?"><input type="hidden" name="csrf" value="{{ csrf }}"><input name="current" type="password" placeholder="Kendi şifren" aria-label="Kendi şifren" autocomplete="current-password" required><button class="btn ghost xs" aria-label="{{ r.username }} sil">{{ icon("trash") }}</button></form>{% endif %}</td></tr>{% endfor %}
   </tbody></table>
 </section>
 <section class="card">
