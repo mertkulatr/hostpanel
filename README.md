@@ -159,6 +159,9 @@ nginx :443 ─► uvicorn 127.0.0.1:8000  (app/, kullanıcı: hostpanel, yetkisi
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.13.1 (2026-12-28)
+- "Her girişte anahtar iste" tek anahtarla da açılabilir; bunun için kullanılmamış kurtarma kodu gerekir.
+
 ### 2.13.0 (2026-12-28) — güvenlik anahtarı
 - Yöneticiler **Hesabım > Güvenlik anahtarları** bölümünden FIDO2 USB anahtar veya Windows Hello ekleyebilir. İsteğe bağlıdır;
   anahtar eklemeyen hesapların girişi değişmez.

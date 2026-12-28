@@ -17,7 +17,6 @@ from core import PANEL_DOMAIN, q, token_hash
 COOKIE = "hp_key"
 PENDING_TTL = 300
 MAX_KEYS = 10
-MIN_REQUIRED = 2
 
 
 class KeyFail(Exception):
@@ -57,6 +56,11 @@ def listing(admin_id):
 def usable(admin_id):
     """Panelin şu anki adresinde çalışan anahtarlar (adres değişince eski anahtarlar kullanılamaz)."""
     return q("SELECT * FROM admin_keys WHERE admin_id = ? AND rp_id = ? ORDER BY id", (admin_id, rp_id()))
+
+
+def can_require(count, recovery):
+    """Zorunluluk için yedek yol şart: ikinci anahtar ya da kullanılmamış kurtarma kodu."""
+    return count >= 2 or (count == 1 and bool(json.loads(recovery or "[]")))
 
 
 def forget(admin_id):

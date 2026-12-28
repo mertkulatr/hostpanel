@@ -145,9 +145,9 @@ def key_delete(request: Request, kid: int, csrf: str = Form(""), current: str = 
     err = confirm_password(request, u, current)
     if err:
         return redirect("/account", err=err)
-    me = q("SELECT key_required FROM admins WHERE id = ?", (u["admin_id"],), one=True)
+    me = q("SELECT key_required, recovery FROM admins WHERE id = ?", (u["admin_id"],), one=True)
     if me["key_required"] and row["rp_id"] == seckeys.rp_id() and \
-            len(seckeys.usable(u["admin_id"])) <= seckeys.MIN_REQUIRED:
+            not seckeys.can_require(len(seckeys.usable(u["admin_id"])) - 1, me["recovery"]):
         return redirect("/account", err="Her girişte anahtar isteniyor; önce bu ayarı kapat ya da başka bir anahtar ekle")
     q("DELETE FROM admin_keys WHERE id = ? AND admin_id = ?", (kid, u["admin_id"]))
     audit(u["username"], request, "key_delete", row["name"])
@@ -160,8 +160,10 @@ def key_require(request: Request, csrf: str = Form(""), current: str = Form(""),
     err = confirm_password(request, u, current)
     if err:
         return redirect("/account", err=err)
-    if on == "1" and len(seckeys.usable(u["admin_id"])) < seckeys.MIN_REQUIRED:
-        return redirect("/account", err="Önce en az iki anahtar ekle; biri kaybolursa diğeriyle girersin")
+    me = q("SELECT recovery FROM admins WHERE id = ?", (u["admin_id"],), one=True)
+    if on == "1" and not seckeys.can_require(len(seckeys.usable(u["admin_id"])), me["recovery"]):
+        return redirect("/account", err="Önce kurtarma kodu oluştur ya da ikinci bir anahtar ekle; "
+                        "anahtarın kaybolursa onunla girersin")
     q("UPDATE admins SET key_required = ? WHERE id = ?", (1 if on == "1" else 0, u["admin_id"]))
     audit(u["username"], request, "key_require", "açık" if on == "1" else "kapalı")
     return redirect("/account", ok="Artık her girişte güvenlik anahtarı istenir" if on == "1"

@@ -104,7 +104,8 @@ def account(request: Request):
     left = len(json.loads(me["recovery"])) if me["recovery"] else None
     return render(request, "account.html", u, me=me, pending=pending, recovery_left=left,
                   keys_on=seckeys.available(), keys=seckeys.listing(u["admin_id"]), key_rp=seckeys.rp_id(),
-                  keys_ok=len(seckeys.usable(u["admin_id"])), keys_min=seckeys.MIN_REQUIRED)
+                  keys_ok=len(seckeys.usable(u["admin_id"])),
+                  can_require=seckeys.can_require(len(seckeys.usable(u["admin_id"])), me["recovery"]))
 
 
 @router.post("/account/theme")

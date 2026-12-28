@@ -70,12 +70,12 @@
   {% else %}<p class="hint">Güvenlik anahtarı desteği bu sunucuda hazır değil; paneli yeniden güncelle.</p>{% endif %}
   {% if keys_ok or me.key_required %}
   <h4>Girişte anahtar</h4>
-  <p>{% if me.key_required %}Şifre ve 2FA kodundan sonra anahtar da istenir.{% else %}Zorunlu değil: 2FA kodunla ya da kodu boş bırakıp anahtarınla girebilirsin.{% endif %}</p>
-  {% if me.key_required or keys_ok >= keys_min %}
+  <p>{% if me.key_required %}Şifre ve 2FA kodundan sonra anahtar da istenir.{% else %}Şu an <b>zorunlu değil</b>: girişte 2FA kodunu yazarsan anahtar sorulmaz, kodu boş bırakırsan anahtar sorulur. Şifre ve koddan sonra anahtarın da sorulması için aşağıdan zorunlu yap.{% endif %}</p>
+  {% if me.key_required or can_require %}
   <form method="post" action="/account/keys/require" class="row"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="on" value="{{ '0' if me.key_required else '1' }}">
     <input name="current" type="password" placeholder="Mevcut şifre" aria-label="Mevcut şifre" autocomplete="current-password" required><button class="btn">{{ "Zorunluluğu kaldır" if me.key_required else "Her girişte anahtar iste" }}</button></form>
-  {% if recovery_left is none or recovery_left == 0 %}<p class="hint">Önce kurtarma kodu oluşturman önerilir: anahtarların yanında değilken yalnızca onlarla girebilirsin.</p>{% endif %}
-  {% else %}<p class="hint">Her girişte zorunlu yapmak için en az {{ keys_min }} anahtar gerekir; biri kaybolursa diğeriyle girersin.</p>{% endif %}
+  {% if not recovery_left %}<p class="hint">Kurtarma kodu da oluşturman önerilir: anahtarların yanında değilken yalnızca onlarla girebilirsin.</p>{% endif %}
+  {% else %}<div class="alert warn">{{ icon("alert") }}<span>Zorunlu yapabilmek için önce aşağıdan <b>kurtarma kodu oluştur</b> ya da ikinci bir anahtar ekle. Anahtarın kaybolursa panele onunla girersin.</span></div>{% endif %}
   {% endif %}
 </section>
 {% endif %}
