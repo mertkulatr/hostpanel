@@ -29,8 +29,14 @@ def mail_page(request: Request):
     # normal müşteri: tek e-posta alan adı varsa doğrudan yönetim sayfası açılır
     if u["role"] == "customer" and len(domains) == 1 and not request.query_params.get("err"):
         return redirect(f"/mail/{mdom(domains[0]['domain'])}")
+    opts = None
+    if not status.get("backend") and A.is_admin(u):
+        try:
+            opts = call("mail_options")
+        except (RuntimeError, OSError) as e:
+            return render(request, "mail.html", u, ms={}, domains=[], suggest=[], err=str(e))
     pkg = A.summary(A.get(u["admin_id"])) if not A.is_admin(u) else None
-    return render(request, "mail.html", u, ms=status, domains=domains, pkg=pkg,
+    return render(request, "mail.html", u, ms=status, domains=domains, pkg=pkg, o=opts, tab="domains",
                   suggest=[s for s in sites if s not in have])
 
 
@@ -65,7 +71,7 @@ def mail_domain(request: Request, domain: str):
     try:
         doms = {x["domain"]: x for x in call("mail_domains")}
         if d not in doms:
-            return redirect("/mail", err=f"{d} mailcow'da bulunamadı")
+            return redirect("/mail", err=f"{d} e-posta alan adları arasında yok")
         boxes = call("mail_mailboxes", domain=d)
         aliases = call("mail_aliases", domain=d)
         dns = call("mail_dns", domain=d)
@@ -77,12 +83,28 @@ def mail_domain(request: Request, domain: str):
                   aliases=aliases, dns=dns, ms=status, cap=A.box_cap(A.get(o)) if o else 0)
 
 
+@router.get("/mail/{domain}/log")
+def domain_log(request: Request, domain: str):
+    """Alan adının posta kayıtları; müşteri yalnızca kendi alan adını görür (core.authorize)."""
+    from routes.mailsrv import HOURS, STATUS, log_args
+    u = need(request)
+    d = mdom(domain)
+    f = log_args(request)
+    try:
+        lg = call("mail_log", domain=d, limit=300, **f)
+    except (RuntimeError, OSError) as e:
+        return redirect(f"/mail/{d}", err=str(e))
+    return render(request, "mail_log.html", u, d=d, lg=lg, f=f, STATUS=STATUS, HOURS=HOURS)
+
+
 @router.post("/mail/{domain}/edit")
 def domain_edit(request: Request, domain: str, csrf: str = Form(""), mailboxes: int = Form(10),
                 quota_mb: int = Form(10240), def_quota_mb: int = Form(2048),
-                active: str = Form("")):
+                active: str = Form(""), daily_limit: str = Form("")):
     u = need(request, csrf)
     d = mdom(domain)
+    # gönderim sınırını yalnızca sunucu yöneticisi değiştirebilir
+    extra = {"daily_limit": daily_limit.strip()} if daily_limit.strip() and A.is_admin(u) else {}
     if A.owner("maildomain", d) is not None:
         # müşteriye ait: kota ve kutu sayısı hesabın payından düşülür
         try:
@@ -92,10 +114,10 @@ def domain_edit(request: Request, domain: str, csrf: str = Form(""), mailboxes: 
         return act(request, u, "mail_domain_edit", d, "Alan adı ayarları kaydedildi", f"/mail/{d}",
                    domain=d, def_quota_mb=min(def_quota_mb, quota_mb,
                                               A.box_cap(A.get(A.owner("maildomain", d))) or quota_mb),
-                   active=(active == "1"))
+                   active=(active == "1"), **extra)
     return act(request, u, "mail_domain_edit", d, "Alan adı ayarları kaydedildi", f"/mail/{d}",
                domain=d, mailboxes=mailboxes, quota_mb=quota_mb, def_quota_mb=def_quota_mb,
-               active=(active == "1"))
+               active=(active == "1"), **extra)
 
 
 @router.post("/mail/{domain}/delete")
@@ -119,7 +141,7 @@ def box_add(request: Request, domain: str, csrf: str = Form(""), local_part: str
     u = need(request, csrf)
     d = mdom(domain)
     import secrets
-    pw = password or secrets.token_urlsafe(12)
+    pw = password or secrets.token_urlsafe(12) + "7x"  # harf ve rakam kuralını hep karşılar
     try:
         o = A.owner("maildomain", d)
         if o:
@@ -129,27 +151,30 @@ def box_add(request: Request, domain: str, csrf: str = Form(""), local_part: str
         audit(u["username"], request, "mail_mailbox_add", r["username"])
     except (A.AccountError, RuntimeError, OSError) as e:
         return redirect(f"/mail/{d}", err=str(e))
+    st = _status()
     sid = put_secret(u, {"title": "Posta kutusu oluşturuldu", "items": [
-        ("E-posta", r["username"]), ("Şifre", pw), ("IMAP", f"{_host()}:993 (SSL)"),
-        ("SMTP", f"{_host()}:465 (SSL) veya 587 (STARTTLS)"),
-        ("Webmail", f"https://{_host()}/SOGo/")]})
+        ("E-posta", r["username"]), ("Şifre", pw), ("IMAP", f"{st.get('hostname', '')}:993 (SSL)"),
+        ("SMTP", f"{st.get('hostname', '')}:465 (SSL) veya 587 (STARTTLS)"),
+        ("Webmail", st.get("webmail", ""))]})
     return redirect(f"/mail/{d}", ok=f"{r['username']} oluşturuldu", secret=sid)
 
 
-def _host():
+def _status():
     try:
-        return call("mail_status").get("hostname", "")
+        return call("mail_status")
     except (RuntimeError, OSError):
-        return ""
+        return {}
 
 
 @router.post("/mail/{domain}/mailboxes/edit")
 def box_edit(request: Request, domain: str, csrf: str = Form(""), username: str = Form(""),
              password: str = Form(""), quota_mb: str = Form(""), name: str = Form(""),
-             active: str = Form("")):
+             active: str = Form(""), daily_limit: str = Form("")):
     u = need(request, csrf)
     d = mdom(domain)
     params = {"username": username, "active": active == "1", "name": name, "domain": d}
+    if daily_limit.strip() and A.is_admin(u):
+        params["daily_limit"] = daily_limit.strip()
     if password:
         params["password"] = password
     if quota_mb.strip():

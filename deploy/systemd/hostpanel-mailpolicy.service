@@ -1,0 +1,42 @@
+[Unit]
+Description=Hostpanel e-posta gonderim siniri
+Before=postfix.service
+
+[Service]
+User=hpmail
+Group=hpmail
+ExecStartPre=+/usr/bin/install -d -o hpmail -g postfix -m 0750 /run/hostpanel-mail
+ExecStart=/usr/bin/python3 -I /opt/hostpanel/mail/policy.py
+StateDirectory=hostpanel-mail
+StateDirectoryMode=0700
+Restart=always
+RestartSec=2
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=-/run/hostpanel-mail
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+ProtectProc=invisible
+ProtectClock=yes
+ProtectHostname=yes
+ProtectControlGroups=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

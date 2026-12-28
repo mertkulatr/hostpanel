@@ -1,0 +1,34 @@
+{% from "_macros.html" import icon %}
+<div class="grid two">
+<section class="card">
+  <div class="card-h"><h3>{{ icon("mail") }} Hostpanel e-posta</h3><span class="badge ok">önerilen</span></div>
+  <p>Panelin kendi e-posta sistemi. Hafiftir, birkaç dakikada kurulur ve tamamı bu panelden yönetilir.</p>
+  <ul class="list"><li>Bizim yazdığımız webmail: klasör, arama, ekler, imza, otomatik yanıt, süzgeç, yönlendirme</li>
+    <li>Kutu ve alan adı başına günlük gönderim sınırı, sınıra yaklaşanların listesi</li>
+    <li>Kim kime ne gönderdi, teslim edildi mi: posta kayıtları ve bekleyen ileti kuyruğu</li>
+    <li>Spam süzgeci, DKIM, SSL, kaba kuvvet koruması</li>
+    <li>Bellek: yaklaşık 300 MB</li></ul>
+  {% if o.own_data %}<div class="alert info">{{ icon("check") }}<span>Önceki kurulumun kutuları duruyor; kurunca geri gelir.</span></div>{% endif %}
+  <form method="post" action="/mailsrv/install" data-confirm="Hostpanel e-posta sistemi kurulsun mu?"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="system" value="own">
+    <label class="field"><span>E-posta sunucusunun adı</span><input name="host" required value="{{ o.suggest }}" placeholder="mail.ornek.com" autocomplete="off"></label>
+    <button class="btn primary">{{ icon("download") }} Bunu kur</button></form>
+</section>
+<section class="card">
+  <div class="card-h"><h3>{{ icon("server") }} mailcow</h3></div>
+  <p>Yaygın kullanılan, Docker üzerinde çalışan açık kaynaklı e-posta paketi. Özellikleri daha çok, kaynağı daha fazla kullanır.</p>
+  <ul class="list"><li>SOGo webmail, takvim, kişiler ve telefon eşitleme (ActiveSync)</li>
+    <li>Alan adı, kutu, yönlendirme ve DKIM yine bu panelden yönetilir</li>
+    <li>Kayıtlar ve gönderim sınırları mailcow'un kendi yönetim ekranındadır</li>
+    <li>Bellek: en az 3 GB, önerilen 6 GB · Disk: en az 20 GB boş</li></ul>
+  <p class="muted">Bu sunucu: {{ o.ram|size }} bellek ({{ o.ram_free|size }} boş), {{ o.disk_free|size }} boş disk.</p>
+  {% set short = o.ram < o.cow_ram * 0.93 or o.disk_free < o.cow_disk %}
+  {% if o.cow_present %}<div class="alert info">{{ icon("check") }}<span>Sunucuda durdurulmuş bir mailcow var; kutularıyla birlikte yeniden açılır.</span></div>
+  {% elif short %}<div class="alert warn">{{ icon("alert") }}<span>Bu sunucunun belleği veya diski mailcow için yetersiz.</span></div>
+  {% elif o.ram < 6 * 1024 ** 3 %}<div class="alert warn">{{ icon("alert") }}<span>Bellek önerilenin altında; virüs taraması kapalı kurulur.</span></div>{% endif %}
+  <form method="post" action="/mailsrv/install" data-confirm="mailcow kurulsun mu? Birkaç GB indirilir."><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="system" value="mailcow">
+    <label class="field"><span>E-posta sunucusunun adı</span><input name="host" {% if not o.cow_present %}required{% endif %} value="{{ o.suggest }}" placeholder="mail.ornek.com" autocomplete="off"></label>
+    <button class="btn"{% if short and not o.cow_present %} disabled{% endif %}>{{ icon("download") }} {{ "Yeniden aç" if o.cow_present else "Bunu kur" }}</button></form>
+</section>
+</div>
+<p class="hint">Yazdığın adın DNS'te bu sunucuyu göstermesi gerekir; SSL sertifikası bu ada alınır. İki sistem aynı portları kullandığı için aynı anda yalnızca biri çalışır.</p>
+{% if o.busy %}<div class="alert warn">{{ icon("alert") }}<span>Şu e-posta portları dolu: {% for p, n in o.busy.items() %}{{ p }} ({{ n }}){% if not loop.last %}, {% endif %}{% endfor %}. Kurmadan önce o programı durdurman gerekir.</span></div>{% endif %}

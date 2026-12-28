@@ -8,6 +8,7 @@ eder. Her işlem modüllerdeki ACTIONS tablosunda tanımlıdır:
 """
 import json
 import os
+import pwd
 import shutil
 import socket
 import socketserver
@@ -41,6 +42,7 @@ ACTIONS["ping"] = (lambda p: {"pong": True, "actions": len(ACTIONS)}, "free")
 
 
 def dispatch(req):
+    """Panel ve root için bütün işlemler."""
     name = req.get("action")
     spec = ACTIONS.get(name)
     if not spec:
@@ -55,20 +57,37 @@ def dispatch(req):
     return fn(params)
 
 
+def dispatch_webmail(req):
+    """Webmail servisi (hpwebmail) yalnızca bu iki işlemi yapabilir."""
+    fn = hp_mail.own.WEBMAIL_ACTIONS.get(req.get("action"))
+    params = req.get("params") or {}
+    if not fn or not isinstance(params, dict):
+        raise HelperError("bilinmeyen islem")
+    return fn(params)
+
+
 class Handler(socketserver.StreamRequestHandler):
+    max_req = MAX_REQ
+
+    def allowed(self, uid):
+        return uid in ALLOWED_UIDS
+
+    def act(self, req):
+        return dispatch(req)
+
     def handle(self):
         self.request.settimeout(300)
         pid, uid, gid = struct.unpack(
             "3i", self.request.getsockopt(
                 socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")))
-        if uid not in ALLOWED_UIDS:
+        if not self.allowed(uid):
             return
         try:
-            line = self.rfile.readline(MAX_REQ + 1)
-            if len(line) > MAX_REQ:
+            line = self.rfile.readline(self.max_req + 1)
+            if len(line) > self.max_req:
                 raise HelperError("istek cok buyuk")
             req = json.loads(line)
-            resp = {"ok": True, "data": dispatch(req)}
+            resp = {"ok": True, "data": self.act(req)}
         except HelperError as e:
             resp = {"ok": False, "error": str(e)}
         except (ValueError, KeyError, TypeError) as e:
@@ -81,6 +100,19 @@ class Handler(socketserver.StreamRequestHandler):
             self.wfile.write((json.dumps(resp) + "\n").encode())
         except (BrokenPipeError, ConnectionResetError, socket.timeout):
             pass
+
+
+class WebmailHandler(Handler):
+    max_req = 16384
+
+    def allowed(self, uid):
+        try:
+            return uid in (0, pwd.getpwnam("hpwebmail").pw_uid)
+        except KeyError:
+            return uid == 0
+
+    def act(self, req):
+        return dispatch_webmail(req)
 
 
 class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
@@ -124,6 +156,31 @@ def migrate():
         time.sleep(10)
 
 
+def serve_webmail():
+    """Webmail soketi; hpwebmail kullanıcısı e-posta sistemi kurulunca oluşur, o yüzden grubu sonradan verilir."""
+    path = os.environ.get("HP_WEBMAIL_SOCK", "/run/hostpanel/webmail.sock")
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
+    old = os.umask(0o177)
+    try:
+        srv = Server(path, WebmailHandler)
+    finally:
+        os.umask(old)
+
+    def grant():
+        while True:
+            try:
+                shutil.chown(path, "root", "hpwebmail")
+                os.chmod(path, 0o660)
+                return
+            except (LookupError, OSError):
+                time.sleep(5)
+    threading.Thread(target=grant, daemon=True).start()
+    threading.Thread(target=srv.serve_forever, daemon=True, name="webmail").start()
+
+
 def main():
     global ALLOWED_UIDS
     ALLOWED_UIDS = {0, panel_uid()}
@@ -151,6 +208,9 @@ def main():
         threading.Thread(target=hp_notify.loop, daemon=True, name="notify").start()
     if os.environ.get("HP_QUOTA_LOOP", "1") == "1":
         threading.Thread(target=hp_quota.loop, daemon=True, name="quota").start()
+        threading.Thread(target=hp_mail.watch_loop, daemon=True, name="mail").start()
+    if "HP_WEBMAIL_SOCK" in os.environ or os.environ.get("HP_MIGRATE", "1") == "1":
+        serve_webmail()
     if os.environ.get("HP_METRICS_LOOP", "1") == "1":
         threading.Thread(target=hp_metrics.loop, daemon=True, name="metrics").start()
     print(f"hostpanel-helper hazir, {len(ACTIONS)} islem", flush=True)

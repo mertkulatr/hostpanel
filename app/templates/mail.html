@@ -2,11 +2,14 @@
 {% from "_macros.html" import icon %}
 {% block title %}E-posta{% endblock %}
 {% block crumb %}E-posta{% endblock %}
-{% block actions %}{% if ms.installed and ms.hostname %}<a class="btn ghost sm" href="https://{{ ms.hostname }}/SOGo/" target="_blank" rel="noopener">{{ icon("mail") }} Webmail</a>
-<a class="btn ghost sm" href="https://{{ ms.hostname }}/admin" target="_blank" rel="noopener">{{ icon("external") }} mailcow</a>{% endif %}{% endblock %}
+{% block actions %}{% if ms.configured and ms.webmail %}<a class="btn ghost sm" href="{{ ms.webmail }}" target="_blank" rel="noopener">{{ icon("mail") }} Webmail</a>{% endif %}
+{% if ms.backend == "mailcow" and role == "admin" %}<a class="btn ghost sm" href="https://{{ ms.hostname }}/admin" target="_blank" rel="noopener">{{ icon("external") }} mailcow</a>{% endif %}{% endblock %}
 {% block body %}
-{% if not ms.installed %}
-<div class="alert warn">{{ icon("alert") }}<span>mailcow kurulu değil.</span></div>
+{% if ms.backend %}{% include "_mailtabs.html" %}{% endif %}
+{% if not ms.backend %}
+{% if role == "admin" and o %}<div class="card"><h3>{{ icon("mail") }} E-posta sistemini seç</h3><p class="muted">Sunucuda henüz e-posta sistemi yok. İkisinden birini seç; kurulumu panel yapar.</p></div>
+{% include "_mailchoice.html" %}
+{% else %}<div class="alert warn">{{ icon("alert") }}<span>Bu sunucuda e-posta hizmeti henüz açılmamış.</span></div>{% endif %}
 {% elif not ms.configured %}
 <section class="card">
   <div class="card-h"><h3>{{ icon("mail") }} E-posta yönetimini etkinleştir</h3></div>
@@ -17,11 +20,11 @@
   <form method="post" action="/mail/setup"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn primary">{{ icon("key") }} API'yi etkinleştir</button></form>
 </section>
 {% elif not ms.ok %}
-<div class="alert err">{{ icon("alert") }}<span>mailcow API'sine ulaşılamıyor: {{ ms.error }}</span></div>
-<form method="post" action="/mail/setup"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">{{ icon("refresh") }} Yeniden yapılandır</button></form>
+<div class="alert err">{{ icon("alert") }}<span>{{ "mailcow API'sine ulaşılamıyor" if ms.backend == "mailcow" else "E-posta sistemi çalışmıyor" }}: {{ ms.error }}</span></div>
+{% if ms.backend == "mailcow" %}<form method="post" action="/mail/setup"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">{{ icon("refresh") }} Yeniden yapılandır</button></form>{% endif %}
 {% else %}
 <section class="card">
-  <div class="card-h"><h3>{{ icon("mail") }} E-posta alan adları <span class="count">{{ domains|length }}</span></h3><span class="muted">mailcow {{ ms.version }}</span></div>
+  <div class="card-h"><h3>{{ icon("mail") }} E-posta alan adları <span class="count">{{ domains|length }}</span></h3><span class="muted">{{ "mailcow " ~ ms.version if ms.backend == "mailcow" else "Hostpanel e-posta" }}</span></div>
   {% if domains %}
   <div class="table-wrap"><table class="table"><thead><tr><th>Alan adı</th><th>Posta kutusu</th><th>Yönlendirme</th><th>Kota kullanımı</th><th>Durum</th></tr></thead><tbody>
   {% for x in domains %}<tr>

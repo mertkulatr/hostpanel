@@ -28,7 +28,7 @@ PATH_RE = re.compile(r"[A-Za-z0-9._/-]{0,200}")
 BUCKET_RE = re.compile(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]")
 KEYID_RE = re.compile(r"[A-Za-z0-9/+=._-]{4,256}")
 URL_RE = re.compile(r"https?://[A-Za-z0-9.-]+(:\d+)?/?")
-REMOTE_FILE_RE = re.compile(r"([a-z0-9.-]{4,253}|_panel)/[A-Za-z0-9._-]{1,120}\.tar\.gz")
+REMOTE_FILE_RE = re.compile(r"([a-z0-9.-]{4,253}|_panel|_mail)/[A-Za-z0-9._-]{1,120}\.tar\.gz")
 PROVIDERS = {"AWS": "Amazon S3", "Cloudflare": "Cloudflare R2", "Wasabi": "Wasabi",
              "Other": "Diğer S3 uyumlu (Backblaze B2, MinIO, Hetzner...)"}
 SKIP_DIRS = ("_deploy", "_system", "_deleted")

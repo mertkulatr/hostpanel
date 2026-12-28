@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+{% block title %}E-posta sunucusu{% endblock %}
+{% block crumb %}<a href="/mail">E-posta</a> <span class="sep">/</span> <b>Sunucu</b>{% endblock %}
+{% block body %}
+{% include "_mailtabs.html" %}
+{% block mail %}{% endblock %}
+{% endblock %}

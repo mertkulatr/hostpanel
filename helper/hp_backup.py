@@ -305,6 +305,12 @@ def _scheduled(job):
             failed.append(st["domain"])
             job.log(f"{st['domain']}: HATA {e}")
     panel_backup(job)
+    try:
+        import hp_mail
+        hp_mail.nightly_backup(job, BACKUP_DIR)
+    except Exception as e:  # noqa: BLE001 - e-posta yedeği hatası diğerlerini durdurmasın
+        failed.append("e-posta")
+        job.log(f"E-posta yedeği HATA: {e}")
     import hp_notify
     import hp_remote
     remote = None

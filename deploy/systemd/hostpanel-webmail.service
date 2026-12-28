@@ -1,0 +1,45 @@
+[Unit]
+Description=Hostpanel webmail
+After=network.target hostpanel-helper.service
+
+[Service]
+User=hpwebmail
+Group=hpwebmail
+WorkingDirectory=/opt/hostpanel/mail/webmail
+ExecStartPre=+/usr/bin/install -d -o hpwebmail -g www-data -m 0750 /run/hostpanel-webmail
+ExecStart=/opt/hostpanel/venv/bin/uvicorn main:app --uds /run/hostpanel-webmail/web.sock --proxy-headers --forwarded-allow-ips=* --no-server-header --no-access-log
+StateDirectory=hostpanel-webmail
+StateDirectoryMode=0700
+Restart=always
+RestartSec=2
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=-/run/hostpanel-webmail
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProtectClock=yes
+ProtectHostname=yes
+ProtectControlGroups=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+# yalnizca bu sunucudaki IMAP / SMTP / sieve
+IPAddressDeny=any
+IPAddressAllow=127.0.0.1
+
+[Install]
+WantedBy=multi-user.target

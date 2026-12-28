@@ -38,8 +38,15 @@ up() {
   find $T -name __pycache__ -prune -exec rm -rf {} +
   chmod -R u=rwX,go=rX $T
   mkdir -p $L/conf && chmod 700 $L
+  cp -r $SRC/mail $T/mail; chmod -R u=rwX,go=rX $T/mail
+  # e-posta sistemi yalnızca dosya üretir (HP_MAIL_ROOT), gerçek postfix/dovecot'a dokunmaz
+  export HP_MAIL_ROOT=$L/mailroot; mkdir -p $HP_MAIL_ROOT
+  if [ $I = accounts ] || [ $I = mail ]; then
+    echo '{"backend":"own"}' > $L/conf/mail-backend.json
+    echo '{"active":true,"host":"mail.hptest.invalid"}' > $L/conf/mail-own.json
+  fi
   # ayrı yapılandırma dizini: testler canlı bildirim/uzak yedek ayarlarına dokunmaz
-  HP_JOBS=$L/jobs.json HP_MIGRATE=0 HP_NOTIFY_LOOP=0 HP_QUOTA_LOOP=0 HP_REMOTE_TEST_LOCAL=1 \
+  HP_JOBS=$L/jobs.json HP_MIGRATE=0 HP_NOTIFY_LOOP=0 HP_QUOTA_LOOP=0 HP_REMOTE_TEST_LOCAL=1 HP_WEBMAIL_SOCK=$HP_SOCK.webmail \
     HP_UPDATE_UNIT=hostpanel-update-test-$I HP_UPDATE_LOG=$L/update.log \
     nohup python3 $T/helper.py > $L/helper.log 2>&1 < /dev/null &
   sqlite3 /opt/hostpanel/data/panel.db ".backup '$HP_TEST_DB'"
@@ -63,7 +70,7 @@ EOF
 
 down() {
   pkill -f "^python3 $T/helper.py"; pkill -f "uvicorn main:app --app-dir $T/app"; sleep 0.5
-  rm -rf $T $HP_TEST_DB $HP_TEST_DB-journal $HP_SOCK $L
+  rm -rf $T $HP_TEST_DB $HP_TEST_DB-journal $HP_SOCK $HP_SOCK.webmail $L
   for d in $DOMS; do
     rm -rf /var/backups/hostpanel/$d.invalid /var/backups/hostpanel/_deleted/$d.invalid-*
     rm -f /var/log/nginx/$d.invalid.*

@@ -34,6 +34,7 @@ EVENTS = {
     "service": "Bir servis durduğunda",
     "backup": "Otomatik veya uzak yedek başarısız olduğunda",
     "quota": "Bir site disk kotasına yaklaştığında veya dolduğunda (site sahibine de gider)",
+    "mail": "Bir posta kutusu veya alan adı günlük gönderim sınırına yaklaştığında",
     "update": "Yeni Hostpanel sürümü çıktığında",
     "login": "Panele her giriş yapıldığında",
 }

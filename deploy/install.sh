@@ -154,9 +154,10 @@ fi
 say "4/8 Panel kodu ve Python ortamı"
 rsync -a --delete --exclude '__pycache__' --exclude '*.pyc' "$SRC/app/" "$DST/app/"
 rsync -a --delete --exclude '__pycache__' --exclude '*.pyc' "$SRC/helper/" "$DST/helper/"
-chown -R root:root "$DST/app" "$DST/helper"
-find "$DST/app" "$DST/helper" -type d -exec chmod 755 {} +
-find "$DST/app" "$DST/helper" -type f -exec chmod 644 {} +
+rsync -a --delete --exclude '__pycache__' --exclude '*.pyc' "$SRC/mail/" "$DST/mail/"
+chown -R root:root "$DST/app" "$DST/helper" "$DST/mail"
+find "$DST/app" "$DST/helper" "$DST/mail" -type d -exec chmod 755 {} +
+find "$DST/app" "$DST/helper" "$DST/mail" -type f -exec chmod 644 {} +
 [ -x "$DST/venv/bin/python" ] || python3 -m venv "$DST/venv"
 "$DST/venv/bin/pip" install -q --upgrade pip >/dev/null 2>&1 || true
 # Python 3.11+: test edilmiş sabit sürümler; 3.10 (Ubuntu 22.04): uyumlu esnek sürümler
@@ -171,7 +172,7 @@ fi
 chown -R root:root "$DST/venv"
 
 say "5/8 systemd servisleri"
-for u in hostpanel-helper.service hostpanel.service hostpanel-backup.service hostpanel-backup.timer; do
+for u in hostpanel-helper.service hostpanel.service hostpanel-backup.service hostpanel-backup.timer hostpanel-mailpolicy.service hostpanel-webmail.service; do
   install -m 644 "$SRC/deploy/systemd/$u" "/etc/systemd/system/$u"
 done
 systemctl daemon-reload

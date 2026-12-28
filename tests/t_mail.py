@@ -1,1 +1,217 @@
-print("ok   (mail testleri henuz yok)")
+"""E-posta sistemi testleri (gerçek servislere dokunmadan): sayfalar, yetki, haritalar, sınır, kayıt, webmail parçaları."""
+import json
+import os
+import re
+import socket
+import sys
+import threading
+import time
+from pathlib import Path
+
+import types
+
+import pyotp
+
+# t_panel.py'nin yalnızca istemci işlevleri (req, check); ilk testten önceki bölümü
+P = types.ModuleType("istemci")
+exec((Path(__file__).parent / "t_panel.py").read_text().split('\ncode, h, c = req("GET", "/")')[0], P.__dict__)
+
+T, ROOT = Path(os.environ["HP_T"]), Path(os.environ["HP_CONF_DIR"]).parent / "mailroot"
+CONF = Path(os.environ["HP_CONF_DIR"])
+D, D2 = "hpposta.invalid", "hpposta2.invalid"
+check, req = P.check, P.req
+
+
+def helper(action, sock=os.environ["HP_SOCK"], **params):
+    with socket.socket(socket.AF_UNIX) as s:
+        s.connect(sock)
+        s.sendall((json.dumps({"action": action, "params": params}) + "\n").encode())
+        r = json.loads(s.makefile().readline())
+    if not r["ok"]:
+        raise RuntimeError(r["error"])
+    return r["data"]
+
+
+def fails(fn, *a, text="", **k):
+    try:
+        fn(*a, **k)
+    except Exception as e:  # noqa: BLE001
+        return text in str(e)
+    return False
+
+
+def post(path, **data):
+    c, h, b = req("GET", "/mail")
+    data["csrf"] = re.search(rb'name="csrf" value="([^"]+)"', b).group(1).decode()
+    c, h, b = req("POST", path, data)
+    import urllib.parse
+    return c, urllib.parse.unquote_plus(h.get("location") or ""), b
+
+
+# ---- giriş ----
+c, h, b = req("GET", "/login")
+m = re.search(rb'name="csrf" value="([^"]+)"', b)
+form = {"username": "tester", "password": "TestSifre12345", "otp": pyotp.TOTP(P.SECRET).now()}
+if m:
+    form["csrf"] = m.group(1).decode()
+c, h, b = req("POST", "/login", form)
+check("giris", c == 303, (c, b[-200:]))
+
+# ---- panel sayfaları ----
+c, h, b = req("GET", "/mail")
+check("e-posta sayfasi (kendi sistemimiz)", c == 200 and "Hostpanel e-posta" in b.decode() and "/mailsrv/usage" in b.decode(), c)
+c, loc, b = post("/mail/domains", domain=D, mailboxes=3, quota_mb=1000, def_quota_mb=200)
+check("alan adi eklendi", c == 303 and "ok=" in loc, loc)
+c, loc, b = post("/mail/domains", domain=D, mailboxes=3, quota_mb=1000, def_quota_mb=200)
+check("ayni alan adi ikinci kez eklenemez", "err=" in loc, loc)
+c, loc, b = post(f"/mail/{D}/mailboxes", local_part="Ali", password="TestSifre12345", quota_mb=200, name="Ali V")
+check("posta kutusu acildi", "ok=ali@" in loc, loc)
+c, loc, b = post(f"/mail/{D}/mailboxes", local_part="veli", quota_mb=200)
+check("sifresiz kutu: otomatik sifre", "ok=veli@" in loc, loc)
+for name, lp in (("bosluk", "a b"), ("iki nokta", "a..b"), ("satir", "a\nb"), ("at", "a@b"), ("ust dizin", "../x")):
+    c, loc, b = post(f"/mail/{D}/mailboxes", local_part=lp, password="TestSifre12345", quota_mb=10)
+    check(f"gecersiz kutu adi reddedildi: {name}", "err=" in loc, loc)
+c, loc, b = post(f"/mail/{D}/mailboxes", local_part="zayif", password="kisa1", quota_mb=10)
+check("zayif sifre reddedildi", "err=" in loc, loc)
+c, loc, b = post(f"/mail/{D}/mailboxes", local_part="buyuk", password="TestSifre12345", quota_mb=900)
+check("alan adi kotasi asilamaz", "err=" in loc, loc)
+c, loc, b = post(f"/mail/{D}/aliases", address="satis", goto=f"ali@{D}, dis@example.com")
+check("yonlendirme eklendi", "ok=" in loc, loc)
+c, loc, b = post(f"/mail/{D}/aliases", address="@" + D, goto=f"veli@{D}")
+check("catch-all eklendi", "ok=" in loc, loc)
+c, loc, b = post(f"/mail/{D}/aliases", address="info@baska.com", goto=f"veli@{D}")
+check("baska alan adina yonlendirme reddedildi", "err=" in loc, loc)
+for path in (f"/mail/{D}", f"/mail/{D}/log", "/mailsrv", "/mailsrv/usage", "/mailsrv/logs?q=x&status=sent&hours=1",
+             "/mailsrv/logs?status=zz&hours=abc", "/mail"):
+    c, h, b = req("GET", path)
+    check(f"sayfa acildi: {path}", c == 200, (c, h.get("location")))
+
+# ---- üretilen haritalar ----
+pf = ROOT / "etc/postfix/hostpanel"
+users = (ROOT / "etc/dovecot/hostpanel/users").read_text()
+check("dovecot kullanicilari", f"ali@{D}:{{SHA512-CRYPT}}$6$" in users and "storage=200M" in users and users.count("\n") == 2, users)
+check("sifre duz metin yazilmadi", "TestSifre12345" not in users + (CONF / "mail-own.json").read_text())
+check("dosya yetkileri", oct((ROOT / "etc/dovecot/hostpanel/users").stat().st_mode & 0o777) == "0o640"
+      and oct((CONF / "mail-own.json").stat().st_mode & 0o777) == "0o600")
+al = (pf / "aliases").read_text().splitlines()
+check("catch-all kutulari yutmuyor", f"ali@{D} ali@{D}" in al and f"@{D} veli@{D}" in al, al)
+check("gonderici eslemesi", f"satis@{D} ali@{D}" in (pf / "senders").read_text().splitlines(), (pf / "senders").read_text())
+key = ROOT / f"var/lib/rspamd/dkim/{D}.hp.key"
+check("DKIM anahtari", key.exists() and "BEGIN" in key.read_text() and oct(key.stat().st_mode & 0o777) == "0o640")
+r = helper("mail_dns", domain=D)["records"]
+check("DNS kayitlari", {"A", "MX", "TXT", "SRV"} <= {x["type"] for x in r}
+      and any(x["value"].startswith("v=DKIM1; k=rsa; p=MII") for x in r), r)
+
+# ---- düzenleme, pasif kutu, sınırlar ----
+c, loc, b = post(f"/mail/{D}/mailboxes/edit", username=f"veli@{D}", name="V", quota_mb=100, daily_limit=5)
+check("kutu pasif yapildi", "ok=" in loc and f"veli@{D}:" not in (ROOT / "etc/dovecot/hostpanel/users").read_text(), loc)
+c, loc, b = post("/mailsrv/limits", box_daily=10, box_hourly=8, domain_daily=20, warn_pct=70)
+lim = json.loads((ROOT / "etc/hostpanel/mail/limits.json").read_text())
+check("sinirlar yazildi", "ok=" in loc and lim["box_daily"] == 10 and lim["boxes"] == {f"veli@{D}": 5}, lim)
+c, loc, b = post(f"/mail/{D2}/mailboxes/edit", username=f"ali@{D}", password="BaskaSifre123")
+check("kutu baska alan adi uzerinden degistirilemez", "err=" in loc, loc)
+check("sahte secim reddedildi", "err=" in post("/mailsrv/install", system="yok", host="x.com")[1])
+check("ikinci sistem kurulamaz", "err=" in post("/mailsrv/install", system="mailcow", host="mail.x.com")[1])
+check("onaysiz durdurma reddedildi", "err=" in post("/mailsrv/disable", system="own", confirm="evet")[1])
+check("gecersiz kuyruk numarasi reddedildi", "err=" in post("/mailsrv/queue", op="delete", id="ALL")[1]
+      and "err=" in post("/mailsrv/queue", op="delete", id="-r")[1])
+
+# ---- webmail soketi: yalnızca iki işlem ----
+WS = os.environ["HP_SOCK"] + ".webmail"
+i = helper("webmail_info", sock=WS, username=f"ali@{D}")
+check("webmail bilgisi: gonderici adresleri", i["from"] == [f"ali@{D}", f"satis@{D}"] and i["limit"] == 10, i)
+check("webmail soketi baska islem yapamaz", fails(helper, "site_list", sock=WS, text="bilinmeyen")
+      and fails(helper, "mail_domains", sock=WS, text="bilinmeyen"))
+check("yanlis mevcut sifreyle degismez", fails(helper, "webmail_password", sock=WS, username=f"ali@{D}", current="yanlis",
+                                              password="YeniSifre12345", text="mevcut sifre"))
+helper("webmail_password", sock=WS, username=f"ali@{D}", current="TestSifre12345", password="YeniSifre12345")
+check("sifre degisti", (ROOT / "etc/dovecot/hostpanel/users").read_text() != users)
+for _ in range(5):
+    fails(helper, "webmail_password", sock=WS, username=f"ali@{D}", current="x", password="YeniSifre12345")
+check("sifre denemesi sinirlaniyor", fails(helper, "webmail_password", sock=WS, username=f"ali@{D}", current="YeniSifre12345",
+                                         password="YeniSifre12345", text="cok fazla"))
+
+# ---- gönderim sınırı servisi ----
+sys.path[:0] = [str(T / "mail")]
+os.environ.update(HP_POLICY_DB=str(ROOT / "policy.db"), HP_POLICY_LIMITS=str(ROOT / "etc/hostpanel/mail/limits.json"),
+                  HP_POLICY_SOCK=str(ROOT / "policy.sock"))
+import policy  # noqa: E402
+policy.COUNTER = policy.Counter()
+srv = policy.Server(policy.SOCK, policy.Handler)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+
+def ask(user, n):
+    with socket.socket(socket.AF_UNIX) as s:
+        s.connect(policy.SOCK)
+        s.sendall(f"request=smtpd_access_policy\nsasl_username={user}\nrecipient_count={n}\nsize=100\n\n".encode())
+        return s.recv(500).decode()
+
+
+check("sinir icinde izin", ask(f"ali@{D}", 6) == "action=DUNNO\n\n")
+check("saatlik sinir", "saatlik" in ask(f"ali@{D}", 3))
+check("engellenen sayilmaz", ask(f"ali@{D}", 2) == "action=DUNNO\n\n")
+res = []
+th = [threading.Thread(target=lambda: res.append(ask(f"veli@{D}", 1))) for _ in range(20)]
+[t.start() for t in th], [t.join() for t in th]
+check("ayni anda 20 ileti: tam 5'i gecti", sum("DUNNO" in r for r in res) == 5, res)
+check("gunluk sinir mesaji", "gunluk" in ask(f"veli@{D}", 1))
+check("kimliksiz istek sayilmaz", ask("", 99) == "action=DUNNO\n\n")
+srv.shutdown()
+
+# ---- kayıt çözümleme ----
+sys.path[:0] = [str(T)]
+os.environ["HP_MAIL_ROOT"] = str(ROOT)
+import hp_mailown as O  # noqa: E402
+Q = "4abcDEF12xyz"
+recs = [(1, "postfix/submission/smtpd", f"{Q}: client=x.y[1.2.3.4], sasl_method=PLAIN, sasl_username=ali@{D}"),
+        (2, "postfix/qmgr", f"{Q}: from=<ali@{D}>, size=512, nrcpt=2 (queue active)"),
+        (3, "postfix/lmtp", f"{Q}: to=<veli@{D}>, orig_to=<v@{D}>, relay=h[private/dovecot-lmtp], delay=0.1, delays=0/0/0/0, dsn=2.0.0, status=sent (250 2.0.0 <veli@{D}> Saved)"),
+        (4, "postfix/smtp", f"{Q}: to=<a@b.com>, relay=mx.b.com[5.6.7.8]:25, delay=1, delays=0/0/0/1, dsn=5.1.1, status=bounced (host said: 550 no user (in reply to RCPT TO command))"),
+        (5, "postfix/smtpd", "NOQUEUE: reject: RCPT from z[9.9.9.9]: 554 5.7.1 <q@w.com>: Relay access denied; from=<s@s.com> to=<q@w.com> proto=ESMTP helo=<z>")]
+rows = O.parse_log(recs)
+check("kayit: teslim, geri donen, red", [r["status"] for r in rows] == ["rejected", "bounced", "sent"], rows)
+check("kayit: ayrintilar", rows[2]["dir"] == "in" and rows[2]["user"] == f"ali@{D}" and rows[2]["orig"] == f"v@{D}"
+      and rows[1]["size"] == 512 and rows[0]["to"] == "q@w.com" and rows[0]["client"] == "z[9.9.9.9]", rows)
+check("panel ve posta sunucu adi cakismaz", fails(O.check_host, "a b") and fails(O.check_host, "localhost"))
+
+# ---- webmail parçaları ----
+sys.path[:0] = [str(T / "mail/webmail")]
+os.environ["HP_WM_DATA"] = str(ROOT / "wm")
+import clean, imapx, sieve, store  # noqa: E402,E401
+for n in ("Üst/İşler & x", "日本", "a&b", "düz"):
+    check(f"klasor adi cevrimi: {n}", imapx.dec7(imapx.enc7(n)) == n)
+check("klasor adi denetimi", all(fails(imapx.check_folder, x) for x in ('a"b', "a\r\nb", "../x", "", "*", "a//b", "~x")))
+out, blocked = clean.message_html('<p onclick="x()">a</p><script>s()</script><img src="https://t.co/p.gif"><a href="javascript:x">k</a>'
+                                  '<iframe src="//x"></iframe><img src=x onerror=y><div style="background:url(https://a/b)">z</div>')
+check("ileti HTML'i: betik ve olaylar kalkti", not re.search(r"script|onclick|onerror|iframe|url\(", out), out)
+check("uzak gorsel engellendi ve sayildi", "t.co" not in out and blocked == 2, (out, blocked))
+check("izin verilince gorsel kalir", "https://t.co/p.gif" in clean.message_html('<img src="https://t.co/p.gif">', images=True)[0])
+check("duzenleyici HTML'i nitelik tasimaz", clean.editor_html('<div style="a:b" id=root class=x>k<img src=x></div>') == "<div>k</div>")
+rl = sieve.normalize({"vacation": {"on": True, "text": 'yok" ; discard; "'}, "filters": [
+    {"field": "subject", "op": "contains", "value": 'x" { } "', "action": "delete"}]})
+sc = sieve.script(rl, [f"ali@{D}"])
+check("kural metni betikten tasamaz", '\\" ; discard; \\"' in sc and 'x\\" { } \\"' in sc, sc)
+check("yonlendirme adresi denetimi", fails(sieve.normalize, {"forward": {"on": True, "to": 'a@b.com"; x'}}))
+tok = store.new_session(f"ali@{D}", "gizliSifre1", False, "1.1.1.1", "t")
+ss = store.get_session(tok)
+check("webmail oturumu", ss and ss["password"] == "gizliSifre1" and ss["user"] == f"ali@{D}")
+raw = b"".join(f.read_bytes() for f in (ROOT / "wm").glob("webmail.db*"))
+check("oturum veritabaninda sifre ve cerez yok", b"gizliSifre1" not in raw and tok.split(".")[1].encode() not in raw
+      and tok.split(".")[0].encode() not in raw)
+check("bozuk cerez reddedilir", store.get_session(tok[:-2] + "xx") is None and store.get_session("a.b") is None)
+store.q("UPDATE sessions SET seen=seen-90000")
+check("bosta kalan oturum kapanir", store.get_session(tok) is None)
+
+# ---- silme ----
+c, loc, b = post(f"/mail/{D}/delete", confirm=D)
+check("kutusu olan alan adi silinmez", "err=" in loc, loc)
+for x in ("ali", "veli"):
+    c, loc, b = post(f"/mail/{D}/mailboxes/delete", username=f"{x}@{D}", confirm=f"{x}@{D}")
+    check(f"{x} silindi", "ok=" in loc, loc)
+c, loc, b = post(f"/mail/{D}/delete", confirm=D)
+check("alan adi ve DKIM anahtari silindi", "ok=" in loc and not key.exists(), loc)
+(CONF / "mail-backend.json").write_text('{"backend":""}')
+c, h, b = req("GET", "/mail")
+check("sistem seciliyor: iki secenek", c == 200 and b.decode().count('action="/mailsrv/install"') == 2, c)
+sys.exit(1 if P.fails else 0)

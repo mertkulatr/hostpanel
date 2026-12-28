@@ -1,0 +1,16 @@
+{% from "_macros.html" import icon %}
+<section class="card">
+  <form method="get" class="form-grid">
+    <label class="field"><span>Ara (adres, IP, hata metni)</span><input name="q" value="{{ f.q }}" placeholder="ali@ornek.com"></label>
+    <label class="field"><span>Durum</span><select name="status">{% for k, v in STATUS.items() %}<option value="{{ k }}"{% if f.status == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+    <label class="field"><span>Zaman</span><select name="hours">{% for k, v in HOURS.items() %}<option value="{{ k }}"{% if f.hours == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+    <div class="span3"><button class="btn">{{ icon("search") }} Göster</button></div></form>
+  <p class="muted">{{ lg.counts.sent }} teslim · {{ lg.counts.deferred }} bekleme · {{ lg.counts.bounced }} geri dönen · {{ lg.counts.rejected }} reddedilen{% if lg.total > lg.rows|length %} · ilk {{ lg.rows|length }} satır gösteriliyor ({{ lg.total }}){% endif %}</p>
+  {% if lg.rows %}<div class="table-wrap"><table class="table"><thead><tr><th>Zaman</th><th>Yön</th><th>Gönderen</th><th>Alıcı</th><th>Durum</th><th>Ayrıntı</th></tr></thead><tbody>
+  {% for r in lg.rows %}<tr><td class="nowrap">{{ r.ts|dt }}</td><td>{{ "gelen" if r.dir == "in" else "giden" }}</td>
+    <td>{{ r.from or "—" }}{% if r.user and r.user != r.from %}<br><small class="muted">giriş: {{ r.user }}</small>{% endif %}</td>
+    <td>{{ r.to or "—" }}{% if r.orig and r.orig != r.to %}<br><small class="muted">asıl: {{ r.orig }}</small>{% endif %}</td>
+    <td><span class="badge {{ {'sent':'ok','deferred':'warn','bounced':'danger','rejected':'danger'}.get(r.status, 'muted') }}">{{ STATUS.get(r.status, r.status) }}</span></td>
+    <td class="muted sm"><details><summary>{{ r.detail|truncate(70) }}</summary><code class="wrap">{{ r.detail }}</code><br>{% if r.relay %}Sunucu: {{ r.relay }}<br>{% endif %}{% if r.client %}Bağlanan: {{ r.client }}<br>{% endif %}{% if r.size %}Boyut: {{ r.size|size }} · {% endif %}{{ r.qid }}</details></td></tr>{% endfor %}
+  </tbody></table></div>{% else %}<div class="empty">Bu süzgeçle eşleşen kayıt yok.</div>{% endif %}
+</section>

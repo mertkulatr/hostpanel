@@ -62,6 +62,17 @@ def _protected():
 
 
 PROTECTED = _protected()
+
+
+def _own_mail_host():
+    """Kendi e-posta sistemimizin sunucu adı (kurulumdan sonra değişebildiği için her seferinde okunur)."""
+    try:
+        s = json.loads((STATE_ROOT / "mail-own.json").read_text())
+        return s.get("host", "") if s.get("active") else ""
+    except (OSError, ValueError):
+        return ""
+
+
 DOMAIN_RE = re.compile(r"(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
 APT_ENV = dict(os.environ, LC_ALL="C", DEBIAN_FRONTEND="noninteractive")
 
@@ -123,8 +134,8 @@ def run(cmd, timeout=120, env=None, input=None, cwd=None):
     return r.returncode, (r.stdout + r.stderr).strip()
 
 
-def must(cmd, msg, timeout=120, input=None, env=None):
-    rc, out = run(cmd, timeout=timeout, input=input, env=env)
+def must(cmd, msg, timeout=120, input=None, env=None, cwd=None):
+    rc, out = run(cmd, timeout=timeout, input=input, env=env, cwd=cwd)
     if rc != 0:
         raise HelperError(f"{msg}: {out[-600:]}")
     return out
@@ -147,7 +158,7 @@ def uname(d):
 def check_domain(d):
     if not isinstance(d, str) or not DOMAIN_RE.fullmatch(d):
         raise HelperError("gecersiz alan adi")
-    if d in PROTECTED or d.startswith("www."):
+    if d in PROTECTED or d.startswith("www.") or d == _own_mail_host():
         raise HelperError("bu alan adi korumali")
     return d
 

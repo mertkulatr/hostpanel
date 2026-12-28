@@ -430,12 +430,12 @@ for n in ("hpweb1", "hpmail1"):
     check(f"{n} silindi", code == 200, r)
 
 # ---------------- posta kutusu başına kota ----------------
-# gerçek mailcow gerektirir; kurulu değilse atlanır
+# run.sh kendi e-posta sistemimizi dosya kipinde açar; mailcow yapılandırılmışsa onunla da çalışır
 try:
     helper("mail_domains")
     MAILCOW = True
 except RuntimeError as e:
-    if "yapilandirilmamis" not in str(e):
+    if "kurulu degil" not in str(e) and "yapilandirilmamis" not in str(e):
         raise
     MAILCOW = False
     print("ATLANDI posta kutusu basina kota testleri (mailcow yapilandirilmamis)")
@@ -450,7 +450,7 @@ if MAILCOW:
           and any(x["type"] == "MX" for x in md.get("records", []))
           and any(x["name"].endswith("._domainkey." + MB_D) for x in md.get("records", [])), r)
     dm = {x["domain"]: x for x in helper("mail_domains")}.get(MB_D, {})
-    check("mailcow kutu basi sinir 100 MB", dm.get("max_quota_mbox") == 100 * 1048576 and dm.get("quota") == 300 * 1048576, dm)
+    check("alan adi kutu basi sinir 100 MB", dm.get("max_quota_mbox") == 100 * 1048576 and dm.get("quota") == 300 * 1048576, dm)
     cb = Client()
     check("kutu basi kotali musteri girisi", cb.login("hpmbox1", WPW) == 303)
     cb.get(f"/mail/{MB_D}")

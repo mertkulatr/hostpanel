@@ -67,7 +67,7 @@ health() {
 restore() {
   local B="$1"
   warn "Geri dönülüyor: $B"
-  rm -rf "$DST/app" "$DST/helper"
+  rm -rf "$DST/app" "$DST/helper" "$DST/mail"
   tar -xzpf "$B/code.tgz" -C "$DST"
   if [ -d "$B/systemd" ]; then
     cp -a "$B"/systemd/. /etc/systemd/system/; systemctl daemon-reload
@@ -83,7 +83,7 @@ if [ "${1:-}" = "--rollback" ]; then
 fi
 
 say "1/6 Ön kontroller"
-python3 -m py_compile "$SRC"/helper/*.py
+python3 -m py_compile "$SRC"/helper/*.py "$SRC"/mail/policy.py "$SRC"/mail/webmail/*.py
 "$DST/venv/bin/python" -m py_compile "$SRC"/app/*.py "$SRC"/app/routes/*.py
 ( cd /tmp && HP_DB=/nonexistent HP_SPOOL=/nonexistent "$DST/venv/bin/python" - <<EOF
 import pathlib, sys
@@ -99,7 +99,7 @@ find "$SRC" -name __pycache__ -prune -exec rm -rf {} +
 say "2/6 Yedek: $BK_ROOT/$TS"
 B="$BK_ROOT/$TS"
 mkdir -p "$B"; chmod 700 /var/backups/hostpanel "$BK_ROOT"
-tar -czpf "$B/code.tgz" -C "$DST" app helper
+tar -czpf "$B/code.tgz" -C "$DST" app helper $([ -d "$DST/mail" ] && echo mail)
 mkdir -p "$B/systemd"; cp -a /etc/systemd/system/hostpanel*.service /etc/systemd/system/hostpanel*.timer "$B/systemd/"
 sqlite3 "$DST/data/panel.db" ".backup '$B/panel.db'"
 ( cd "$SRC" && git -c safe.directory="$SRC" rev-parse --short HEAD 2>/dev/null > "$B/git-rev" ) || true
@@ -108,9 +108,10 @@ ls "$BK_ROOT" | sort | head -n -15 | while read -r old; do rm -rf "${BK_ROOT:?}/
 say "3/6 Dosyalar kopyalanıyor"
 rsync -a --delete --exclude '__pycache__' --exclude '*.pyc' "$SRC/app/" "$DST/app/"
 rsync -a --delete --exclude '__pycache__' --exclude '*.pyc' "$SRC/helper/" "$DST/helper/"
-chown -R root:root "$DST/app" "$DST/helper"
-find "$DST/app" "$DST/helper" -type d -exec chmod 755 {} +
-find "$DST/app" "$DST/helper" -type f -exec chmod 644 {} +
+rsync -a --delete --exclude '__pycache__' --exclude '*.pyc' "$SRC/mail/" "$DST/mail/"
+chown -R root:root "$DST/app" "$DST/helper" "$DST/mail"
+find "$DST/app" "$DST/helper" "$DST/mail" -type d -exec chmod 755 {} +
+find "$DST/app" "$DST/helper" "$DST/mail" -type f -exec chmod 644 {} +
 
 say "4/6 Bağımlılıklar"
 # 2.5+: uzak yedek için rclone (yoksa kurmayı dene; başarısızlık yayını durdurmaz)
@@ -121,7 +122,7 @@ REQ=requirements.lock.txt
 "$DST/venv/bin/pip" install -q -r "$SRC/$REQ" 2>&1 | grep -v 'already satisfied' || true
 
 say "5/6 systemd birimleri"
-for u in hostpanel-helper.service hostpanel.service hostpanel-backup.service hostpanel-backup.timer; do
+for u in hostpanel-helper.service hostpanel.service hostpanel-backup.service hostpanel-backup.timer hostpanel-mailpolicy.service hostpanel-webmail.service; do
   cmp -s "$SRC/deploy/systemd/$u" "/etc/systemd/system/$u" || install -m 644 "$SRC/deploy/systemd/$u" "/etc/systemd/system/$u"
 done
 systemctl daemon-reload
@@ -129,6 +130,8 @@ systemctl enable --now hostpanel-backup.timer >/dev/null
 
 say "6/6 Servisler yeniden başlatılıyor"
 systemctl restart hostpanel-helper; sleep 1; systemctl restart hostpanel
+# e-posta sistemi kuruluysa onun servisleri de yeni kodla açılır (kurulu değilse dokunulmaz)
+systemctl try-restart hostpanel-mailpolicy hostpanel-webmail 2>/dev/null || true
 chmod 600 "$DST"/data/panel.db* 2>/dev/null || true
 if health && nginx_upstream "$TCP" "$SOCK" ":" "" && via_nginx; then
   echo "   OK  helper: $(python3 "$DST/helper/hpctl.py" ping | grep -o '"actions": [0-9]*')"

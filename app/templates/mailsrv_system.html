@@ -1,0 +1,25 @@
+{% extends "mailsrv_base.html" %}
+{% from "_macros.html" import icon, state %}
+{% block mail %}
+{% if not ms.backend %}{% include "_mailchoice.html" %}{% else %}
+<div class="grid two">
+<section class="card">
+  <div class="card-h"><h3>{{ icon("server") }} {{ "Hostpanel e-posta" if ms.backend == "own" else "mailcow" }}</h3>{% if ms.ok %}<span class="badge ok">çalışıyor</span>{% else %}<span class="badge danger">sorun var</span>{% endif %}</div>
+  {% if ms.error %}<div class="alert err">{{ icon("alert") }}<span>{{ ms.error }}</span></div>{% endif %}
+  <dl class="kv"><dt>Sunucu adı</dt><dd><code>{{ ms.hostname }}</code></dd><dt>Webmail</dt><dd><a href="{{ ms.webmail }}" target="_blank" rel="noopener">{{ ms.webmail }}</a></dd>
+  {% if ms.version %}<dt>Sürüm</dt><dd>{{ ms.version }}</dd>{% endif %}
+  {% for s in ms.services or [] %}<dt>{{ s.name }}</dt><dd>{{ state(s.state) }}</dd>{% endfor %}
+  {% if ms.backend == "own" %}<dt>SSL</dt><dd>{% if ms.tls %}<span class="badge ok">Let's Encrypt</span>{% else %}<span class="badge warn">kendinden imzalı</span>{% endif %}</dd>{% endif %}</dl>
+  {% if ms.backend == "own" and not ms.tls %}<form method="post" action="/mailsrv/ssl"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm">{{ icon("lock") }} SSL sertifikası al</button></form>{% endif %}
+  {% if ms.backend == "mailcow" %}<p class="hint">mailcow yönetim ekranının şifresi sunucuda <code>/var/lib/hostpanel-helper/mailcow-yonetici.txt</code> dosyasındadır (panelden kurulduysa).</p>{% endif %}
+</section>
+<section class="card danger-zone">
+  <div class="card-h"><h3>{{ icon("power") }} Durdur veya öbür sisteme geç</h3></div>
+  <p>Durdurunca e-posta alıp gönderme kesilir, kutular ve iletiler silinmez. Ardından iki sistemden birini yeniden seçebilirsin. İletiler bir sistemden öbürüne kendiliğinden taşınmaz.</p>
+  <form method="post" action="/mailsrv/disable"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="system" value="{{ ms.backend }}">
+    <label class="field"><span>Onay için DURDUR yaz</span><input name="confirm" placeholder="DURDUR" autocomplete="off"></label>
+    <button class="btn danger sm">Durdur</button></form>
+</section>
+</div>
+{% endif %}
+{% endblock %}
