@@ -179,6 +179,10 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.18.1 (2026-12-28)
+- mailcow kullanan sunucularda Hostpanel'in kendi e-posta servisleri (`hostpanel-mailpolicy`, `-webmail`, `-mailimport`)
+  kapalı olduğu hâlde arızalı gibi kırmızı görünüyordu; kullanılmıyorsa artık listelenmez.
+
 ### 2.18.0 (2026-12-28) — her siteye kendi PHP servisi
 - Her site artık kendi `hostpanel-phpX.Y@KULLANICI` servisinde çalışır. Bir sitenin açılması, silinmesi veya PHP ayarının
   değişmesi öteki siteleri **ne keser ne bekletir**; opcache belleği de site başına ayrıdır.

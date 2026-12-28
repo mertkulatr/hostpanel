@@ -645,6 +645,21 @@ if step in ("all", "sys"):
     ok("security_status")
     ok("job_list")
     ok("server_info")
+    out = os.popen(f"""cd {os.environ['HP_T']} && python3 - <<'PY' 2>&1
+import hp_system as h
+M = "hostpanel-webmail"
+def names(state, enabled):
+    def run(cmd, **k):
+        if cmd[1] == "is-active":
+            return 0, "\\n".join(state if x == M else "active" for x in cmd[2:])
+        if cmd[1] == "is-enabled":
+            return (0 if enabled else 1), ""
+        return 0, "x.service"
+    h.run = run
+    return M in [x["name"] for x in h._service_states()]
+print(names("inactive", False), names("inactive", True), names("failed", False), names("active", True))
+PY""").read().strip()
+    expect("kullanilmayan e-posta servisi arizali gorunmez, durmus/cokmus olan gorunur", out == "False True True True", out)
     bad("service_action", "izinsiz", name="ssh", action="stop")
 
 if step in ("wp",):

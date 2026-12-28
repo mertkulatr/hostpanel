@@ -16,6 +16,8 @@ SERVICES = ["nginx", "mariadb", "php8.1-fpm", "php8.2-fpm", "php8.3-fpm", "php8.
             "docker", "hostpanel", "hostpanel-helper", "fail2ban", "ssh", "cron", "smbd",
             "ufw", "unattended-upgrades", "postfix", "dovecot", "rspamd", "hostpanel-mailpolicy", "hostpanel-webmail",
             "hostpanel-mailimport"]
+# Kendi e-posta sistemimizin parçaları: birim dosyaları her sunucuya kurulur ama yalnızca o sistem seçilince etkinleşir
+OWN_MAIL = {"postfix", "dovecot", "rspamd", "hostpanel-mailpolicy", "hostpanel-webmail", "hostpanel-mailimport"}
 # panelden yönetilebilen servisler ve izin verilen işlemler
 MANAGEABLE = {
     "nginx": {"reload", "restart"},
@@ -57,8 +59,8 @@ def _service_states():
             rc2, out2 = run(["systemctl", "is-active", "ssh.socket"])
             if out2.strip() == "active":
                 st = "active"
-        if st == "inactive" and not _unit_exists(s):
-            continue
+        if st == "inactive" and (not _unit_exists(s) or s in OWN_MAIL and not _enabled(s)):
+            continue   # kurulu değil ya da mailcow kullanıldığı için bilerek kapalı: arıza değildir
         res.append({"name": s, "state": st, "actions": sorted(MANAGEABLE.get(s, []))})
     res += [{"name": n, "state": st, "actions": ["restart"]} for n, st in stopped_site_units()]
     return res
@@ -72,6 +74,11 @@ def stopped_site_units():
     rc, out = run(["systemctl", "is-active"] + units)
     return [(n.removesuffix(".service"), st) for n, st in zip(units, out.splitlines())
             if st not in ("active", "reloading", "activating")]
+
+
+def _enabled(name):
+    rc, _ = run(["systemctl", "is-enabled", "--quiet", name])
+    return rc == 0
 
 
 def _unit_exists(name):
