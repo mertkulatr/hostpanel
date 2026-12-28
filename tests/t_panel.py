@@ -466,10 +466,11 @@ check("kendini engelleyemez", "kendini engellersin" in text or "izin listesinde"
 fw_mode = re.search(r'name="mode" value="(\w+)" checked', text).group(1)
 fw_level = re.search(r'value="(low|normal|high)" selected', text).group(1)
 fw_new = "low" if fw_level == "high" else "high"
-post("/firewall/mode", {"mode": fw_mode, "level": fw_new})
-code, h, text = get("/firewall")
-check("hassasiyet degisti", f'value="{fw_new}" selected' in text)
-post("/firewall/mode", {"mode": fw_mode, "level": fw_level})
+if not LIVE:   # canlı doğrulama kullanıcının kayıtlı ayarlarını asla değiştirmez
+    post("/firewall/mode", {"mode": fw_mode, "level": fw_new})
+    code, h, text = get("/firewall")
+    check("hassasiyet degisti", f'value="{fw_new}" selected' in text)
+    post("/firewall/mode", {"mode": fw_mode, "level": fw_level})
 code, h, text = get(req("POST", "/firewall/port", {"csrf": CSRF, "op": "open", "port": "1;id", "proto": "tcp"})[1]["location"])
 check("bozuk port reddedildi", "gecersiz port" in text)
 
@@ -521,20 +522,22 @@ for tab in ("update", "notify", "remote", "quota"):
     for kind in ("ok", "err"):
         text = get(f"/settings/{tab}?{kind}=gorunurluk-denemesi")[2]
         check(f"ayarlar/{tab}: {kind} mesaji sayfada", re.search(rf'class="alert {kind}">.*?gorunurluk-denemesi', text, re.S))
-loc = post("/settings/notify", {"to": "admin@example.com", "host": "smtp.example.com", "port": "587",
-                                "security": "starttls", "user": "admin@example.com", "password": "PanelSmtp1",
-                                "from": "admin@example.com", "verify": "1", "ev_ssl": "1", "ev_disk": "1"})
-check("bildirim ayari kaydedildi", "ok=" in loc)
-code, h, text = get("/settings/notify")
-check("smtp sifresi sayfada yok", "PanelSmtp1" not in text and "kayıtlı" in text)
+if not LIVE:   # canlı doğrulama kullanıcının kayıtlı ayarlarını asla değiştirmez
+    loc = post("/settings/notify", {"to": "admin@example.com", "host": "smtp.example.com", "port": "587",
+                                    "security": "starttls", "user": "admin@example.com", "password": "PanelSmtp1",
+                                    "from": "admin@example.com", "verify": "1", "ev_ssl": "1", "ev_disk": "1"})
+    check("bildirim ayari kaydedildi", "ok=" in loc)
+    code, h, text = get("/settings/notify")
+    check("smtp sifresi sayfada yok", "PanelSmtp1" not in text and "kayıtlı" in text)
 code, h, text = get("/settings/remote")
 check("uzak yedek sayfasi", "Hedef türü" in text and "ssh-ed25519" in text)
-loc = post("/settings/remote", {"type": "s3", "path": "yedek", "keep_days": "14", "s3_provider": "Wasabi",
-                                "s3_endpoint": "https://s3.wasabisys.com", "s3_bucket": "hp-yedek",
-                                "s3_access_key": "KEYID123", "s3_secret_key": "S3cretKeyValue"})
-check("uzak yedek ayari kaydedildi", "ok=" in loc)
-code, h, text = get("/settings/remote")
-check("s3 gizli anahtari sayfada yok", "S3cretKeyValue" not in text and "hp-yedek" in text)
+if not LIVE:   # canlı doğrulama kullanıcının kayıtlı ayarlarını asla değiştirmez
+    loc = post("/settings/remote", {"type": "s3", "path": "yedek", "keep_days": "14", "s3_provider": "Wasabi",
+                                    "s3_endpoint": "https://s3.wasabisys.com", "s3_bucket": "hp-yedek",
+                                    "s3_access_key": "KEYID123", "s3_secret_key": "S3cretKeyValue"})
+    check("uzak yedek ayari kaydedildi", "ok=" in loc)
+    code, h, text = get("/settings/remote")
+    check("s3 gizli anahtari sayfada yok", "S3cretKeyValue" not in text and "hp-yedek" in text)
 code, h, c = req("POST", "/settings/remote", {"csrf": CSRF, "type": "sftp", "path": "yeni/klasor", "keep_days": "9",
                  "sftp_host": "a b", "sftp_port": "2222", "sftp_user": "yedekci", "sftp_auth": "password",
                  "sftp_password": "YazilanSifre9", "enabled": "1"})
@@ -544,11 +547,12 @@ check("uzak yedek: hatada yazilanlar korunur", all(x in text for x in (
     'value="yeni/klasor"', 'value="9"', 'value="a b"', 'value="2222"', 'value="yedekci"',
     '<option value="password" selected', 'value="sftp" checked', 'name="enabled" value="1" checked')))
 check("uzak yedek: sifre yazilmaz, durum kayitli haliyle",
-      "YazilanSifre9" not in text and "/settings/remote/sync" not in text)
+      "YazilanSifre9" not in text and (LIVE or "/settings/remote/sync" not in text))
 check("uzak yedek: hatali ayar kaydedilmez", "yeni/klasor" not in get("/settings/remote")[2])
 loc = req("POST", "/settings/update/apply", {"csrf": CSRF})[1].get("location", "")
 check("onaysiz guncelleme reddedildi", "err=" in loc)
-req("POST", "/settings/notify", {"csrf": CSRF, "to": "", "host": ""})
+if not LIVE:
+    req("POST", "/settings/notify", {"csrf": CSRF, "to": "", "host": ""})
 check("genel bakis (guncelleme bilgisiyle)", get("/")[0] == 200)
 code, h, text = get("/")
 check("genel bakis kaynak gecmisi karti", "Kaynak geçmişi" in text)

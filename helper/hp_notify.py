@@ -340,6 +340,8 @@ def a_notify_event(p):
         raise HelperError("gecersiz olay")
     user = re.sub(r"[^A-Za-z0-9_.-]", "", str(p.get("user", "")))[:64]
     ip = re.sub(r"[^0-9A-Fa-f.:]", "", str(p.get("ip", "")))[:64]
+    if not ip:   # nginx'ten gelen her girişin adresi vardır; adressiz giriş yalnızca root'un çalıştırdığı canlı doğrulamadır
+        return {"queued": False}
     ua = re.sub(r"[\r\n]", " ", str(p.get("ua", "")))[:200]
     send_async("login", f"Panele giriş: {user} ({ip})",
                f"Kullanıcı : {user}\nIP adresi : {ip}\nTarayıcı  : {ua}\n"

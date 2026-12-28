@@ -4,6 +4,11 @@
 set -uo pipefail
 [ "$(id -u)" = 0 ] || { echo "root olarak çalıştır"; exit 1; }
 PY="sudo -u hostpanel /opt/hostpanel/venv/bin/python"
+# Kullanıcının kayıtlı ayarları: test bunlara dokunmamalı; dokunursa kopyası saklanır ve doğrulama hata verir
+CONF=/var/lib/hostpanel-helper; KEEP=$(mktemp -d /root/.hp-verify.XXXXXX)
+settings() { for f in notify.json remote.json; do [ -f "$1/$f" ] && (cd "$1" && sha256sum "$f"); done
+  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print({k: d.get(k) for k in ("mode","level","allow","deny")})' "$1/firewall.json" 2>/dev/null; }
+for f in notify.json remote.json firewall.json; do [ -f $CONF/$f ] && cp -p $CONF/$f "$KEEP/"; done
 $PY - <<'P'
 import sys, time; sys.path.insert(0, "/opt/hostpanel/app")
 from core import q, ph
@@ -43,6 +48,8 @@ q("DELETE FROM audit WHERE admin IN (?, ?)", ("hp-verify", "gecici")); q("DELETE
 P
 python3 /opt/hostpanel/helper/hpctl.py job_clear >/dev/null
 rm -rf /var/backups/hostpanel/hptest2.invalid /var/backups/hostpanel/_deleted/hp*; rm -f /var/log/nginx/hptest2* /tmp/hp-verify.log
+if [ "$(settings "$KEEP")" = "$(settings $CONF)" ]; then rm -f "$KEEP"/*.json; rmdir "$KEEP"; echo "kayitli ayarlar: degismedi"
+else echo "HATA: kayitli ayarlar test sirasinda degisti; onceki hali: $KEEP"; rc=1; fi
 echo "servisler: $(systemctl is-active hostpanel hostpanel-helper | tr '\n' ' ')"
 [ $rc = 0 ] && echo "=== CANLI DOGRULAMA GECTI ===" || echo "=== CANLI DOGRULAMADA HATA ==="
 exit $rc

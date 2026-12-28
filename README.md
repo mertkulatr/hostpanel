@@ -179,6 +179,10 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.20.1 (2026-12-28) — canlı doğrulama ayarlara dokunmaz
+- `tests/verify-live.sh` kayıtlı bildirim ve uzak yedek ayarlarının üstüne deneme değeri yazıyordu. Artık canlıda hiçbir ayarı
+  kaydetmez, öncesini ve sonrasını karşılaştırır, fark bulursa hata verir. Doğrulamanın girişleri için e-posta gönderilmez.
+
 ### 2.20.0 (2026-12-28) — sunucular arası aktarım
 Yeni **Sunucu aktarımı** sayfası: bir Hostpanel sunucusundakileri diğerine taşır ya da iki sunucuyu birleştirir. İki sunucu da 2.20.0
 veya üstü olmalıdır. Kaynak panelde *aktarım kodu* oluşturulur, hedef panele yapıştırılır ve alınacaklar seçilir.
