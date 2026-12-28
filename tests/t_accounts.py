@@ -189,7 +189,7 @@ if foreign:
     check("baskasinin sitesine yukleme 404", c1.post(f"/sites/{foreign}/files/upload", {"path": "public_html"},
                                                      files=[("files", ("x.txt", b"x"))])[0] == 404)
 for p in ("/system", "/php", "/settings/update", "/admins", "/security", "/backups", "/customers",
-          "/customers/api", "/system/status.json"):
+          "/customers/api", "/system/status.json", "/mailsrv", "/mailsrv/logs", "/mailsrv/usage", "/mailsrv/queue"):
     check(f"musteri {p} -> 403", c1.get(p)[0] == 403)
 check("musteri /databases kendi listesi", c1.get("/databases")[0] == 200)
 check("musteri /jobs", c1.get("/jobs")[0] == 200)
@@ -460,6 +460,13 @@ if MAILCOW:
     check("sinirsiz (0) kutu kotasi reddedildi", "err=" in loc, loc)
     code, loc, _ = cb.post(f"/mail/{MB_D}/mailboxes", {"local_part": "info", "password": "TestSifre12345", "quota_mb": "100"})
     check("sinir icinde kutu acildi", okmsg(loc), loc)
+    if helper("mail_status").get("backend") == "own":
+        check("musteri alan adi MX dogrulanana kadar bekler", {x["domain"]: x for x in helper("mail_domains")}[MB_D]["pending"])
+        check("musteri kendi onayini veremez", cb.post(f"/mail/{MB_D}/approve", {})[0] == 403)
+        check("musteri kendi kayitlarini gorur, baskasininkini goremez", cb.get(f"/mail/{MB_D}/log")[0] == 200
+              and cb.get("/mail/baskasi.invalid/log")[0] == 404)
+        cb.post(f"/mail/{MB_D}/mailboxes/edit", {"username": "info@" + MB_D, "daily_limit": "99999", "active": "1"})
+        check("musteri gonderim sinirini degistiremez", not {b["username"]: b for b in helper("mail_mailboxes", domain=MB_D)}["info@" + MB_D]["daily_limit"])
     code, loc, _ = cb.post(f"/mail/{MB_D}/mailboxes/edit", {"username": "info@" + MB_D, "quota_mb": "150", "active": "1"})
     check("kutu kotasi sinir ustune cikarilamaz", "err=" in loc, loc)
     box = lambda: {b["username"]: b for b in helper("mail_mailboxes", domain=MB_D)}["info@" + MB_D]

@@ -5,6 +5,8 @@
 {% block crumb %}<a href="/mail">E-posta</a> <span class="sep">/</span> <b>{{ d }}</b>{% endblock %}
 {% block actions %}{% if own %}<a class="btn ghost sm" href="/mail/{{ d }}/log">{{ icon("file") }} Kayıtlar</a>{% endif %}<a class="btn ghost sm" href="{{ ms.webmail }}" target="_blank" rel="noopener">{{ icon("mail") }} Webmail</a>{% endblock %}
 {% block body %}
+{% if dom.pending %}<div class="alert warn">{{ icon("alert") }}<span><b>DNS bekleniyor.</b> Bu alan adının MX kaydı henüz bu sunucuyu göstermiyor. Kutuları şimdiden açabilirsin; posta alıp gönderme, aşağıdaki MX kaydı eklenince birkaç dakika içinde kendiliğinden başlar.</span>
+{% if role == "admin" %}<form method="post" action="/mail/{{ d }}/approve" data-confirm="Alan adının sahibini tanıyorsan onayla. DNS beklenmeden posta akışı açılsın mı?"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm">Beklemeden aç</button></form>{% endif %}</div>{% endif %}
 <section class="card">
   <div class="card-h"><h3>{{ icon("user") }} Posta kutuları <span class="count">{{ boxes|length }} / {{ dom.max_mailboxes }}</span></h3>
     <div class="quota-inline"><span class="muted sm">E-posta alanı</span> <progress class="mini" value="{{ dom.quota_used|pct(dom.quota) }}" max="100"></progress> <b class="sm">{{ dom.quota_used|size }} / {{ dom.quota|size }}</b></div>

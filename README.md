@@ -1,7 +1,7 @@
-# Hostpanel 2.13
+# Hostpanel 2.14
 
 Tek sunucu için hafif ve güvenli bir hosting kontrol paneli:
-siteler, PHP 8.1–8.4, SSL, dosya yöneticisi, MariaDB, yedekler, e-posta (mailcow), WordPress, istatistik.
+siteler, PHP 8.1–8.4, SSL, dosya yöneticisi, MariaDB, yedekler, e-posta (kendi sistemi + webmail veya mailcow), WordPress, istatistik.
 
 ## Kurulum (tek komut)
 
@@ -27,8 +27,25 @@ Kurulum nginx, MariaDB, PHP-FPM, certbot, fail2ban ve paneli kurar; panel için 
 
 Güncelleme: panelde **Ayarlar > Güncelleme** (tek tık) veya `sudo bash /opt/hostpanel-src/update.sh`
 (yedek + sağlık kontrolü + otomatik geri dönüş).
-Sunucuya özel ayarlar: `/etc/hostpanel/hostpanel.conf`. E-posta isteniyorsa mailcow ayrıca
-(`/opt/mailcow-dockerized`) kurulur; panel onu otomatik tanır.
+Sunucuya özel ayarlar: `/etc/hostpanel/hostpanel.conf`. E-posta isteniyorsa panelde
+**E-posta** sayfasından seçilir ve oradan kurulur (aşağıda). Elle kurulmuş mailcow otomatik tanınır.
+
+### E-posta: iki seçenek
+
+| | Hostpanel e-posta | mailcow |
+|---|---|---|
+| Yapı | Postfix + Dovecot + Rspamd (apt paketleri) + kendi webmail'imiz | Docker üzerinde mailcow-dockerized |
+| Bellek / disk | ~300 MB / az | en az 3 GB (önerilen 6 GB) / en az 20 GB boş |
+| Webmail | bizim yazdığımız (klasör, arama, ek, imza, otomatik yanıt, süzgeç, yönlendirme, kişiler) | SOGo (takvim, ActiveSync dahil) |
+| Gönderim sınırı, kayıtlar, kuyruk | panelde | mailcow'un kendi arayüzünde |
+
+Kurulumdan önce `mail.ornek.com` gibi bir adın A kaydı sunucuyu göstermeli. Ters DNS (PTR) kaydını sunucu sağlayıcısı
+ayarlar; ayarlanmazsa büyük sağlayıcılar iletileri spam sayabilir. İki sistem aynı portları kullanır, biri durdurulunca
+(kutular silinmez) öbürü seçilebilir; iletiler aralarında kendiliğinden taşınmaz.
+
+Kutuların gecelik yedeği `/var/backups/hostpanel/_mail/` altındadır (son 3). Geri yüklemek için:
+`systemctl stop postfix dovecot && tar -xzpf mail-....tar.gz -C / && systemctl restart hostpanel-helper dovecot postfix`,
+ardından panelde bir alan adının ayarlarını kaydetmek haritaları yeniden üretir.
 
 ### İki sunucu birlikte nasıl çalışır
 
@@ -93,7 +110,10 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
 | Yedekler | `helper/hp_backup.py`, `app/routes/backups.py` |
 | Zamanlanmış görevler | `helper/hp_cron.py` |
 | Sistem, servisler, PHP sürümleri, fail2ban | `helper/hp_system.py`, `app/routes/system.py` |
-| E-posta (mailcow API) | `helper/hp_mail.py`, `app/routes/mail.py` |
+| E-posta: seçim ve ortak arayüz | `helper/hp_mail.py`, `app/routes/mail.py`, `app/routes/mailsrv.py` |
+| E-posta: kendi sistemimiz | `helper/hp_mailown.py`, `mail/policy.py` (gönderim sınırı servisi) |
+| E-posta: mailcow kurulumu ve API | `helper/hp_mailcow.py` |
+| Webmail (ayrı servis ve kullanıcı) | `mail/webmail/` |
 | WordPress kurulumu | `helper/hp_apps.py` |
 | Alias, askıya alma, korumalı dizin, havuz, web ayarları, istatistik | `helper/hp_siteext.py` |
 | Site klonlama | `helper/hp_clone.py` |
@@ -111,7 +131,7 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   aktarma, sahipsiz veritabanlarını siteye bağlama, **phpMyAdmin** (`/veritabani/`, yalnızca panel oturumuyla).
 - **Yedekler**: dosyalar + veritabanları tek arşivde, indirme, geri yükleme (önce otomatik güvenlik yedeği),
   her gece 03:30 otomatik yedek (`hostpanel-backup.timer`), saklama sayısı, panel yapılandırma yedeği.
-- **E-posta**: mailcow üzerinden alan adı, posta kutusu, yönlendirme (catch-all dahil), kota, DKIM,
+- **E-posta**: kendi sistemimiz veya mailcow (panelden kurulur); alan adı, posta kutusu, yönlendirme (catch-all dahil), kota, DKIM,
   gerekli DNS kayıtları ve mevcut değer kontrolü, istemci ayarları.
 - **Alan adları**: alias (aynı içerik) ve 301 yönlendirme alan adları; SSL sertifikası DNS'i doğru alias'ları kapsar, "genişlet" ile sonradan eklenir.
 - **Erişim**: şifre korumalı dizinler (HTTP Basic Auth, SHA-512, korumalı dizinde PHP çalışır, dotfile'lar engelli).
@@ -158,6 +178,20 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   aşımı (8 sa / 2 sa boşta), DB tabanlı giriş kilidi, 2FA kurtarma kodları, **fail2ban** (sshd, panel girişi,
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
+
+### 2.14.0 (2026-12-28) — e-posta sistemi ve webmail
+- **E-posta** sayfasında iki seçenek: Hostpanel e-posta (yeni) veya mailcow. İkisi de tek tıkla panelden kurulur.
+- Hostpanel e-posta: Postfix, Dovecot, Rspamd; alan adı başına 2048 bit DKIM, kota, yönlendirme, catch-all, SSL.
+- Kutu başına günlük ve saatlik, alan adı başına günlük **gönderim sınırı**; sınıra yaklaşanlar listelenir ve bildirilir.
+- **Posta kayıtları**: kim kime gönderdi, sonuç, hata metni; adres, durum ve zamana göre süzme. Müşteri yalnızca kendi
+  alan adını görür. **Kuyruk**: bekleyen iletileri yeniden deneme ve silme.
+- **Webmail** (sıfırdan): klasörler, arama, çoklu işlem, ekler, biçimli yazma, taslak, kişi önerisi, imza, otomatik
+  yanıt, yönlendirme, süzgeç, şifre değiştirme, koyu tema, telefon görünümü.
+- Güvenlik: yerel süreçler dahil hiç kimse şifresiz posta gönderemez; kutu yalnızca kendi adresinden gönderir; müşterinin
+  eklediği alan adı MX kaydı doğrulanana kadar posta akışına girmez; ileti HTML'i temizlenir ve betiksiz çerçevede açılır;
+  uzak görseller sorulmadan yüklenmez; webmail paneldeki hiçbir veriye erişemeyen ayrı bir kullanıcıyla çalışır.
+- mailcow'un herkesçe bilinen varsayılan yönetici şifresi, web arayüzü dışarı açılmadan önce değiştirilir.
+- Testler: `tests/t_mail.py` (servissiz) ve `tests/t_mail_live.py` (kurulu sistemde uçtan uca).
 
 ### 2.13.2 (2026-12-28) — güvenlik gözden geçirmesi
 - Panel artık ağ portu açmaz: uvicorn, yalnızca nginx'in girebildiği `/run/hostpanel-web/panel.sock` soketini

@@ -128,6 +128,15 @@ done
 systemctl daemon-reload
 systemctl enable --now hostpanel-backup.timer >/dev/null
 
+# fail2ban kurallari da surumle birlikte yenilenir (2.14: eski panel kurali gunluk satirini hic yakalamiyordu)
+F2B=0
+for f in hostpanel hostpanel-scan; do
+  if [ -f "/etc/fail2ban/filter.d/$f.conf" ] && ! cmp -s "$SRC/deploy/fail2ban/$f-filter.conf" "/etc/fail2ban/filter.d/$f.conf"; then
+    install -m 644 "$SRC/deploy/fail2ban/$f-filter.conf" "/etc/fail2ban/filter.d/$f.conf"; F2B=1
+  fi
+done
+[ $F2B = 0 ] || { fail2ban-client reload >/dev/null 2>&1 && echo "   fail2ban kuralları yenilendi" || warn "fail2ban yenilenemedi"; }
+
 say "6/6 Servisler yeniden başlatılıyor"
 systemctl restart hostpanel-helper; sleep 1; systemctl restart hostpanel
 # e-posta sistemi kuruluysa onun servisleri de yeni kodla açılır (kurulu değilse dokunulmaz)

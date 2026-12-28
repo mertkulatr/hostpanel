@@ -153,6 +153,22 @@ def _dbtype():
     return out.strip() if rc == 0 and out.strip() in ("hash", "lmdb", "btree") else "hash"
 
 
+def _newer(path, old_ns):
+    """Dovecot ve Postfix değişikliği saniyelik değiştirilme zamanından anlar: aynı saniyedeki ikinci yazımda
+    dosyayı yeniden okumazlar (eski şifre geçerli kalır). Zaman her yazımda en az bir saniye ilerletilir."""
+    new = os.stat(path).st_mtime_ns
+    if old_ns and new // 10 ** 9 <= old_ns // 10 ** 9:
+        new = (old_ns // 10 ** 9 + 1) * 10 ** 9
+        os.utime(path, ns=(new, new))
+
+
+def _mtime(path):
+    try:
+        return os.stat(path).st_mtime_ns
+    except OSError:
+        return 0
+
+
 def _own(path, group, mode):
     if LIVE:
         shutil.chown(path, "root", group)
@@ -163,7 +179,11 @@ def render_maps(s):
     """Alan adı, kutu, yönlendirme ve gönderici haritalarını durumdan üretir."""
     for p in (PFH, DCH, LIMITS.parent):
         p.mkdir(parents=True, exist_ok=True)
-    act_d = {d for d, x in s["domains"].items() if x.get("active", True)}
+    # MX kaydı doğrulanmamış alan adı posta akışına girmez: başkasının alan adını ekleyen biri, bu sunucudan
+    # o alan adına yazılan postaları kendi kutusuna çekemez, o adresle de gönderemez
+    act_d = {d for d, x in s["domains"].items() if x.get("active", True) and not x.get("pending")}
+    login_d = {d for d, x in s["domains"].items() if x.get("active", True)}
+    logins = {a: b for a, b in s["boxes"].items() if b.get("active", True) and a.partition("@")[2] in login_d}
     boxes = {a: b for a, b in s["boxes"].items() if b.get("active", True) and a.partition("@")[2] in act_d}
     alias = {}
     for al in s["aliases"]:
@@ -172,9 +192,9 @@ def render_maps(s):
     catch = {a[1:] for a in alias if a.startswith("@")}
     senders = {a: {a} for a in boxes}
     for a, gotos in alias.items():
-        logins = {g for g in gotos if g in boxes}
-        if logins:
-            senders.setdefault(a, set()).update(logins)
+        own = {g for g in gotos if g in boxes}
+        if own:
+            senders.setdefault(a, set()).update(own)
     lines = {
         "domains": [f"{d} OK" for d in sorted(act_d)],
         "mailboxes": [f"{a} OK" for a in sorted(boxes)],
@@ -185,14 +205,20 @@ def render_maps(s):
     }
     for name, rows in lines.items():
         f = PFH / name
+        db = f.with_name(name + (".lmdb" if LIVE and _dbtype() == "lmdb" else ".db"))
+        old, old_db = _mtime(f), _mtime(db)
         atomic(f, "\n".join(rows) + "\n", 0o640)
         if LIVE:
             _own(f, "postfix", 0o640)
             must(["postmap", f"{_dbtype()}:{f}"], "postfix haritasi olusturulamadi")
+            _newer(db, old_db)
+        _newer(f, old)
     users = [f"{a}:{{SHA512-CRYPT}}{b['hash']}:vmail:vmail::{VMAIL}/{a.partition('@')[2]}/{a.partition('@')[0]}::"
-             f"userdb_quota_rule=*:storage={int(b.get('quota_mb') or 0)}M" for a, b in sorted(boxes.items())]
+             f"userdb_quota_rule=*:storage={int(b.get('quota_mb') or 0)}M" for a, b in sorted(logins.items())]
+    old = _mtime(DCH / "users")
     atomic(DCH / "users", "\n".join(users) + "\n", 0o640)
     _own(DCH / "users", "dovecot", 0o640)
+    _newer(DCH / "users", old)
     lim = {k: s["limits"][k] for k in ("box_daily", "box_hourly", "domain_daily")}
     lim["boxes"] = {a: b["daily_limit"] for a, b in s["boxes"].items() if b.get("daily_limit")}
     lim["domains"] = {d: x["daily_limit"] for d, x in s["domains"].items() if x.get("daily_limit")}
@@ -532,13 +558,15 @@ port = smtp,submission,465,imaps,pop3s,http,https
 maxretry = 8
 findtime = 10m
 bantime = 2h
-ignoreip = 127.0.0.1/8 ::1
 """
 F2B_FILTER = """# Postfix SASL, Dovecot ve webmail hatali girisleri
+[INCLUDES]
+before = common.conf
 [Definition]
-failregex = ^warning: [^\\[]*\\[<HOST>\\]: SASL \\S+ authentication failed
-            ^(?:imap|pop3|managesieve)-login: .*\\(auth failed, \\d+ attempts.*rip=<HOST>,
-            ^hostpanel webmail login failed ip=<HOST> user=
+_daemon = (?:postfix(?:/[\\w-]+)+|dovecot|uvicorn|python3?)
+failregex = ^%(__prefix_line)swarning: [^\\[]*\\[<HOST>\\]: SASL \\S+ authentication failed
+            ^%(__prefix_line)s(?:imap|pop3|managesieve)-login: .*\\(auth failed, \\d+ attempts.*rip=<HOST>,
+            ^%(__prefix_line)shostpanel webmail login failed ip=<HOST> user=
 ignoreregex =
 journalmatch = SYSLOG_FACILITY=2 + _SYSTEMD_UNIT=hostpanel-webmail.service
 """
@@ -797,7 +825,7 @@ def install_job(job, host):
     job.log("Ayarlar yaziliyor...")
     with MAIL_LOCK:
         s = load()
-        s.update(host=host, active=True, installed=s.get("installed") or int(time.time()))
+        s.update(host=host, active=True, rev=template_rev(), installed=s.get("installed") or int(time.time()))
         render_services(s)
         render_maps(s)
         for d in s["domains"]:
@@ -806,8 +834,7 @@ def install_job(job, host):
         validate()
         store(s)
     render_vhost(host)
-    atomic(ETC / "fail2ban/filter.d/hostpanel-mail.conf", F2B_FILTER)
-    atomic(ETC / "fail2ban/jail.d/hostpanel-mail.local", F2B)
+    write_jail()
     job.log("Servisler baslatiliyor...")
     restart_all()
     run(["systemctl", "restart", "fail2ban"], timeout=60)
@@ -825,6 +852,37 @@ def install_job(job, host):
         raise HelperError(f"servisler ayaga kalkmadi: {', '.join(bad) or '-'}; kapali portlar: {missing or '-'}")
     job.log(f"E-posta sistemi hazir. Webmail: https://{host}/")
     return {"host": host}
+
+
+def write_jail():
+    atomic(ETC / "fail2ban/filter.d/hostpanel-mail.conf", F2B_FILTER)
+    atomic(ETC / "fail2ban/jail.d/hostpanel-mail.local", F2B)
+
+
+def template_rev():
+    """Ayar şablonlarının özeti; panel güncellemesiyle değişirse kurulu sistem yeniden yazılır."""
+    import hashlib
+    parts = (MAIN_CF, SUBMISSION, MASTER_CF, DOVECOT_CF, SPAM_SIEVE, SUB_HEADERS, json.dumps(RSPAMD_FILES, sort_keys=True),
+             F2B, F2B_FILTER, WEB_VHOST)
+    return hashlib.sha256("\0".join(parts).encode()).hexdigest()[:16]
+
+
+def refresh():
+    """Güncellemeden sonra (helper açılışında): şablonlar değiştiyse ayarları yeniler."""
+    with MAIL_LOCK:
+        s = load()
+        if not LIVE or not s["active"] or s.get("rev") == template_rev():
+            return "guncel"
+        render_services(s)
+        render_maps(s)
+        validate()
+        write_jail()
+        render_vhost(s["host"])
+        restart_all()
+        run(["systemctl", "restart", "fail2ban"], timeout=60)
+        s["rev"] = template_rev()
+        store(s)
+    return "yenilendi"
 
 
 def service_states():
@@ -876,6 +934,7 @@ def domains(p=None):
     for d, x in sorted(s["domains"].items()):
         bx = boxes_of(s, d)
         out.append({"domain": d, "active": x.get("active", True), "mailboxes": len(bx),
+                    "pending": bool(x.get("pending")),
                     "max_mailboxes": x["mailboxes"],
                     "aliases": sum(1 for a in s["aliases"] if a["address"].endswith("@" + d)),
                     "quota_used": sum(qa.get(a, (0, 0))[0] for a in bx), "quota": x["quota_mb"] * MB,
@@ -899,6 +958,33 @@ def dkim_key(d, new=False):
     return f"v=DKIM1; k=rsa; p={b64}"
 
 
+def mx_here(s, d):
+    """Alan adının MX kaydı bu sunucuyu gösteriyor mu?"""
+    from hp_sites import resolve4, server_ip
+    rc, out = run(["dig", "+short", "+time=3", "+tries=1", "MX", d], timeout=10)
+    ip = server_ip()
+    for line in out.splitlines() if rc == 0 else []:
+        p = line.split()
+        if len(p) != 2 or not p[0].isdigit():
+            continue
+        mx = p[1].rstrip(".").lower()
+        if mx == s["host"] or (ip and DOMAIN_RE.fullmatch(mx) and ip in resolve4(mx)):
+            return True
+    return False
+
+
+def verify_pending():
+    """Bekleyen alan adlarının MX kaydını yeniden bakar; doğrulananları posta akışına alır."""
+    s = load()
+    ready = [d for d, x in s["domains"].items() if x.get("pending") and mx_here(s, d)]
+    if ready:
+        with change() as s:
+            for d in ready:
+                if d in s["domains"]:
+                    s["domains"][d].pop("pending", None)
+    return ready
+
+
 def _domain_values(p, cur=None):
     cur = cur or {}
     x = dict(cur)
@@ -917,6 +1003,9 @@ def domain_add(p):
     d = check_domain(p.get("domain"))
     x = _domain_values(p)
     x.update(active=True, description=str(p.get("description", ""))[:100], created=int(time.time()))
+    # Sunucu yöneticisi dışında eklenen alan adı, sahipliği MX kaydıyla belli olana kadar bekler
+    if p.get("verify") and not mx_here(load(), d):
+        x["pending"] = True
     with change() as s:
         if d in s["domains"]:
             raise HelperError("bu alan adi zaten ekli")
@@ -942,6 +1031,8 @@ def domain_edit(p):
             raise HelperError("kutulara verilen kotalarin toplami yeni alan adi kotasini asiyor")
         if "active" in p:
             x["active"] = bool(p.get("active"))
+        if p.get("approve") is True:
+            x.pop("pending", None)
         if "daily_limit" in p:
             x["daily_limit"] = check_int(p["daily_limit"] or 0, 0, 1000000, "gunluk gonderim siniri")
         s["domains"][d] = x
@@ -1230,9 +1321,10 @@ def limits_set(p):
 def watch():
     """Sınıra yaklaşan / ulaşan kutular için günde bir kez e-posta bildirimi."""
     import hp_notify
-    s = load()
-    if not s["active"]:
+    if not load()["active"]:
         return
+    verify_pending()
+    s = load()
     u = usage(s)
     day = time.strftime("%Y-%m-%d")
     for r in u["boxes"] + u["domains"]:
@@ -1270,7 +1362,7 @@ def parse_log(records):
             out.append({"ts": ts, "qid": m["qid"], "from": info.get("from", ""), "to": m["to"],
                         "orig": m["orig"] or "", "user": info.get("user", ""), "client": info.get("client", ""),
                         "size": info.get("size", 0), "relay": m["relay"], "dsn": m["dsn"], "status": m["status"],
-                        "detail": m["detail"][:400], "dir": "in" if "dovecot-lmtp" in m["relay"] else "out"})
+                        "detail": m["detail"][:400], "dir": ("int" if info.get("user") else "in") if "dovecot-lmtp" in m["relay"] else "out"})
             continue
         m = _L_FROM.match(msg)
         if m:
@@ -1320,6 +1412,9 @@ def log(p):
     rows = parse_log(recs)
     if d:
         rows = [r for r in rows if any(r[k].lower().endswith("@" + d) for k in ("from", "to", "orig", "user"))]
+        for r in rows:  # sunucudaki başka bir müşterinin giriş adı ve bağlantı adresi gösterilmez
+            if r["user"] and not r["user"].endswith("@" + d):
+                r["user"] = r["client"] = ""
     counts = {k: sum(1 for r in rows if r["status"] == k) for k in ("sent", "deferred", "bounced", "rejected")}
     if status:
         rows = [r for r in rows if r["status"] == status]
@@ -1402,6 +1497,8 @@ def webmail_info(p):
     b = s["boxes"].get(u)
     if not s["active"] or not b or not b.get("active", True):
         raise HelperError("posta kutusu bulunamadi")
+    if s["domains"].get(u.partition("@")[2], {}).get("pending"):
+        raise HelperError("alan adinin MX kaydi henuz bu sunucuyu gostermiyor; e-posta gonderimi DNS tamamlaninca acilir")
     frm = [u] + sorted(a["address"] for a in s["aliases"]
                        if u in a["goto"] and a.get("active", True) and not a["address"].startswith("@"))
     r = next(r for r in usage(s, u.partition("@")[2])["boxes"] if r["box"] == u)

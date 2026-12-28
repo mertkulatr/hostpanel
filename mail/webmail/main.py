@@ -330,7 +330,7 @@ def message(request: Request, folder: str, uid: int):
             "quote": clean.editor_html(html) if html else clean.text_html(text), "text": text or clean.html_text(html)}
 
 
-VIEW_CSS = ("html{overflow:hidden}body{margin:0;padding:2px;font:15px/1.55 system-ui,'Segoe UI',Roboto,sans-serif;"
+VIEW_CSS = ("html{overflow:hidden}body{margin:0;padding:12px;font:15px/1.55 system-ui,'Segoe UI',Roboto,sans-serif;"
             "color:#1c2430;background:#fff;overflow-wrap:anywhere;overflow-x:auto}img{max-width:100%;height:auto}"
             "table{max-width:100%}.plain{white-space:pre-wrap}a{color:#2563eb}"
             "blockquote{margin:0 0 0 8px;padding-left:12px;border-left:3px solid #d5dbe5;color:#56606f}pre{white-space:pre-wrap}")

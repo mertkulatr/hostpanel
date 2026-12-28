@@ -862,7 +862,8 @@ def add_maildomain(actor, acc, domain, quota_mb=1024, mailboxes=5, def_quota_mb=
         fits(acc, boxes=mailboxes, **mail_share(acc, quota_mb))
     dq = min(def_quota_mb or max(100, quota_mb // max(1, mailboxes)), quota_mb)
     call("mail_domain_add", **_capped(dict(domain=d, mailboxes=mailboxes, quota_mb=quota_mb,
-                                           def_quota_mb=max(10, dq), description=description), box_cap(acc)))
+                                           def_quota_mb=max(10, dq), description=description, verify=True),
+                                      box_cap(acc)))
     if acc is not None:
         q("INSERT OR REPLACE INTO owned(kind, name, account_id, quota_mb, count, created) "
           "VALUES('maildomain',?,?,?,?,?)", (d, acc["id"], quota_mb, mailboxes, int(time.time())))

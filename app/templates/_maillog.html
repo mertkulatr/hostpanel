@@ -7,7 +7,7 @@
     <div class="span3"><button class="btn">{{ icon("search") }} Göster</button></div></form>
   <p class="muted">{{ lg.counts.sent }} teslim · {{ lg.counts.deferred }} bekleme · {{ lg.counts.bounced }} geri dönen · {{ lg.counts.rejected }} reddedilen{% if lg.total > lg.rows|length %} · ilk {{ lg.rows|length }} satır gösteriliyor ({{ lg.total }}){% endif %}</p>
   {% if lg.rows %}<div class="table-wrap"><table class="table"><thead><tr><th>Zaman</th><th>Yön</th><th>Gönderen</th><th>Alıcı</th><th>Durum</th><th>Ayrıntı</th></tr></thead><tbody>
-  {% for r in lg.rows %}<tr><td class="nowrap">{{ r.ts|dt }}</td><td>{{ "gelen" if r.dir == "in" else "giden" }}</td>
+  {% for r in lg.rows %}<tr><td class="nowrap">{{ r.ts|dt }}</td><td>{{ {"in": "gelen", "int": "iç"}.get(r.dir, "giden") }}</td>
     <td>{{ r.from or "—" }}{% if r.user and r.user != r.from %}<br><small class="muted">giriş: {{ r.user }}</small>{% endif %}</td>
     <td>{{ r.to or "—" }}{% if r.orig and r.orig != r.to %}<br><small class="muted">asıl: {{ r.orig }}</small>{% endif %}</td>
     <td><span class="badge {{ {'sent':'ok','deferred':'warn','bounced':'danger','rejected':'danger'}.get(r.status, 'muted') }}">{{ STATUS.get(r.status, r.status) }}</span></td>

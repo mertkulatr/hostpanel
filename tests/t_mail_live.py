@@ -247,6 +247,12 @@ try:
     check("sifre degisti, oturum suruyor", code == 200 and v.req("/api/folders")[0] == 200, b)
     check("diger oturum kapandi", v2.req("/api/folders")[0] == 401)
     check("cikis", v.req("/logout", {})[0] == 200 and v.req("/api/folders")[0] == 401)
+    # aynı saniyede art arda değişiklik: yalnızca son şifre geçerli
+    for i in range(3):
+        helper("mail_mailbox_edit", username=A, domain=D, active=True, password=f"Ardarda{i}Sifre99")
+    time.sleep(1.5)
+    check("art arda sifre degisikligi: son sifre gecerli", w.__class__().req("/login", {"user": A, "password": "Ardarda2Sifre99"})[0] == 200)
+    check("art arda sifre degisikligi: eskisi gecersiz", w.__class__().req("/login", {"user": A, "password": "Ardarda1Sifre99"})[0] == 401)
     # kayıt ve kuyruk
     lg = helper("mail_log", domain=D, hours=1)
     check("posta kayitlari", lg["counts"]["sent"] >= 5 and any(r["user"] == A and r["to"] == E for r in lg["rows"])

@@ -120,6 +120,17 @@ def domain_edit(request: Request, domain: str, csrf: str = Form(""), mailboxes: 
                active=(active == "1"), **extra)
 
 
+@router.post("/mail/{domain}/approve")
+def domain_approve(request: Request, domain: str, csrf: str = Form("")):
+    """MX kaydı beklenmeden posta akışını açar; yalnızca sunucu yöneticisi."""
+    from fastapi import HTTPException
+    u = need(request, csrf)
+    d = mdom(domain)
+    if not A.is_admin(u):
+        raise HTTPException(status_code=403)
+    return act(request, u, "mail_domain_edit", f"{d} onay", "Alan adı onaylandı", f"/mail/{d}", domain=d, approve=True)
+
+
 @router.post("/mail/{domain}/delete")
 def domain_delete(request: Request, domain: str, csrf: str = Form(""), confirm: str = Form("")):
     u = need(request, csrf)

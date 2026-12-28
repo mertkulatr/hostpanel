@@ -116,6 +116,19 @@ check("onaysiz durdurma reddedildi", "err=" in post("/mailsrv/disable", system="
 check("gecersiz kuyruk numarasi reddedildi", "err=" in post("/mailsrv/queue", op="delete", id="ALL")[1]
       and "err=" in post("/mailsrv/queue", op="delete", id="-r")[1])
 
+# ---- sahipliği doğrulanmamış alan adı ----
+helper("mail_domain_add", domain=D2, mailboxes=2, quota_mb=500, verify=True)
+helper("mail_mailbox_add", domain=D2, local_part="ece", password="TestSifre12345", quota_mb=100)
+maps = lambda: "".join((pf / f).read_text() for f in ("domains", "mailboxes", "aliases", "senders"))  # noqa: E731
+check("MX'i bu sunucuda olmayan alan adi posta akisina girmez", D2 not in maps()
+      and {x["domain"]: x["pending"] for x in helper("mail_domains")}[D2], maps())
+check("bekleyen alan adinin kutusu giris yapabilir", f"ece@{D2}:" in (ROOT / "etc/dovecot/hostpanel/users").read_text())
+c, h, b = req("GET", f"/mail/{D2}")
+check("bekleme uyarisi gorunuyor", "DNS bekleniyor" in b.decode())
+check("yonetici onayi akisi acar", "ok=" in post(f"/mail/{D2}/approve")[1] and f"{D2} OK" in maps())
+helper("mail_mailbox_delete", username=f"ece@{D2}", domain=D2)
+helper("mail_domain_delete", domain=D2)
+
 # ---- webmail soketi: yalnızca iki işlem ----
 WS = os.environ["HP_SOCK"] + ".webmail"
 i = helper("webmail_info", sock=WS, username=f"ali@{D}")
@@ -171,8 +184,34 @@ recs = [(1, "postfix/submission/smtpd", f"{Q}: client=x.y[1.2.3.4], sasl_method=
         (5, "postfix/smtpd", "NOQUEUE: reject: RCPT from z[9.9.9.9]: 554 5.7.1 <q@w.com>: Relay access denied; from=<s@s.com> to=<q@w.com> proto=ESMTP helo=<z>")]
 rows = O.parse_log(recs)
 check("kayit: teslim, geri donen, red", [r["status"] for r in rows] == ["rejected", "bounced", "sent"], rows)
-check("kayit: ayrintilar", rows[2]["dir"] == "in" and rows[2]["user"] == f"ali@{D}" and rows[2]["orig"] == f"v@{D}"
+check("kayit: ayrintilar", rows[2]["dir"] == "int" and rows[2]["user"] == f"ali@{D}" and rows[2]["orig"] == f"v@{D}"
       and rows[1]["size"] == 512 and rows[0]["to"] == "q@w.com" and rows[0]["client"] == "z[9.9.9.9]", rows)
+# ---- fail2ban kuralları gerçek günlük biçimini yakalamalı ----
+import shutil, subprocess  # noqa: E402,E401
+fd = ROOT / "f2b"
+fd.mkdir()
+shutil.copy("/etc/fail2ban/filter.d/common.conf", fd)
+(fd / "posta.conf").write_text(O.F2B_FILTER)
+src = Path("/opt/hostpanel-src/deploy/fail2ban")
+shutil.copy(src / "hostpanel-filter.conf", fd / "panel.conf")
+shutil.copy(src / "hostpanel-scan-filter.conf", fd / "tarama.conf")
+for name, flt, text, want in (
+        ("panel girisi", "panel", "h uvicorn[9]: hostpanel login failed ip=203.0.113.9 user='x'", 1),
+        ("SMTP girisi", "posta", "h postfix/submission/smtpd[1]: warning: unknown[203.0.113.9]: SASL PLAIN authentication failed: x", 1),
+        ("IMAP girisi", "posta", "h dovecot[1]: imap-login: Disconnected: Aborted login by logging out (auth failed, 1 attempts in 2 secs): user=<a@b.c>, method=PLAIN, rip=203.0.113.9, lip=1.2.3.4, TLS, session=<x>", 1),
+        ("webmail girisi", "posta", "h uvicorn[1]: hostpanel webmail login failed ip=203.0.113.9 user=a@b.c", 1),
+        ("basarili giris yakalanmaz", "posta", "h dovecot[1]: imap-login: Login: user=<a@b.c>, method=PLAIN, rip=203.0.113.9, lip=1.2.3.4, TLS", 0)):
+    (fd / "satir").write_text("Dec 28 04:00:00 " + text + "\n")
+    r = subprocess.run(["fail2ban-regex", str(fd / "satir"), str(fd / f"{flt}.conf")], capture_output=True, text=True)
+    check(f"fail2ban: {name}", f", {want} matched" in r.stdout, r.stdout[-400:] + r.stderr[-300:])
+(fd / "satir").write_text('203.0.113.9 - - [28/Dec/2026:04:20:00 +0300] "GET /.env HTTP/1.1" 404 146 "-" "x"\n')
+r = subprocess.run(["fail2ban-regex", str(fd / "satir"), str(fd / "tarama.conf")], capture_output=True, text=True)
+check("fail2ban: site tarayicisi", ", 1 matched" in r.stdout, r.stdout[-400:])
+f = ROOT / "zaman"
+f.write_text("a")
+o1 = O._mtime(f)
+O._newer(f, o1)
+check("ayni saniyedeki ikinci yazim zamani ilerletir", O._mtime(f) // 10 ** 9 == o1 // 10 ** 9 + 1)
 check("panel ve posta sunucu adi cakismaz", fails(O.check_host, "a b") and fails(O.check_host, "localhost"))
 
 # ---- webmail parçaları ----

@@ -31,7 +31,7 @@
     <td><a class="strong" href="/mail/{{ x.domain }}">{{ x.domain }}</a></td>
     <td>{{ x.mailboxes }} / {{ x.max_mailboxes }}</td><td>{{ x.aliases }}</td>
     <td><progress value="{{ x.quota_used|pct(x.quota) }}" max="100" class="mini"></progress> <span class="muted">{{ x.quota_used|size }} / {{ x.quota|size }}</span></td>
-    <td>{% if x.active %}<span class="badge ok">etkin</span>{% else %}<span class="badge muted">pasif</span>{% endif %}</td></tr>{% endfor %}
+    <td>{% if x.pending %}<span class="badge warn">DNS bekleniyor</span>{% elif x.active %}<span class="badge ok">etkin</span>{% else %}<span class="badge muted">pasif</span>{% endif %}</td></tr>{% endfor %}
   </tbody></table></div>
   {% else %}<div class="empty">{% if role == "customer" %}Paketinizde e-posta hizmeti yok.{% else %}Henüz e-posta alan adı yok.{% endif %}</div>{% endif %}
 </section>

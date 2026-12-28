@@ -117,7 +117,7 @@ def check_pw(pw):
 
 def status(p):
     cfg = _cfg()
-    st = {"configured": bool(cfg), "hostname": hostname(), "webmail": f"https://{hostname()}/SOGo/", "min_pw": 8,
+    st = {"configured": bool(cfg), "hostname": hostname(), "webmail": f"https://{hostname()}/", "min_pw": 8,
           "installed": (MAILCOW_DIR / "mailcow.conf").exists()}
     if cfg:
         try:
@@ -372,6 +372,7 @@ def install_job(job, host):
 
 def _remove_vhost():
     from hp_core import CONFIG_LOCK
+    Path("/etc/letsencrypt/renewal-hooks/deploy/hostpanel-mailcow.sh").unlink(missing_ok=True)
     with CONFIG_LOCK:
         if (NGX_AVAIL / VHOST).exists() or (NGX_ENABLED / VHOST).is_symlink():
             (NGX_ENABLED / VHOST).unlink(missing_ok=True)

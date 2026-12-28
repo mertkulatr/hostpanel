@@ -14,7 +14,7 @@ from hp_sites import INI_RULES, check_ini, fpm_reload
 
 SERVICES = ["nginx", "mariadb", "php8.1-fpm", "php8.2-fpm", "php8.3-fpm", "php8.4-fpm",
             "docker", "hostpanel", "hostpanel-helper", "fail2ban", "ssh", "cron", "smbd",
-            "ufw", "unattended-upgrades"]
+            "ufw", "unattended-upgrades", "postfix", "dovecot", "rspamd", "hostpanel-mailpolicy", "hostpanel-webmail"]
 # panelden yönetilebilen servisler ve izin verilen işlemler
 MANAGEABLE = {
     "nginx": {"reload", "restart"},
@@ -24,6 +24,8 @@ MANAGEABLE = {
     "fail2ban": {"restart", "start"},
     "cron": {"restart"},
     "smbd": {"restart", "stop", "start"},
+    "postfix": {"reload", "restart"}, "dovecot": {"reload", "restart"}, "rspamd": {"restart"},
+    "hostpanel-mailpolicy": {"restart"}, "hostpanel-webmail": {"restart"},
 }
 
 

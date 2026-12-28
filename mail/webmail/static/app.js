@@ -38,7 +38,7 @@ async function api(path, data, raw) {
   let r, j;
   try { r = await fetch(path, o); } catch { throw new Error("Bağlantı kurulamadı."); }
   try { j = await r.json(); } catch { j = {error: r.status === 429 ? "Çok fazla istek, biraz bekle." : r.status === 413 ? "Dosya çok büyük." : "Sunucu hatası (" + r.status + ")."}; }
-  if (j.login) { login(j.error); }
+  if (j.login) { login(S.me ? j.error : ""); }
   if (!r.ok) throw Object.assign(new Error(j.error || "Hata"), {login: j.login});
   return j;
 }
