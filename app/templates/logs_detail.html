@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Detaylı log{% endblock %}
+{% block crumb %}<a href="/logarchive">Log arşivi</a> <span class="sep">/</span> <b>Detaylı log</b>{% endblock %}
+{% block body %}{% set lt = "detay" %}{% include "_logtabs.html" %}
+<div class="site-head"><div><h1>Detaylı log</h1>
+  <p class="muted">Kim, hangi IP adresinden, ne zaman, ne yaptı. Kayıtlar 1 yıl saklanır, daha eskileri kendiliğinden silinir.</p></div></div>
+{% include "_events.html" %}{% endblock %}

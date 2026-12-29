@@ -322,6 +322,43 @@ def site_suspend(request: Request, domain: str, csrf: str = Form(""), suspended:
 
 # ---------------- şifre korumalı dizinler ----------------
 
+@router.get("/sites/{domain}/ftp")
+def site_ftp(request: Request, domain: str):
+    u = need(request)
+    d = chk(domain)
+    try:
+        s, f = call("site_get", domain=d), call("ftp_list", domain=d)
+        ev = call("events_query", view="ftp", domain=d, limit=30)["rows"]
+    except (RuntimeError, OSError) as e:
+        return redirect(f"/sites/{d}", err=str(e))
+    from routes.logarchive import ACTION_NAMES
+    return render(request, "site_ftp.html", u, s=s, d=d, tab="ftp", f=f, ev=ev, NAMES=ACTION_NAMES)
+
+
+@router.post("/sites/{domain}/ftp")
+def ftp_add(request: Request, domain: str, csrf: str = Form(""), name: str = Form(""), password: str = Form(""), dir: str = Form("")):
+    u = need(request, csrf)
+    d = chk(domain)
+    name = name.strip().lower()
+    return act(request, u, "ftp_add", f"{d} {name} /{dir.strip().strip('/')}", f"{name}@{d} FTP hesabı açıldı", f"/sites/{d}/ftp",
+               domain=d, name=name, password=password, dir=dir)
+
+
+@router.post("/sites/{domain}/ftp/{name}/password")
+def ftp_password(request: Request, domain: str, name: str, csrf: str = Form(""), password: str = Form("")):
+    u = need(request, csrf)
+    d = chk(domain)
+    return act(request, u, "ftp_password", f"{d} {name}", f"{name}@{d} şifresi değişti, açık bağlantıları kapatıldı", f"/sites/{d}/ftp",
+               domain=d, name=name, password=password)
+
+
+@router.post("/sites/{domain}/ftp/{name}/delete")
+def ftp_delete(request: Request, domain: str, name: str, csrf: str = Form("")):
+    u = need(request, csrf)
+    d = chk(domain)
+    return act(request, u, "ftp_delete", f"{d} {name}", f"{name}@{d} silindi", f"/sites/{d}/ftp", domain=d, name=name)
+
+
 @router.get("/sites/{domain}/access")
 def site_access(request: Request, domain: str):
     u = need(request)

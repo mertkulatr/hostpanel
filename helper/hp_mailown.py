@@ -385,6 +385,9 @@ auth_username_chars = abcdefghijklmnopqrstuvwxyz0123456789.-_+@
 auth_failure_delay = 2 secs
 # onbellek yok: kullanicilar zaten bellekteki dosyadan okunur, degisen sifre onbellekte gecerli kalmasin
 auth_cache_size = 0
+# 5651: hatali giriste kullanici adi, her oturumda baglanti noktasi ve aktarilan veri yazilir (sifre hicbir zaman yazilmaz)
+auth_verbose = yes
+login_log_format_elements = user=<%u> method=%m rip=%r lip=%l lport=%a mpid=%e %c session=<%{{session}}>
 passdb {{
   driver = passwd-file
   args = scheme=SHA512-CRYPT username_format=%u /etc/dovecot/hostpanel/users
@@ -440,6 +443,7 @@ protocol imap {{
 }}
 protocol pop3 {{
   mail_plugins = $mail_plugins last_login
+  pop3_logout_format = in=%i out=%o top=%t/%p retr=%r/%b del=%d/%m size=%s
 }}
 protocol lmtp {{
   mail_plugins = $mail_plugins sieve

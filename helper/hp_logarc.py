@@ -56,7 +56,7 @@ DAY_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 TIME_PRE = b'{"zaman":"'
 OID_SIGNED = bytes.fromhex("06092a864886f70d010702")
 _LOCK = threading.RLock()     # durum dosyası ve paketleme
-DEFAULTS = {"enabled": False, "keep_days": KEEP_MAX, "remote": False, "tsa": {"enabled": False, "user": "", "password": ""}}
+DEFAULTS = {"enabled": False, "keep_days": KEEP_MIN, "remote": False, "tsa": {"enabled": False, "user": "", "password": ""}}
 
 
 # ---------------- ayar ve durum ----------------
@@ -265,9 +265,44 @@ def _mail(day, out):
     return _journal(day, out, "SYSLOG_FACILITY=2") + _mailcow(day, out)
 
 
+def _sessions(day, out):
+    """Panel oturumları: o gün açılan ya da kapanan her oturum; giriş ve çıkış zamanı, IP, tarayıcı."""
+    if not PANEL_DB.exists():
+        return 0
+    a = int(dt.datetime.combine(_day(day), dt.time()).timestamp())
+    b = int(dt.datetime.combine(_day(day) + dt.timedelta(days=1), dt.time()).timestamp())
+    iso = lambda t: dt.datetime.fromtimestamp(t).astimezone().isoformat() if t else None  # noqa: E731
+    c = sqlite3.connect(f"file:{PANEL_DB}?mode=ro", uri=True, timeout=30)
+    try:
+        n = 0
+        for u, ip, ua, start, end, how, by in c.execute("SELECT username,ip,ua,start,end,how,impersonator FROM session_log WHERE start>=? AND start<? OR end>=? AND end<? ORDER BY start",
+                                                        (a, b, a, b)):
+            row = {"hesap": u, "kaynak_ip": ip, "giris": iso(start), "cikis": iso(end) if end and end < b else None, "cikis_turu": how if end and end < b else None,
+                   "adina_giren": by, "tarayici": ua}
+            out.write(json.dumps(row, ensure_ascii=False).encode() + b"\n")
+            n += 1
+        return n
+    finally:
+        c.close()
+
+
+def _ftp(day, out):
+    import hp_ftp
+    n = 0
+    for f in sorted(hp_ftp.LOG.parent.glob("olay.log*"), key=lambda x: x.stat().st_mtime):
+        with open(f, "rb") as src:
+            for line in src:
+                if line.startswith(day.encode()):
+                    out.write(line)
+                    n += 1
+    return n
+
+
 SOURCES = {
     "mail.log": ("E-posta sunucusu", _mail),
     "giris.jsonl": ("Panel girişleri ve işlemleri", _logins),
+    "oturum.jsonl": ("Panel oturumları", _sessions),
+    "ftp.log": ("FTP", _ftp),
     "ssh.log": ("SSH bağlantıları", lambda d, o: _journal(d, o, "SYSLOG_IDENTIFIER=sshd")),
     "panel.log": ("Panel ve webmail servisleri", lambda d, o: _journal(d, o, "_SYSTEMD_UNIT=hostpanel.service", "+", "_SYSTEMD_UNIT=hostpanel-webmail.service")),
 }

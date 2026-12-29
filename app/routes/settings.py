@@ -254,3 +254,23 @@ def quota_enable(request: Request, csrf: str = Form(""), confirm: str = Form("")
     if confirm != "1":
         return redirect("/settings/quota", err="Onay kutusunu işaretle")
     return act(request, u, "quota_enable", "sert kota", "", "/settings/quota", confirm=True)
+
+
+# ---------------- FTP ----------------
+
+@router.get("/settings/ftp")
+def ftp_page(request: Request):
+    u = need(request)
+    try:
+        f, e = call("ftp_status"), None
+    except (RuntimeError, OSError) as x:
+        f, e = None, str(x)
+    return render(request, "settings_ftp.html", u, tab="ftp", f=f, err=e)
+
+
+@router.post("/settings/ftp")
+def ftp_save(request: Request, csrf: str = Form(""), enabled: str = Form(""), plain: str = Form("")):
+    u = need(request, csrf)
+    if enabled == "1":
+        return act(request, u, "ftp_enable", "şifresiz bağlantıya izin var" if plain == "1" else "TLS zorunlu", "", "/settings/ftp", plain=plain == "1")
+    return act(request, u, "ftp_disable", "", "FTP kapatıldı", "/settings/ftp")

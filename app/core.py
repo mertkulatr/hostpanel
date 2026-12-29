@@ -17,7 +17,7 @@ from fastapi.templating import Jinja2Templates
 
 import helper_client as helper
 
-VERSION = "2.22.0"
+VERSION = "2.23.0"
 BASE = Path(__file__).resolve().parent
 DB = os.environ.get("HP_DB", "/opt/hostpanel/data/panel.db")
 SPOOL = Path(os.environ.get("HP_SPOOL", "/opt/hostpanel/data/spool"))
@@ -108,6 +108,7 @@ def init_db():
         for name, typ in cols:
             if name not in have:
                 c.execute(f"ALTER TABLE {table} ADD COLUMN {name} {typ}")
+    session_log_init(c)
     c.commit()
     c.close()
     SPOOL.mkdir(mode=0o700, exist_ok=True)
@@ -115,13 +116,75 @@ def init_db():
 
 # ---------------- istemci / audit ----------------
 
+LOG_KEEP = 366 * 86400   # 5651: giriş, çıkış ve işlem kayıtları bir yıl saklanır
+
+
+def session_log_init(c):
+    """Panele giriş ve çıkış defteri. Oturum birçok yerden kapanabildiği için (çıkış, süre, şifre değişimi, askı) kaydı
+    veritabanı tetikleyicileri tutar: hiçbir yol atlanamaz."""
+    first = not c.execute("SELECT 1 FROM sqlite_master WHERE name='session_log'").fetchone()
+    c.executescript("""
+    CREATE TABLE IF NOT EXISTS session_log(id INTEGER PRIMARY KEY, th TEXT, username TEXT, ip TEXT, ua TEXT, start INTEGER, seen INTEGER, end INTEGER,
+        how TEXT DEFAULT '', impersonator TEXT);
+    CREATE INDEX IF NOT EXISTS session_log_start ON session_log(start);
+    CREATE INDEX IF NOT EXISTS session_log_th ON session_log(th);
+    CREATE TRIGGER IF NOT EXISTS session_open AFTER INSERT ON sessions BEGIN
+        INSERT INTO session_log(th, username, ip, ua, start, seen, impersonator) VALUES(NEW.token_hash,
+            (SELECT username FROM admins WHERE id = NEW.admin_id), NEW.ip, NEW.ua, NEW.created, NEW.created, NEW.impersonator); END;
+    CREATE TRIGGER IF NOT EXISTS session_seen AFTER UPDATE OF last_seen ON sessions BEGIN
+        UPDATE session_log SET seen = NEW.last_seen WHERE th = NEW.token_hash; END;
+    CREATE TRIGGER IF NOT EXISTS session_close AFTER DELETE ON sessions BEGIN
+        UPDATE session_log SET end = CAST(strftime('%s','now') AS INTEGER), how = 'kapatıldı' WHERE th = OLD.token_hash AND end IS NULL; END;
+    """)
+    if first:   # güncellemeden önceki girişler işlem kaydından alınır; açık oturumlar olduğu gibi eklenir
+        opened = {}
+        for ts, who, ip, act in c.execute("SELECT ts, admin, ip, action FROM audit WHERE action IN ('login','login:sso','login:kurtarma-kodu','logout') "
+                                          "ORDER BY id").fetchall():
+            if act == "logout":
+                sid = opened.pop((who, ip), None)
+                if sid:
+                    c.execute("UPDATE session_log SET end = ?, how = 'çıkış yaptı' WHERE id = ?", (ts, sid))
+            elif not c.execute("SELECT 1 FROM sessions s JOIN admins a ON a.id = s.admin_id WHERE a.username = ? AND s.ip = ? AND abs(s.created - ?) < 5",
+                               (who, ip, ts)).fetchone():
+                opened[(who, ip)] = c.execute("INSERT INTO session_log(username, ip, ua, start, how) VALUES(?,?,'',?,'çıkış zamanı bilinmiyor')", (who, ip, ts)).lastrowid
+        c.execute("INSERT INTO session_log(th, username, ip, ua, start, seen, impersonator) SELECT s.token_hash, a.username, s.ip, s.ua, s.created, s.last_seen, "
+                  "s.impersonator FROM sessions s JOIN admins a ON a.id = s.admin_id")
+
+
+def end_session(th, how, end=None):
+    q("UPDATE session_log SET end = ?, how = ? WHERE th = ? AND end IS NULL", (int(end or time.time()), how, th))
+    q("DELETE FROM sessions WHERE token_hash = ?", (th,))
+
+
+def session_end(row):
+    """Oturumun kendiliğinden biteceği an: toplam süre ya da hareketsizlik, hangisi önceyse."""
+    total, idle = _cust_limits() if (row["role"] or "admin") == "customer" and not row["impersonator"] else (TTL, IDLE)
+    start = row["created"] or row["expires"] - TTL
+    return min(row["expires"], start + total, (row["last_seen"] or start) + min(idle, IDLE))
+
+
+_swept = [0.0]
+
+
+def sweep():
+    """Tarayıcısı kapatılıp bırakılan oturumları süresi dolduğu anla kapatır, bir yılı geçen kayıtları siler."""
+    now = time.time()
+    if now - _swept[0] < 300:
+        return
+    _swept[0] = now
+    for r in q("SELECT s.*, COALESCE(a.role, 'admin') AS role FROM sessions s JOIN admins a ON a.id = s.admin_id"):
+        if session_end(r) < now:
+            end_session(r["token_hash"], "süresi doldu", session_end(r))
+    q("DELETE FROM audit WHERE ts < ?", (int(now) - LOG_KEEP,))
+    q("DELETE FROM session_log WHERE start < ?", (int(now) - LOG_KEEP,))
+
 def ip_of(request):
     return request.client.host if request.client else "?"
 
 
 def audit(admin, request, action, detail=""):
     q("INSERT INTO audit(ts,admin,ip,action,detail) VALUES(?,?,?,?,?)",
-      (int(time.time()), (admin or "")[:64], ip_of(request), action[:64], (detail or "")[:500]))
+      (int(time.time()), (admin or "")[:64], ip_of(request), action[:64], (detail or "")[:2000]))
 
 
 def token_hash(tok):
@@ -169,6 +232,7 @@ def _cust_limits():
 
 
 def current(request):
+    sweep()
     tok = request.cookies.get(COOKIE)
     if not tok:
         return None
@@ -187,7 +251,7 @@ def current(request):
             (row["last_seen"] and now - row["last_seen"] > idle)
     if expired:
         if row:
-            q("DELETE FROM sessions WHERE token_hash = ?", (th,))
+            end_session(th, "hesap askıya alındı" if row["suspended"] else "süresi doldu", None if row["suspended"] else min(now, session_end(row)))
         return None
     if not row["last_seen"] or now - row["last_seen"] > 60:
         q("UPDATE sessions SET last_seen = ? WHERE token_hash = ?", (now, th))
@@ -275,7 +339,7 @@ def open_session(request, row, impersonator=None):
     """Hesap için yeni oturum aç; çerezi ayarlanmış yanıtı döndürmek çağırana kalır."""
     tok = secrets.token_urlsafe(32)
     now = int(time.time())
-    q("DELETE FROM sessions WHERE expires < ?", (now,))
+    sweep()
     q("INSERT INTO sessions(token_hash, admin_id, csrf, expires, ip, ua, created, last_seen, impersonator) "
       "VALUES(?,?,?,?,?,?,?,?,?)",
       (token_hash(tok), row["id"], secrets.token_urlsafe(24), now + TTL, ip_of(request),

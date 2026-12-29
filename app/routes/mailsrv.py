@@ -3,6 +3,7 @@
 /mailsrv yolu müşteri ve bayi izin listesinde yoktur; core.authorize bu sayfaları onlara kapatır.
 """
 from fastapi import APIRouter, Form, Request
+from starlette.concurrency import run_in_threadpool
 
 from core import act, call, need, redirect, render
 
@@ -79,6 +80,23 @@ def logs(request: Request):
                       STATUS=STATUS, HOURS=HOURS)
     except (RuntimeError, OSError) as e:
         return redirect("/mail", err=str(e))
+
+
+MAIL_VIEWS = {"eposta": ("Oturumlar", "user"), "mesaj": ("İletiler", "mail")}
+
+
+@router.get("/mailsrv/detail")
+def detail(request: Request):
+    from routes.logarchive import events_page
+    return events_page(request, need(request), "mailsrv_detail.html", MAIL_VIEWS, "/mailsrv/detail", tab="detail")
+
+
+@router.post("/mailsrv/detail")
+async def detail_csv(request: Request):
+    from routes.logarchive import events_download
+    form = await request.form()
+    u = await run_in_threadpool(need, request, str(form.get("csrf", "")))
+    return await run_in_threadpool(events_download, request, u, form, MAIL_VIEWS, "/mailsrv/detail")
 
 
 @router.get("/mailsrv/queue")

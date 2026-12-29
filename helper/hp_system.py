@@ -15,7 +15,7 @@ from hp_sites import INI_RULES, check_ini, fpm_reload, site_unit
 SERVICES = ["nginx", "mariadb", "php8.1-fpm", "php8.2-fpm", "php8.3-fpm", "php8.4-fpm",
             "docker", "hostpanel", "hostpanel-helper", "fail2ban", "ssh", "cron", "smbd",
             "ufw", "unattended-upgrades", "postfix", "dovecot", "rspamd", "hostpanel-mailpolicy", "hostpanel-webmail",
-            "hostpanel-mailimport"]
+            "hostpanel-mailimport", "hostpanel-ftp"]
 # Kendi e-posta sistemimizin parçaları: birim dosyaları her sunucuya kurulur ama yalnızca o sistem seçilince etkinleşir
 OWN_MAIL = {"postfix", "dovecot", "rspamd", "hostpanel-mailpolicy", "hostpanel-webmail", "hostpanel-mailimport"}
 # panelden yönetilebilen servisler ve izin verilen işlemler
@@ -24,7 +24,7 @@ MANAGEABLE = {
     "mariadb": {"restart"},
     "php8.1-fpm": {"reload", "restart"}, "php8.2-fpm": {"reload", "restart"},
     "php8.3-fpm": {"reload", "restart"}, "php8.4-fpm": {"reload", "restart"},
-    "fail2ban": {"restart", "start"},
+    "fail2ban": {"restart", "start"}, "hostpanel-ftp": {"restart"},
     "cron": {"restart"},
     "smbd": {"restart", "stop", "start"},
     "postfix": {"reload", "restart"}, "dovecot": {"reload", "restart"}, "rspamd": {"restart"},

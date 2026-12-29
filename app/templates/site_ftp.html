@@ -1,0 +1,39 @@
+{% extends "site_base.html" %}
+{% from "_macros.html" import icon, csrf_input, copy %}
+{% block site %}{% set sv = f.server %}
+{% if not sv.enabled %}<div class="alert warn">{{ icon("alert") }}<span>FTP sunucusu kapalı.{% if role == "admin" %} <a href="/settings/ftp">Ayarlar &gt; FTP</a> bölümünden açabilirsin.{% else %} Açılması için hizmet sağlayıcınla görüş.{% endif %}</span></div>{% endif %}
+<section class="card">
+  <div class="card-h"><h3>{{ icon("user") }} FTP hesapları</h3><span class="count">{{ f.accounts|length }}</span></div>
+  {% if f.accounts %}<div class="table-wrap"><table class="table"><thead><tr><th>Kullanıcı adı</th><th>Klasör</th><th>Açılış</th><th></th></tr></thead><tbody>
+  {% for a in f.accounts %}<tr><td><code>{{ a.login }}</code> {{ copy(a.login) }}</td><td><code>/{{ a.dir }}</code></td><td class="nowrap muted">{{ a.created|dt }}</td>
+    <td class="r"><details class="ftp-pw"><summary class="btn ghost xs">Şifre değiştir</summary><form method="post" action="/sites/{{ d }}/ftp/{{ a.name }}/password">{{ csrf_input(csrf) }}
+        <div class="prefixed"><input name="password" type="text" required minlength="10" autocomplete="new-password" data-pw aria-label="{{ a.login }} için yeni şifre"><button type="button" class="btn ghost xs" data-genpw title="Şifre üret">{{ icon("refresh") }}</button></div><button class="btn xs">Kaydet</button></form></details>
+      <form method="post" action="/sites/{{ d }}/ftp/{{ a.name }}/delete" class="inline" data-confirm="{{ a.login }} silinsin mi? Dosyalar silinmez.">{{ csrf_input(csrf) }}<button class="btn danger-ghost xs">Sil</button></form></td></tr>{% endfor %}
+  </tbody></table></div>{% else %}<div class="empty">Henüz FTP hesabı yok.</div>{% endif %}
+</section>
+<div class="grid two">
+<section class="card">
+  <div class="card-h"><h3>{{ icon("plus") }} Yeni hesap</h3></div>
+  <form method="post" action="/sites/{{ d }}/ftp" id="ftp-add">{{ csrf_input(csrf) }}
+    <label class="field"><span>Hesap adı</span><input name="name" required pattern="[a-z0-9][a-z0-9._\-]{0,31}" placeholder="tasarim" autocomplete="off" title="Küçük harf, rakam, nokta, tire, alt çizgi"></label>
+    <p class="hint">Bağlanırken <code>ad@{{ d }}</code> olarak yazılır.</p>
+    <label class="field"><span>Şifre</span><div class="prefixed"><input name="password" type="text" required minlength="10" autocomplete="new-password" data-pw><button type="button" class="btn ghost xs" data-genpw title="Şifre üret">{{ icon("refresh") }}</button></div></label>
+    <p class="hint">En az 10 karakter. Sonradan gösterilmez, şimdi not al.</p>
+    <label class="field"><span>Klasör</span><input name="dir" value="public_html" placeholder="public_html"></label>
+    <p class="hint">Hesap bu klasörün dışına çıkamaz. Boş bırakırsan sitenin bütün klasörü açılır.</p>
+    <button class="btn primary" {% if not sv.enabled %}disabled{% endif %}>{{ icon("check") }} Hesabı aç</button></form>
+</section>
+<section class="card">
+  <div class="card-h"><h3>{{ icon("globe") }} Nasıl bağlanılır?</h3></div>
+  <dl class="kv"><dt>Sunucu</dt><dd><code>{{ sv.host }}</code> {{ copy(sv.host) }}</dd><dt>Port</dt><dd><code>{{ sv.port }}</code></dd>
+    <dt>Şifreleme</dt><dd>{% if sv.plain %}FTP üzerinden açık TLS (önerilir) ya da düz FTP{% else %}FTP üzerinden açık TLS (zorunlu){% endif %}</dd><dt>Kullanıcı adı</dt><dd><code>hesapadi@{{ d }}</code></dd></dl>
+  <p class="hint">FileZilla'da: Site Yöneticisi, Yeni site, Protokol <b>FTP</b>, Şifreleme <b>Açık TLS üzerinden FTP gerektir</b> (Require explicit FTP over TLS). Aktarım kipi <b>pasif</b> olmalı.</p>
+</section>
+</div>
+<section class="card">
+  <div class="card-h"><h3>{{ icon("list") }} Son FTP işlemleri</h3></div>
+  {% if ev %}<div class="table-wrap"><table class="table compact"><thead><tr><th>Zaman</th><th>Hesap</th><th>IP adresi</th><th>İşlem</th><th>Ayrıntı</th></tr></thead><tbody>
+  {% for r in ev %}<tr><td class="nowrap">{{ r.ts|dt("%d.%m.%Y %H:%M:%S") }}</td><td>{{ r.user }}</td><td><code>{{ r.ip }}</code></td><td><div>{{ NAMES.get(r.action, r.action) }}{% if not r.ok %} <span class="badge danger">başarısız</span>{% endif %}</div></td><td class="sm ev-d"><div>{{ r.detail }}{% if r.end and r.action == "login" %} çıkış {{ r.end|dt("%H:%M:%S") }}{% endif %}{% if r.bin or r.bout %} <span class="muted">{{ (r.bin or r.bout)|size }}</span>{% endif %}</div></td></tr>{% endfor %}
+  </tbody></table></div>{% if role == "admin" %}<p><a href="/logarchive/detail?view=ftp&domain={{ d }}">Bütün FTP kayıtları</a></p>{% endif %}{% else %}<div class="empty">Kayıt yok.</div>{% endif %}
+</section>
+{% endblock %}

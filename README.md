@@ -179,6 +179,19 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.23.0 (2026-12-29) — FTP ve detaylı log
+- **FTP**: Ayarlar > FTP'den açılır, her sitenin **FTP** sekmesinden hesap verilir (`ad@alanadi`). ProFTPD kendi servisi `hostpanel-ftp` ve kendi
+  ayarıyla çalışır; Linux kullanıcıları giremez. Hesap kendi klasörüne kilitlidir, dosyalar sitenin kullanıcısıyla yazılır. TLS varsayılan olarak
+  zorunludur, panelin sertifikası kullanılır. Portlar: 21 ve 40000-40100 (ufw kuralı kendiliğinden eklenir; modem arkasındaki sunucuda
+  yönlendirmek gerekir). Hatalı denemeler fail2ban ile engellenir. Şifre değişince, hesap silinince veya site askıya alınınca açık bağlantı kesilir.
+- **Detaylı log** (Log arşivi > Detaylı log): panel giriş ve çıkış zamanı, dosya oluşturma/değiştirme/silme, FTP oturumları ve işlemleri, e-posta
+  oturumları ve iletileri; hepsi IP adresiyle. Tarih, IP, alan adı ve sonuç süzgeci, CSV indirme.
+- **E-posta detaylı logu** (E-posta > Detaylı log, ayrıca her alan adında): hesap, başarılı ve hatalı girişler, kaynak ve hedef IP, protokol,
+  başlangıç ve bitiş, aktarılan veri, kuyruk numarası, Message-ID, gönderen, alıcı. Webmail'den gönderilen iletide kullanıcının gerçek IP'si
+  yazılır. Konu ve içerik kaydedilmez. Alan adı sahibi yalnızca kendi kutularını görür.
+- Kayıtlar 1 yıl saklanır, eskisi kendiliğinden silinir. Panel oturumları ve FTP kaydı imzalı arşive de girer; arşivin varsayılan süresi 365 gün.
+- 5651 için kayıt desteği sağlar; yer sağlayıcı bildirimi ve KVKK yükümlülükleri ayrıca yerine getirilmelidir.
+
 ### 2.22.0 (2026-12-29) — görev yöneticisi
 Yeni **Görev yöneticisi** sayfası; CPU, bellek, ağ ve diski 2 saniyede bir canlı gösterir.
 - **Alan adları**: her sitenin CPU, veritabanı, bellek, gelen/giden trafik, istek, dış bağlantı ve depolama kullanımı ayrı ayrı. CPU ve bellek

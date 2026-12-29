@@ -3,6 +3,7 @@
 {% block title %}Log arşivi{% endblock %}
 {% block crumb %}Log arşivi{% endblock %}
 {% block body %}
+{% set lt = "arsiv" %}{% include "_logtabs.html" %}
 <div class="site-head"><div><h1>İmzalı log arşivi</h1>
   <p class="muted">Erişim kayıtları her gece paketlenir, özetlenir ve bir önceki güne zincirlenir. Sonradan değiştirilen ya da silinen bir gün hemen belli olur.</p></div></div>
 {% if a %}
@@ -72,7 +73,7 @@
   <ul class="plain">
     <li><b>Web:</b> bütün siteler, panel ve webmail için kaynak ve hedef IP, port, zaman, istenen sayfa, işlem (GET, POST) ve sonuç. İçerik ve form verisi saklanmaz.</li>
     <li><b>E-posta:</b> gönderen, alıcı, bağlanan adres ve sonuç. İletilerin içeriği saklanmaz.</li>
-    <li><b>Girişler:</b> panel girişleri ve işlemleri, SSH bağlantıları.</li>
+    <li><b>Girişler ve dosyalar:</b> panel girişleri, çıkışları ve işlemleri, FTP oturumları ve dosya işlemleri, SSH bağlantıları.</li>
     <li>Kayıtlar kişisel veridir: yalnızca sunucu yöneticisi görür, her dışa aktarma işlem kaydına yazılır.</li>
     <li>Bu bölüm kayıt saklama ve bütünlük için araç sağlar. Yer sağlayıcı bildirimi ve KVKK yükümlülükleri ayrıca yerine getirilmelidir.</li>
   </ul>

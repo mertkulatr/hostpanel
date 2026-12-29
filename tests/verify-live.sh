@@ -6,9 +6,9 @@ set -uo pipefail
 PY="sudo -u hostpanel /opt/hostpanel/venv/bin/python"
 # Kullanıcının kayıtlı ayarları: test bunlara dokunmamalı; dokunursa kopyası saklanır ve doğrulama hata verir
 CONF=/var/lib/hostpanel-helper; KEEP=$(mktemp -d /root/.hp-verify.XXXXXX)
-settings() { for f in notify.json remote.json logarc.json usage_limits.json; do [ -f "$1/$f" ] && (cd "$1" && sha256sum "$f"); done
+settings() { for f in notify.json remote.json logarc.json usage_limits.json ftp.json; do [ -f "$1/$f" ] && (cd "$1" && sha256sum "$f"); done
   python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print({k: d.get(k) for k in ("mode","level","allow","deny")})' "$1/firewall.json" 2>/dev/null; }
-for f in notify.json remote.json logarc.json usage_limits.json firewall.json; do [ -f $CONF/$f ] && cp -p $CONF/$f "$KEEP/"; done
+for f in notify.json remote.json logarc.json usage_limits.json ftp.json firewall.json; do [ -f $CONF/$f ] && cp -p $CONF/$f "$KEEP/"; done
 $PY - <<'P'
 import sys, time; sys.path.insert(0, "/opt/hostpanel/app")
 from core import q, ph

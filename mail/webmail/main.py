@@ -109,6 +109,7 @@ def sess(request):
     s = store.get_session(request.cookies.get(COOKIE))
     if not s:
         raise NoSession()
+    s["ip"] = request.client.host if request.client else "-"
     return s
 
 
@@ -780,6 +781,7 @@ def _schedule(s, d, info, at):
         raise MailError("En fazla 100 planlı ileti olabilir.")
     msg, rcpt, frm = build(s, d, info, at=at)
     bcc = [p["email"] for p in parse_rcpt(d.get("bcc"), "Gizli")]
+    store.olay("gonder", id=str(msg["Message-ID"]), user=s["user"], ip=s.get("ip", "-"))
     store.job_add(s, at, str(msg["Subject"]), frm, [p["email"] for p in rcpt], bcc, msg.as_bytes())
     try:
         with imap(s) as c:
@@ -878,6 +880,7 @@ def _send(s, d):
     if d.get("at"):
         return _schedule(s, d, info, d["at"])
     msg, rcpt, frm = build(s, d, info)
+    store.olay("gonder", id=str(msg["Message-ID"]), user=s["user"], ip=s.get("ip", "-"))
     refused = submit(s["user"], s["password"], frm, [p["email"] for p in rcpt], msg.as_bytes())
     # Buradan sonrası gönderimi geri alamaz: sorun çıkarsa hata değil uyarı döner (yoksa kullanıcı iki kez gönderir)
     warn = ""

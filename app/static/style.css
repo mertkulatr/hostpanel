@@ -174,7 +174,7 @@ pre.log.tall{max-height:560px;min-height:120px}
 .tabs{display:flex;flex-wrap:nowrap;gap:2px;border-bottom:1px solid var(--border);margin-bottom:18px;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
 .tabs a{display:flex;align-items:center;gap:6px;padding:9px 11px;flex:none;color:var(--muted);font-weight:600;border-bottom:2px solid transparent;white-space:nowrap;text-decoration:none;margin-bottom:-1px}
 .tabs a:hover{color:var(--text)}
-@media (max-width:1600px){.tabs a{padding:9px 10px}.tabs a .i{display:none}}
+@media (max-width:1600px){.tabs a{padding:9px 8px}.tabs a .i{display:none}}
 .tabs a.active{color:var(--primary);border-bottom-color:var(--primary)}
 .quick{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .quick a{display:flex;flex-direction:column;align-items:center;gap:8px;padding:16px 8px;border:1px solid var(--border);border-radius:10px;color:var(--text);text-align:center;font-weight:500;font-size:13px;text-decoration:none}
@@ -504,3 +504,12 @@ ul.plain{margin:0;padding-left:20px;line-height:1.65}ul.plain li+li{margin-top:6
 .tm td.h1{background:color-mix(in srgb,var(--warn) 7%,transparent)}.tm td.h2{background:color-mix(in srgb,var(--warn) 16%,transparent)}
 .tm td.h3{background:color-mix(in srgb,var(--warn) 30%,transparent)}.tm td.h4{background:color-mix(in srgb,var(--danger) 34%,transparent);font-weight:700}
 @media (max-width:760px){.table.fixed td{overflow-wrap:anywhere}.tm.stack td.h1,.tm.stack td.h2,.tm.stack td.h3,.tm.stack td.h4{padding-left:6px;padding-right:6px;border-radius:6px}.tm.stack td.empty{display:block;text-align:center}.tm.stack td.empty::before{content:none}}
+/* detaylı log, FTP */
+.seg.wrap{flex-wrap:wrap}
+.card-h .push{margin-left:auto}
+.ev-d{overflow-wrap:anywhere;min-width:150px}
+.ev-ip{overflow-wrap:anywhere;min-width:140px;max-width:220px}
+@media (max-width:700px){.ev-d,.ev-ip{min-width:0;max-width:none}.ev-ip code{font-size:12px}}
+.hint+.field,.hint+.btn{margin-top:14px}
+.ftp-pw{display:inline-block;text-align:left}
+.ftp-pw[open] form{display:flex;gap:6px;align-items:center;margin-top:6px}

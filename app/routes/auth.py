@@ -13,7 +13,7 @@ from fastapi.responses import HTMLResponse
 
 import seckeys
 from core import (
-    COOKIE, DUMMY, TTL, audit, call, current, ip_of, need, open_session, ph, portal_url, q, redirect, render,
+    COOKIE, DUMMY, TTL, audit, call, current, end_session, ip_of, need, open_session, ph, portal_url, q, redirect, render,
     set_cookie, token_hash, _safe_next,
 )
 
@@ -219,7 +219,8 @@ def impersonate_return(request: Request, csrf: str = Form("")):
     """Müşteri olarak girmiş yönetici/bayi kendi oturumuna döner."""
     u = need(request, csrf)
     back_tok = request.cookies.get("hp_return", "")
-    q("DELETE FROM sessions WHERE token_hash = ?", (u["token_hash"],))
+    end_session(u["token_hash"], "kendi hesabına döndü")
+    audit(u["impersonator"] or u["username"], request, "impersonate_return", u["username"])
     resp = redirect("/customers")
     resp.delete_cookie("hp_return", path="/")
     if back_tok:
@@ -231,7 +232,7 @@ def impersonate_return(request: Request, csrf: str = Form("")):
 @router.post("/logout")
 def logout(request: Request, csrf: str = Form("")):
     u = need(request, csrf)
-    q("DELETE FROM sessions WHERE token_hash = ?", (u["token_hash"],))
+    end_session(u["token_hash"], "çıkış yaptı")
     audit(u["username"], request, "logout")
     # müşteri, hizmeti aldığı sayfaya (müşteri paneline) geri döner
     back = portal_url() if u["role"] == "customer" and not u["impersonator"] else ""

@@ -1,5 +1,6 @@
 """İmzalı log arşivi sayfası (yalnızca yönetici)."""
 import datetime as dt
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import FileResponse
@@ -10,6 +11,63 @@ from core import act, audit, call, clean_spool, need, redirect, render, spool_pa
 
 router = APIRouter()
 DEST = "/logarchive"
+VIEWS = {"oturum": ("Panel girişleri", "user"), "dosya": ("Dosya işlemleri", "folder"), "ftp": ("FTP", "upload"), "eposta": ("E-posta oturumları", "mail"),
+         "mesaj": ("E-posta iletileri", "file"), "islem": ("Panel işlemleri", "list")}
+ACTION_NAMES = {
+    "file_create": "Dosya oluşturdu", "file_touch": "Dosya oluşturdu", "file_write": "Dosyayı değiştirdi", "file_upload": "Yeni dosya yükledi",
+    "file_overwrite": "Dosyanın üzerine yükledi", "file_download": "Dosya indirdi", "file_delete": "Sildi", "file_rmdir": "Klasör sildi", "file_mkdir": "Klasör oluşturdu",
+    "file_rename": "Adını değiştirdi", "file_move": "Taşıdı", "file_copy": "Kopyaladı", "file_chmod": "İzin değiştirdi", "file_extract": "Arşiv açtı",
+    "file_compress": "Arşiv oluşturdu", "login": "Giriş", "teslim": "Teslim"}
+
+
+def event_args(request, views, default):
+    g = lambda k: request.query_params.get(k, "").strip()[:200]  # noqa: E731
+    f = {k: g(k) for k in ("from", "to", "ip", "text", "domain", "result")}
+    f["view"] = g("view") if g("view") in views else default
+    return f
+
+
+def events_page(request, u, tmpl, views, base, fixed=None, **ctx):
+    """Detaylı log listesi; `fixed` bir alan adıysa süzgeç ne olursa olsun yalnızca o alan adının kayıtları gelir."""
+    f = event_args(request, views, next(iter(views)))
+    if fixed:
+        f["domain"] = fixed
+    page = request.query_params.get("page", "1")
+    r, err = {"rows": [], "total": 0, "page": 1, "pages": 1}, None
+    try:
+        r = call("events_query", _timeout=300, limit=100, page=int(page) if page.isdigit() and 0 < int(page) <= 100000 else 1, **f)
+    except (RuntimeError, OSError) as e:
+        err = str(e)
+    qs = urlencode({k: v for k, v in f.items() if v and not (fixed and k == "domain")})
+    return render(request, tmpl, u, f=f, ev=r, qs=qs, views=views, base=base, fixed=fixed, NAMES=ACTION_NAMES, err=err, **ctx)
+
+
+def events_download(request, u, form, views, base, fixed=None):
+    f = {k: str(form.get(k, "")).strip()[:200] for k in ("view", "from", "to", "ip", "text", "domain", "result")}
+    if fixed:
+        f["domain"] = fixed
+    if f["view"] not in views:
+        return redirect(base, err="Geçersiz bölüm")
+    clean_spool()
+    try:
+        r = call("events_export", _timeout=600, **f)
+    except (RuntimeError, OSError) as e:
+        return redirect(base, err=str(e), view=f["view"])
+    audit(u["username"], request, "events_export", " ".join(f"{k}={v}" for k, v in f.items() if v) + f" ({r['rows']} satır)")
+    p = spool_path(r["token"])
+    return FileResponse(p, filename=r["name"], media_type="text/csv; charset=utf-8", background=BackgroundTask(lambda: p.unlink(missing_ok=True)))
+
+
+@router.get("/logarchive/detail")
+def detail(request: Request):
+    return events_page(request, need(request), "logs_detail.html", VIEWS, "/logarchive/detail")
+
+
+@router.post("/logarchive/detail")
+async def detail_csv(request: Request):
+    form = await request.form()
+    u = await run_in_threadpool(need, request, str(form.get("csrf", "")))
+    return await run_in_threadpool(events_download, request, u, form, VIEWS, "/logarchive/detail")
 
 
 def _show(request, u, err="", typed=None):
@@ -35,7 +93,7 @@ async def save(request: Request):
     form = await request.form()
     u = await run_in_threadpool(need, request, str(form.get("csrf", "")))
     g = lambda k, d="": str(form.get(k, d)).strip()  # noqa: E731
-    p = {"enabled": g("enabled") == "1", "remote": g("remote") == "1", "keep_days": g("keep_days", "730") or "730",
+    p = {"enabled": g("enabled") == "1", "remote": g("remote") == "1", "keep_days": g("keep_days", "365") or "365",
          "tsa": {"enabled": g("tsa_enabled") == "1", "user": g("tsa_user"), "password": str(form.get("tsa_password", ""))}}
 
     def work():

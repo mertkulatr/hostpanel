@@ -222,7 +222,7 @@ def checks(cfg=None):
                       f"İmzalı log arşivinde sorun var: {text}\n\nPanelde Log arşivi sayfasından bakabilirsin."))
     units = ["nginx", "mariadb", "hostpanel"] + [f"php{v}-fpm" for v in installed_php()]
     for extra in ("fail2ban", "docker", "postfix", "dovecot", "rspamd", "hostpanel-mailpolicy", "hostpanel-webmail",
-                  "hostpanel-mailimport"):
+                  "hostpanel-mailimport", "hostpanel-ftp"):
         rc, _ = run(["systemctl", "is-enabled", "--quiet", extra])
         if rc == 0:
             units.append(extra)

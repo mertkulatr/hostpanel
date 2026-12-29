@@ -62,10 +62,16 @@ def _hid(sid):
     return hashlib.sha256(sid.encode()).hexdigest()
 
 
+def olay(e, **k):
+    """Detaylı log için tek satır (hp_events okur). JSON olduğundan dışarıdan gelen değer satırı bölemez."""
+    print("hostpanel webmail olay " + json.dumps({"e": e, **k}, ensure_ascii=True), flush=True)
+
+
 def new_session(user, password, long, ip, agent):
     sid, key, now = secrets.token_urlsafe(32), secrets.token_urlsafe(32), int(time.time())
     q("INSERT INTO sessions VALUES(?,?,?,?,?,?,?,?)", _hid(sid), user, _fernet(key).encrypt(password.encode()), now, now,
       int(long), ip, agent[:200])
+    olay("giris", s=_hid(sid)[:16], user=user, ip=ip, ua=agent[:200])
     return f"{sid}.{key}"
 
 
@@ -93,7 +99,8 @@ def get_session(cookie):
 
 
 def drop(hid):
-    q("DELETE FROM sessions WHERE id=?", hid)
+    for r in q("DELETE FROM sessions WHERE id=? RETURNING user, ip", hid):
+        olay("cikis", s=hid[:16], user=r["user"], ip=r["ip"])
     shutil.rmtree(UPLOADS / hid, ignore_errors=True)
 
 

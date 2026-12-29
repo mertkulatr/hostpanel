@@ -1,0 +1,16 @@
+{% extends "settings_base.html" %}
+{% from "_macros.html" import icon, csrf_input %}
+{% block settings %}{% if f %}
+<section class="card">
+  <div class="card-h"><h3>{{ icon("upload") }} FTP sunucusu</h3>{% if f.active %}<span class="badge ok">çalışıyor</span>{% elif f.enabled %}<span class="badge danger">durdu</span>{% else %}<span class="badge">kapalı</span>{% endif %}</div>
+  <p class="muted">Siteler için FTP hesabı açılmasını sağlar. Her hesap kendi sitesinin klasörüne kilitlidir; sunucunun Linux kullanıcıları FTP ile giremez. Hesapları her sitenin <b>FTP</b> sekmesinden açarsın.</p>
+  {% if f.enabled %}<dl class="kv"><dt>Adres</dt><dd><code>{{ f.host }}</code>, port <code>{{ f.port }}</code></dd><dt>Pasif portlar</dt><dd><code>{{ f.pasv }}</code></dd>
+    <dt>Bağlantı</dt><dd>{% if f.plain %}<span class="badge warn">şifresiz bağlantı da kabul ediliyor</span>{% else %}<span class="badge ok">TLS zorunlu</span>{% endif %}</dd>
+    <dt>Hesaplar</dt><dd>{% for x in f.sites %}<a href="/sites/{{ x.domain }}/ftp">{{ x.domain }}</a> ({{ x.n }}){% if not loop.last %}, {% endif %}{% else %}<span class="muted">henüz yok</span>{% endfor %}</dd></dl>{% endif %}
+  {% if f.nat %}<div class="alert warn">{{ icon("alert") }}<span>Bu sunucu bir modemin arkasında. Dışarıdan bağlanabilmek için modemde <b>{{ f.port }}</b> ve <b>{{ f.pasv }}</b> (TCP) portlarını bu sunucuya yönlendir.</span></div>{% endif %}
+  <form method="post" action="/settings/ftp">{{ csrf_input(csrf) }}<input type="hidden" name="enabled" value="1">
+    <label class="check mt"><input type="checkbox" name="plain" value="1" {% if f.plain %}checked{% endif %}> Şifresiz (düz) FTP bağlantısına da izin ver</label>
+    <p class="hint">Önerilmez: düz FTP'de şifre ağda açık gider. Yalnızca TLS desteklemeyen eski bir cihaz varsa aç.</p>
+    <div class="row wrap mt"><button class="btn primary">{{ icon("check") }} {{ "Ayarı uygula" if f.enabled else "FTP'yi aç" }}</button></div></form>
+  {% if f.enabled %}<form method="post" action="/settings/ftp" class="mt" data-confirm="FTP kapatılsın mı? Hesaplar silinmez, yeniden açınca çalışır.">{{ csrf_input(csrf) }}<button class="btn danger-ghost sm">FTP'yi kapat</button></form>{% endif %}
+</section>{% endif %}{% endblock %}

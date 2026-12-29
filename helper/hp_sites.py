@@ -864,6 +864,8 @@ def a_site_delete(p):
             shutil.move(str(base), str(moved))
             run(["chown", "-R", "root:root", str(moved)])
     sp(d).unlink(missing_ok=True)
+    import hp_ftp
+    hp_ftp.rebuild()
     du_forget(base)
     return {"deleted": d, "archived_to": str(moved) if moved else None}
 

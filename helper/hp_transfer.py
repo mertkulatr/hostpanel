@@ -189,7 +189,7 @@ def a_xfer_site(p):
     d = check_domain(p.get("domain"))
     st = load(d)
     out = {k: st[k] for k in ("domain", "php", "ini", "block_exec", "pool", "web", "aliases", "cron", "backup",
-                              "suspended", "suspend_note", "quota_mb", "quota_notify", "protected") if k in st}
+                              "suspended", "suspend_note", "quota_mb", "quota_notify", "protected", "ftp") if k in st}
     out["custom"] = (CUSTOM_DIR / f"{d}.conf").read_text()
     out["dbs"] = [{"name": x["name"], "user": x["user"], "hash": _db_hash(x["name"], x["user"])} for x in st["dbs"]]
     if st.get("ssl"):
@@ -608,6 +608,18 @@ def _settings(job, d, x):
             prot.append(v)
         _soft(job, "şifreli dizin", one)
     st["protected"] = prot
+    import hp_ftp
+    ftp = {}
+    for a in (x.get("ftp") or [])[:hp_ftp.MAX_ACCOUNTS]:
+        def one_ftp(a=a):
+            if not hp_ftp.NAME_RE.fullmatch(a["name"]) or not re.fullmatch(r"\$6\$[./0-9A-Za-z$=]{20,200}", a["hash"]):
+                raise HelperError("geçersiz hesap")
+            rel = str(a["dir"])
+            if len(rel) > 300 or re.search(r"[:\x00-\x1f\x7f]", rel) or rel and any(p in ("", ".", "..") for p in rel.split("/")):
+                raise HelperError("geçersiz klasör")
+            ftp[a["name"]] = {"name": a["name"], "hash": a["hash"], "dir": rel, "created": int(time.time())}
+        _soft(job, "FTP hesabı", one_ftp)
+    st["ftp"] = list(ftp.values())
     st["suspended"] = x.get("suspended") is True
     if st["suspended"]:
         st["suspend_note"], st["suspended_at"] = str(x.get("suspend_note", ""))[:200], int(time.time())

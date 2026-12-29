@@ -118,6 +118,10 @@ def a_site_suspend(p):
         st.pop("suspend_note", None)
     apply_vhost(st)
     save(st)
+    import hp_ftp
+    hp_ftp.rebuild()
+    if flag:
+        hp_ftp.kick(st)
     return {"suspended": flag}
 
 

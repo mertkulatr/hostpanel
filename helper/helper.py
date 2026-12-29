@@ -26,14 +26,14 @@ from hp_core import (  # noqa: E402
     panel_uid,
 )
 import hp_sites, hp_files, hp_db, hp_backup, hp_cron, hp_system, hp_mail, hp_apps, hp_siteext, hp_clone  # noqa
-import hp_update, hp_notify, hp_remote, hp_metrics, hp_advisor, hp_quota, hp_firewall, hp_transfer, hp_logarc, hp_usage  # noqa: E402
+import hp_update, hp_notify, hp_remote, hp_metrics, hp_advisor, hp_quota, hp_firewall, hp_transfer, hp_logarc, hp_usage, hp_ftp, hp_events  # noqa: E402
 
 SOCK = os.environ.get("HP_SOCK", "/run/hostpanel/helper.sock")
 MAX_REQ = 8 * 1024 * 1024
 
 ACTIONS = {}
 for mod in (hp_core, hp_sites, hp_files, hp_db, hp_backup, hp_cron, hp_system, hp_mail, hp_apps,
-            hp_siteext, hp_clone, hp_update, hp_notify, hp_remote, hp_metrics, hp_advisor, hp_quota, hp_firewall, hp_transfer, hp_logarc, hp_usage):
+            hp_siteext, hp_clone, hp_update, hp_notify, hp_remote, hp_metrics, hp_advisor, hp_quota, hp_firewall, hp_transfer, hp_logarc, hp_usage, hp_ftp, hp_events):
     for name, spec in mod.ACTIONS.items():
         if name in ACTIONS:
             raise SystemExit(f"cift tanimli islem: {name}")
@@ -223,6 +223,8 @@ def main():
         threading.Thread(target=hp_firewall.loop, daemon=True, name="firewall").start()
         threading.Thread(target=hp_transfer.loop, daemon=True, name="transfer").start()
         threading.Thread(target=hp_logarc.loop, daemon=True, name="logarc").start()
+        threading.Thread(target=hp_ftp.loop, daemon=True, name="ftp").start()
+        threading.Thread(target=hp_events.loop, daemon=True, name="events").start()
     if os.environ.get("HP_NOTIFY_LOOP", "1") == "1":
         threading.Thread(target=hp_notify.loop, daemon=True, name="notify").start()
     if os.environ.get("HP_QUOTA_LOOP", "1") == "1":

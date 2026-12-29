@@ -94,13 +94,14 @@ def op_write(r):
     data = sys.stdin.buffer.read(TEXT_LIMIT + 1)
     if len(data) > TEXT_LIMIT:
         raise Err("icerik cok buyuk")
-    mode = os.stat(full).st_mode & 0o777 if os.path.exists(full) else 0o644
+    new = not os.path.exists(full)
+    mode = 0o644 if new else os.stat(full).st_mode & 0o777
     tmp = full + ".hp-tmp"
     with open(tmp, "wb") as f:
         f.write(data)
     os.chmod(tmp, mode)
     os.replace(tmp, full)
-    return {"saved": rel_of(full)}
+    return {"saved": rel_of(full), "new": new}
 
 
 def op_upload(r):
@@ -113,12 +114,13 @@ def op_upload(r):
         raise Err(f"{name} zaten var")
     if os.path.islink(full) or os.path.isdir(full):
         raise Err(f"{name} uzerine yazilamaz")
+    new = not os.path.exists(full)
     tmp = full + ".hp-upload"
     with open(tmp, "wb") as f:
         shutil.copyfileobj(sys.stdin.buffer, f, 1024 * 1024)
     os.chmod(tmp, 0o644)
     os.replace(tmp, full)
-    return {"uploaded": rel_of(full), "size": os.path.getsize(full)}
+    return {"uploaded": rel_of(full), "size": os.path.getsize(full), "new": new}
 
 
 def op_download(r):

@@ -60,9 +60,10 @@ async def file_save(request: Request, domain: str):
     path = str(form.get("path", ""))
     content = str(form.get("content", "")).replace("\r\n", "\n")
     try:
-        await run_in_threadpool(call, "file_write", domain=d, path=path, content=content)
-        audit(u["username"], request, "file_write", f"{d}:{path}")
+        r = await run_in_threadpool(call, "file_write", domain=d, path=path, content=content)
+        audit(u["username"], request, "file_create" if r.get("new") else "file_write", f"{d}:{path} ({len(content.encode())} bayt)")
     except (RuntimeError, OSError) as e:
+        audit(u["username"], request, "file_write:HATA", f"{d}:{path} {e}")
         return redirect(f"/sites/{d}/files/edit", path=path, err=str(e))
     if form.get("close") == "1":
         return fm(d, f_parent(path), ok=f"{os.path.basename(path)} kaydedildi")
@@ -82,17 +83,17 @@ def file_upload(request: Request, domain: str, csrf: str = Form(""), path: str =
             continue
         tok = spool_save(f)
         try:
-            call("file_upload", _timeout=960, domain=d, token=tok, dir=path, name=name,
-                 overwrite=(overwrite == "1"))
+            r = call("file_upload", _timeout=960, domain=d, token=tok, dir=path, name=name,
+                     overwrite=(overwrite == "1"))
             done.append(name)
+            audit(u["username"], request, "file_upload" if r.get("new", True) else "file_overwrite", f"{d}:{r.get('uploaded', name)} ({r.get('size', 0)} bayt)")
         except (RuntimeError, OSError) as e:
             errors.append(f"{name}: {e}")
+            audit(u["username"], request, "file_upload:HATA", f"{d}:{path}/{name} {e}")
             try:
                 spool_path(tok).unlink()
             except OSError:
                 pass
-    if done:
-        audit(u["username"], request, "file_upload", f"{d}:{path} " + ", ".join(done)[:400])
     if request.headers.get("x-requested-with") == "fetch":
         from fastapi.responses import JSONResponse
         return JSONResponse({"ok": not errors, "done": done, "errors": errors})
@@ -151,9 +152,13 @@ def file_op(request: Request, domain: str, csrf: str = Form(""), op: str = Form(
         msg = f"{len(paths)} öğe " + ("taşındı" if op == "move" else "kopyalandı")
     else:
         return fm(d, path, err="Geçersiz işlem")
+    here, many = f"{path}/{params.get('name', '')}".strip("/"), ", ".join(paths)
+    what = {"mkdir": here, "touch": here, "rename": f"{params.get('path')} -> {params.get('name')}", "delete": many,
+            "chmod": f"{params.get('path')} ({params.get('mode')})", "extract": params.get("path"), "compress": f"{here} <- {many}"}.get(op, f"{many} -> {params.get('dest')}/")
     try:
         call("file_op", _timeout=600, domain=d, op=op, **params)
-        audit(u["username"], request, f"file_{op}", f"{d}:{path} {name} {' '.join(paths)[:300]}")
+        audit(u["username"], request, f"file_{op}", f"{d}:{what}")
     except (RuntimeError, OSError) as e:
+        audit(u["username"], request, f"file_{op}:HATA", f"{d}:{what} {e}")
         return fm(d, path, err=str(e))
     return fm(d, path, ok=msg)

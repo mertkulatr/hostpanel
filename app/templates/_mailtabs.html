@@ -4,6 +4,7 @@
 <nav class="tabs"><a href="/mail" class="{% if tab == 'domains' %}active{% endif %}">{{ icon("mail") }}Alan adları</a>
 {% if own %}<a href="/mailsrv/usage" class="{% if tab == 'usage' %}active{% endif %}">{{ icon("activity") }}Gönderim sınırları</a>
 <a href="/mailsrv/logs" class="{% if tab == 'logs' %}active{% endif %}">{{ icon("file") }}Kayıtlar</a>
+<a href="/mailsrv/detail" class="{% if tab == 'detail' %}active{% endif %}">{{ icon("list") }}Detaylı log</a>
 <a href="/mailsrv/queue" class="{% if tab == 'queue' %}active{% endif %}">{{ icon("clock") }}Kuyruk</a>{% endif %}
 <a href="/mailsrv" class="{% if tab == '' %}active{% endif %}">{{ icon("settings") }}Sistem</a></nav>
 {% endif %}

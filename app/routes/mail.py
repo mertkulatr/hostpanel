@@ -84,6 +84,26 @@ def mail_domain(request: Request, domain: str):
                   aliases=aliases, dns=dns, ms=status, cap=A.box_cap(A.get(o)) if o else 0)
 
 
+@router.get("/mail/{domain}/detail")
+def domain_detail(request: Request, domain: str):
+    """Alan adının detaylı oturum ve ileti kayıtları; helper başka müşterilerin bilgisini satırlardan çıkarır."""
+    from routes.logarchive import events_page
+    from routes.mailsrv import MAIL_VIEWS
+    u = need(request)
+    d = mdom(domain)
+    return events_page(request, u, "mail_detail.html", MAIL_VIEWS, f"/mail/{d}/detail", fixed=d, d=d)
+
+
+@router.post("/mail/{domain}/detail")
+def domain_detail_csv(request: Request, domain: str, csrf: str = Form(""), view: str = Form(""), ip: str = Form(""), text: str = Form(""),
+                      result: str = Form(""), start: str = Form("", alias="from"), to: str = Form("")):
+    from routes.logarchive import events_download
+    from routes.mailsrv import MAIL_VIEWS
+    u = need(request, csrf)
+    d = mdom(domain)
+    return events_download(request, u, {"view": view, "ip": ip, "text": text, "result": result, "from": start, "to": to}, MAIL_VIEWS, f"/mail/{d}/detail", fixed=d)
+
+
 @router.get("/mail/{domain}/log")
 def domain_log(request: Request, domain: str):
     """Alan adının posta kayıtları; müşteri yalnızca kendi alan adını görür (core.authorize)."""

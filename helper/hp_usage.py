@@ -46,7 +46,7 @@ KINDS = {"cpu": ("CPU", "%"), "mem": ("bellek", "%"), "mbit": ("ağ trafiği", "
 SERVICES = {"mariadb": "MariaDB (veritabanı)", "nginx": "nginx (web sunucusu)", "hostpanel": "Hostpanel", "hostpanel-helper": "Hostpanel yardımcı servisi",
             "hostpanel-webmail": "Webmail", "hostpanel-mailimport": "E-posta aktarımı", "hostpanel-mailpolicy": "E-posta denetimi", "rspamd": "Rspamd (spam süzgeci)",
             "dovecot": "Dovecot (posta kutuları)", "postfix@-": "Postfix (e-posta gönderimi)", "fail2ban": "fail2ban", "redis-server": "Redis", "docker": "Docker",
-            "systemd-journald": "Sistem günlüğü", "ssh": "SSH", "cron": "Zamanlanmış görevler"}
+            "systemd-journald": "Sistem günlüğü", "ssh": "SSH", "hostpanel-ftp": "FTP", "cron": "Zamanlanmış görevler"}
 _TRAFFIC, _POS = {}, [None, 0]     # {ad: [gelen, giden, istek]}, [inode, konum]
 _TLOCK, _LIVE_LOCK, _DB_LOCK = threading.Lock(), threading.Lock(), threading.Lock()
 _LIVE = {"cur": None, "out": None}
