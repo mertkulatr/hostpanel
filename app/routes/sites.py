@@ -1,5 +1,7 @@
-from fastapi import APIRouter, Form, Request
-from fastapi.responses import RedirectResponse
+import base64
+
+from fastapi import APIRouter, File, Form, Request, UploadFile
+from fastapi.responses import PlainTextResponse, RedirectResponse
 
 import accounts as A
 from core import act, audit, call, chk, need, put_secret, redirect, render
@@ -193,10 +195,79 @@ def site_hardening(request: Request, domain: str, csrf: str = Form(""), block_ex
 
 
 @router.post("/sites/{domain}/ssl")
-def site_ssl(request: Request, domain: str, csrf: str = Form(""), www: str = Form("")):
+def site_ssl(request: Request, domain: str, csrf: str = Form(""), www: str = Form(""), replace: str = Form("")):
     u = need(request, csrf)
     d = chk(domain)
-    return act(request, u, "site_ssl_issue", d, "", f"/sites/{d}", domain=d, www=(www == "1"))
+    return act(request, u, "site_ssl_issue", d, "", f"/sites/{d}", domain=d, www=(www == "1"), replace=(replace == "1"))
+
+
+def _ssl_page(request, u, d, **ctx):
+    try:
+        info = call("ssl_info", domain=d)
+        dns = call("dns_check", domain=d)
+    except (RuntimeError, OSError) as e:
+        return redirect(f"/sites/{d}", err=str(e))
+    return site_or_back(request, u, d, "ssl", info=info, dns=dns, **ctx)
+
+
+@router.get("/sites/{domain}/ssl")
+def ssl_page(request: Request, domain: str):
+    u = need(request)
+    return _ssl_page(request, u, chk(domain))
+
+
+@router.post("/sites/{domain}/ssl/csr")
+def ssl_csr(request: Request, domain: str, csrf: str = Form(""), scope: str = Form("www"), key: str = Form("rsa2048"),
+            org: str = Form(""), city: str = Form(""), state: str = Form(""), country: str = Form("")):
+    u = need(request, csrf)
+    d = chk(domain)
+    return act(request, u, "ssl_csr", d, "CSR oluşturuldu. Aşağıdaki kodu sertifikayı aldığın firmaya ver.", f"/sites/{d}/ssl",
+               domain=d, scope=scope, key=key, org=org, city=city, state=state, country=country)
+
+
+@router.get("/sites/{domain}/ssl/csr.txt")
+def ssl_csr_file(request: Request, domain: str):
+    need(request)
+    d = chk(domain)
+    try:
+        csr = call("ssl_info", domain=d)["csr"]
+    except (RuntimeError, OSError):
+        csr = None
+    if not csr:
+        return redirect(f"/sites/{d}/ssl", err="CSR yok")
+    return PlainTextResponse(csr["pem"], headers={"Content-Disposition": f'attachment; filename="{d}.csr"'})
+
+
+@router.post("/sites/{domain}/ssl/custom")
+def ssl_custom(request: Request, domain: str, csrf: str = Form(""), cert: str = Form(""), chain: str = Form(""),
+               key: str = Form(""), password: str = Form(""), untrusted: str = Form(""), files: list[UploadFile] = File([])):
+    u = need(request, csrf)
+    d = chk(domain)
+    blobs = [x.encode() for x in (cert, chain, key) if x.strip()]
+    blobs += [b for f in files[:12] if f.filename and (b := f.file.read(256 * 1024 + 1))]
+    try:
+        r = call("ssl_custom_set", domain=d, blobs=[base64.b64encode(b).decode() for b in blobs], password=password,
+                 allow_untrusted=(untrusted == "1"))
+    except (RuntimeError, OSError) as e:
+        audit(u["username"], request, "ssl_custom:HATA", f"{d} {e}")
+        return _ssl_page(request, u, d, err=str(e), form={"cert": cert[:60000], "chain": chain[:60000], "untrusted": untrusted == "1",
+                                                          "key": bool(key.strip())})   # özel anahtar geri yazılmaz
+    audit(u["username"], request, "ssl_custom", f"{d} {r['issuer']}")
+    return redirect(f"/sites/{d}/ssl", ok="Sertifika kuruldu, HTTPS etkin: " + ", ".join(r["names"]))
+
+
+@router.post("/sites/{domain}/ssl/on")
+def ssl_custom_on(request: Request, domain: str, csrf: str = Form("")):
+    u = need(request, csrf)
+    d = chk(domain)
+    return act(request, u, "ssl_custom_on", d, "Ücretli sertifika yeniden etkin", f"/sites/{d}/ssl", domain=d)
+
+
+@router.post("/sites/{domain}/ssl/forget")
+def ssl_custom_forget(request: Request, domain: str, csrf: str = Form("")):
+    u = need(request, csrf)
+    d = chk(domain)
+    return act(request, u, "ssl_custom_forget", d, "Ücretli sertifika ve anahtarı silindi", f"/sites/{d}/ssl", domain=d)
 
 
 @router.post("/sites/{domain}/ssl/off")

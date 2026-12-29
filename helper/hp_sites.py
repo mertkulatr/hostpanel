@@ -315,7 +315,12 @@ def _site_body(st, https=False):
 
 
 def _acme(d):
-    return ["    location ^~ /.well-known/acme-challenge/ {",
+    # pki-validation: ücretli sertifika firmaları dosyayı HTTP'den, yönlendirme izlemeden okur
+    return ["    location ^~ /.well-known/pki-validation/ {",
+            f"        root {WEB_ROOT}/{d}/public_html;",
+            "    " + SYMLINK_GUARD,
+            "    }",
+            "    location ^~ /.well-known/acme-challenge/ {",
             f"        root {WEB_ROOT}/{d}/public_html;",
             "    " + SYMLINK_GUARD,
             "    }"]
@@ -330,7 +335,17 @@ def _listen(ssl):
 IMPORTED_TLS = Path("/etc/hostpanel/tls-aktarim")   # başka Hostpanel'den gelen sertifikalar; DNS dönünce certbot'unkiyle değişir
 
 
+PAID_TLS = Path("/etc/hostpanel/tls-ozel")   # müşterinin başka firmadan aldığı sertifikalar (hp_cert)
+
+
+def name_match(san, name):
+    """Ad sertifikada var mı? Joker (*.ornek.com) yalnızca bir alt düzeyi kapsar."""
+    return name in san or "*." + name.partition(".")[2] in san
+
+
 def cert_dir(st):
+    if (st.get("ssl") or {}).get("custom"):
+        return PAID_TLS / st["domain"] / st["ssl"]["dir"]
     base = IMPORTED_TLS if (st.get("ssl") or {}).get("imported") else Path("/etc/letsencrypt/live")
     return base / st["domain"]
 
@@ -352,6 +367,9 @@ def cert_names(st):
     ssl = st.get("ssl") or {}
     if not ssl:
         return []
+    if ssl.get("custom"):
+        d = st["domain"]
+        return [n for n in [d, f"www.{d}"] + [a["name"] for a in st.get("aliases", [])] if name_match(ssl["san"], n)]
     if ssl.get("names"):
         return list(ssl["names"])
     d = st["domain"]
@@ -842,9 +860,10 @@ def a_site_delete(p):
     except Exception:  # noqa: BLE001
         pass
     run(["userdel", u])
+    if Path(f"/etc/letsencrypt/renewal/{d}.conf").exists() or (st.get("ssl") and not {"imported", "custom"} & set(st["ssl"])):
+        run(["certbot", "delete", "--cert-name", d, "--non-interactive"], timeout=120)
+    shutil.rmtree(PAID_TLS / d, ignore_errors=True)
     if st.get("ssl"):
-        if not st["ssl"].get("imported"):
-            run(["certbot", "delete", "--cert-name", d, "--non-interactive"], timeout=120)
         shutil.rmtree(IMPORTED_TLS / d, ignore_errors=True)
     for f in HTPASSWD_DIR.glob(f"{d}-*"):
         f.unlink(missing_ok=True)
@@ -991,8 +1010,11 @@ def a_site_ssl_issue(p):
     d = check_domain(p.get("domain"))
     st = load(d)
     expand = p.get("expand") is True
-    if st.get("ssl") and not expand:
+    paid = bool((st.get("ssl") or {}).get("custom"))
+    if st.get("ssl") and not expand and not (paid and p.get("replace") is True):
         raise HelperError("SSL zaten etkin")
+    if expand and paid:
+        raise HelperError("ücretli sertifikaya buradan alan adı eklenemez; sertifikayı aldığın firmadan yeni adla yeniden çıkar")
     if expand and not st.get("ssl"):
         raise HelperError("SSL etkin degil")
     www = bool(st["ssl"].get("www")) if expand else check_bool(p.get("www"), "www")
@@ -1036,6 +1058,8 @@ def _ssl_job(job, d, www, names, skipped=()):
         raise HelperError("certbot basarisiz (yukaridaki ciktiya bak)")
     with CONFIG_LOCK:
         st = load(d)
+        if (st.get("ssl") or {}).get("custom"):
+            st["ssl_off"] = st["ssl"]   # ücretli sertifika ve anahtarı durur, geri dönülebilir
         st["ssl"] = {"www": www, "names": list(names)}
         apply_vhost(st)
         save(st)
@@ -1049,7 +1073,9 @@ def a_site_ssl_disable(p):
     st = load(d)
     if not st.get("ssl"):
         raise HelperError("SSL zaten kapali")
-    st.pop("ssl", None)
+    old = st.pop("ssl")
+    if old.get("custom"):
+        st["ssl_off"] = old
     (st.get("moved") or {}).pop("ssl", None)   # taşınan sitede elle kapatılan HTTPS kendiliğinden açılmasın
     apply_vhost(st)
     save(st)

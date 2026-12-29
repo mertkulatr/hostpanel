@@ -169,6 +169,20 @@ def send_to(kind, to, subject, body, footer=""):
         return False
 
 
+def send_once(kind, key, to, subject, body):
+    """send_to, aynı anahtar için bir kez."""
+    with _LOCK:
+        if key in _jload(STATE_FILE, {}):
+            return False
+    if not send_to(kind, to, subject, body, footer="Bu e-posta barındırma panelinizin SSL hatırlatmasıdır.\n"):
+        return False
+    with _LOCK:
+        st = _jload(STATE_FILE, {})
+        st[key] = int(time.time())
+        atomic(STATE_FILE, json.dumps(st), 0o600)
+    return True
+
+
 def send_async(kind, subject, body):
     threading.Thread(target=send, args=(kind, subject, body), daemon=True, name="notify").start()
 
@@ -185,6 +199,7 @@ def checks(cfg=None):
     cfg = cfg or load_conf()
     found = []
     from hp_sites import cert_dir
+    paid = {st["domain"] for st in all_states() if (st.get("ssl") or {}).get("custom")}
     certs = [(st["domain"], str(cert_dir(st) / "fullchain.pem"))
              for st in all_states() if st.get("ssl")]
     if PANEL_DOMAIN and CONF.get("PANEL_CERT", "letsencrypt") == "letsencrypt":
@@ -193,6 +208,9 @@ def checks(cfg=None):
         left = _days_left(cert)
         if left is not None and left < 14:
             found.append(("ssl", f"ssl:{d}", f"{d} SSL sertifikası {max(left, 0)} gün içinde bitiyor",
+                          f"{d} için SSL sertifikasının bitmesine {left} gün kaldı.\n"
+                          "Bu ücretli bir sertifika, kendiliğinden yenilenmez. Firmasından yenileyip sitenin SSL sekmesinden yükle."
+                          if d in paid else
                           f"{d} için SSL sertifikasının bitmesine {left} gün kaldı.\n"
                           "Otomatik yenileme çalışmamış olabilir (DNS hâlâ bu sunucuyu gösteriyor mu?).\n"
                           "Panelde sitenin Genel sekmesinden sertifikayı yeniden alabilirsin."))
@@ -271,6 +289,8 @@ def loop():
     while True:
         try:
             run_checks()
+            import hp_cert
+            hp_cert.remind()
         except Exception:  # noqa: BLE001
             traceback.print_exc()
         time.sleep(3600)

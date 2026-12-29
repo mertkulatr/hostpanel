@@ -179,6 +179,17 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.25.0 (2026-12-29) — ücretli SSL sertifikası
+- Her sitede yeni **SSL** sekmesi: müşteri, başka firmadan aldığı sertifikayı kendisi kurar ve yeniler.
+- **CSR** panelde oluşturulur (tek ad, www, wildcard, çoklu ad; RSA 2048/4096, ECDSA). Özel anahtar sunucudan çıkmaz, sertifika gelince
+  kendiliğinden eşleşir.
+- Dosya ya da metin olarak yükleme: ZIP, CRT/CER/PEM (DER dahil), CA-Bundle, P7B, PFX/P12, şifreli KEY.
+- Kurulmadan önce alan adı, tarih, anahtar eşleşmesi ve sertifika zinciri denetlenir; hatada çalışan HTTPS ayarı değişmez.
+- Ücretli sertifika kendiliğinden yenilenmediği için bitişine 30, 14, 7, 3 ve 1 gün kala ve dolunca site sahibine e-posta gider
+  (Ayarlar > Bildirimler açıksa).
+- Ücretsiz sertifikaya geçilince ya da HTTPS kapatılınca ücretli sertifika saklanır, tek tıkla geri alınır.
+- Firmaların `.well-known/pki-validation` doğrulama dosyası HTTPS açıkken de HTTP'den okunur; sunucu taşımada ücretli sertifika kalıcı olarak gelir.
+
 ### 2.24.5 (2026-12-29) — kota aşımı
 - Veritabanları kotayı aşamaz: kota dolunca (5 saniyede bir bakılır) sitenin veritabanı kullanıcılarının yazma yetkisi kapanır, okuma ve
   silme sürer; yer açılınca kendiliğinden açılır. Silinen satırların diskte tuttuğu boşluk da sayılır, gerekirse tablo sıkıştırılır.

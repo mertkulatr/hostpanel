@@ -16,7 +16,7 @@ from hp_core import (
     check_int, load, run, save,
 )
 from hp_sites import (
-    HTPASSWD_DIR, PAGES_DIR, POOL_DEFAULTS, POOL_LIMITS, WEB_DEFAULTS, apply_vhost, pool_reload,
+    HTPASSWD_DIR, PAGES_DIR, POOL_DEFAULTS, POOL_LIMITS, WEB_DEFAULTS, apply_vhost, cert_names, pool_reload,
     htpasswd_path, pool_settings, rewrite_pool, web_settings,
 )
 
@@ -85,7 +85,7 @@ def a_alias_add(p):
     st["aliases"].append({"name": name, "mode": mode, "added": int(time.time())})
     apply_vhost(st)
     save(st)
-    covered = name in set((st.get("ssl") or {}).get("names", []))
+    covered = name in cert_names(st)
     return {"name": name, "mode": mode, "needs_ssl": bool(st.get("ssl")) and not covered}
 
 

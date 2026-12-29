@@ -4,7 +4,7 @@
 {% set covered = s.cert_names %}
 <section class="card">
   <div class="card-h"><h3>{{ icon("globe") }} Alan adları</h3>
-    {% if s.ssl %}<form method="post" action="/sites/{{ d }}/ssl/expand" data-confirm="Sertifika, DNS'i bu sunucuyu gösteren tüm alias'ları kapsayacak şekilde yenilensin mi?"><input type="hidden" name="csrf" value="{{ csrf }}">
+    {% if s.ssl and not s.ssl.custom %}<form method="post" action="/sites/{{ d }}/ssl/expand" data-confirm="Sertifika, DNS'i bu sunucuyu gösteren tüm alias'ları kapsayacak şekilde yenilensin mi?"><input type="hidden" name="csrf" value="{{ csrf }}">
       <button class="btn sm">{{ icon("lock") }} SSL sertifikasını genişlet</button></form>{% endif %}</div>
   <div class="table-wrap"><table class="table"><thead><tr><th>Alan adı</th><th>Tür</th><th>HTTPS</th><th></th></tr></thead><tbody>
     <tr><td><b>{{ d }}</b></td><td><span class="badge info">ana alan adı</span></td>
@@ -28,7 +28,7 @@
       <option value="redirect">{{ d }} adresine 301 yönlendir</option></select></label>
     <div class="span3"><button class="btn primary">{{ icon("plus") }} Ekle</button>
       <p class="hint">Alias'ın A kaydı da bu sunucuya işaret etmeli. www. ile başlayan sürümü istiyorsan ayrıca ekle.
-      {% if s.ssl %}HTTPS açık olduğu için yeni alias'ı ekledikten sonra <b>SSL sertifikasını genişlet</b> düğmesine bas; o zamana kadar alias HTTP üzerinden çalışır.{% endif %}</p></div>
+      {% if s.ssl.custom %}Yeni ad ücretli sertifikanın kapsamında değilse HTTP üzerinden çalışır; HTTPS için sertifikayı firmasından bu adla yeniden çıkar.{% elif s.ssl %}HTTPS açık olduğu için yeni alias'ı ekledikten sonra <b>SSL sertifikasını genişlet</b> düğmesine bas; o zamana kadar alias HTTP üzerinden çalışır.{% endif %}</p></div>
   </form>
 </section>
 {% endblock %}

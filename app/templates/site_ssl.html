@@ -1,0 +1,78 @@
+{% extends "site_base.html" %}
+{% from "_macros.html" import icon, copy %}
+{% block site %}
+{% set form = form|default({}) %}
+{% set left = s.ssl_expires|days if s.ssl else none %}
+<section class="card">
+  <div class="card-h"><h3>{{ icon("shield") }} Kurulu sertifika</h3></div>
+  {% if s.ssl %}
+    <dl class="kv"><dt>Tür</dt><dd>{% if s.ssl.custom %}Ücretli / kendi sertifikan{% elif s.ssl.imported %}Eski sunucudan gelen sertifika{% else %}Ücretsiz Let's Encrypt{% endif %}</dd>
+      {% if info.cert %}<dt>Veren</dt><dd>{{ info.cert.issuer }}</dd>{% endif %}
+      <dt>HTTPS açılan adlar</dt><dd>{{ s.cert_names|join(", ") }}</dd>
+      <dt>Bitiş</dt><dd>{{ s.ssl_expires|dt }} {% if left is not none %}<span class="badge {{ 'danger' if left < 0 else ('warn' if left < 14 else 'ok') }}">{{ "süresi doldu" if left < 0 else left ~ " gün" }}</span>{% endif %}</dd>
+      <dt>Yenileme</dt><dd>{% if s.ssl.custom %}Kendiliğinden yenilenmez. Firmasından yenileyip yeni sertifikayı aşağıdan yükle; site bu sırada kapanmaz.{% elif s.ssl.imported %}DNS bu sunucuya dönünce yeni sertifika kendiliğinden alınır{% else %}Otomatik{% endif %}</dd></dl>
+    {% if s.ssl.custom %}
+    <form method="post" action="/sites/{{ d }}/ssl" class="mt" data-confirm="Ücretsiz Let's Encrypt sertifikasına geçilsin mi? Ücretli sertifikan silinmez, geri dönebilirsin."><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="replace" value="1">
+      {% if dns and dns.records[1].ips %}<input type="hidden" name="www" value="1">{% endif %}
+      <button class="btn sm">{{ icon("lock") }} Ücretsiz sertifikaya geç</button></form>
+    {% endif %}
+  {% else %}
+    <p>HTTPS kapalı. <a href="/sites/{{ d }}">Genel sekmesinden</a> ücretsiz sertifika alabilir ya da başka firmadan aldığın sertifikayı aşağıdan kurabilirsin.</p>
+  {% endif %}
+  {% if info.off %}
+    <div class="alert info mt">{{ icon("lock") }}<span>Kullanılmayan ücretli sertifikan saklanıyor: <b>{{ info.off.issuer }}</b>, bitiş {{ info.off.ends|dt }}.</span></div>
+    <div class="row">
+      <form method="post" action="/sites/{{ d }}/ssl/on" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm">Yeniden kullan</button></form>
+      <form method="post" action="/sites/{{ d }}/ssl/forget" class="inline" data-confirm="Saklanan ücretli sertifika ve özel anahtarı kalıcı olarak silinsin mi?"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn danger-ghost sm">Sil</button></form>
+    </div>
+  {% endif %}
+</section>
+
+<section class="card">
+  <div class="card-h"><h3>{{ icon("code") }} 1. Sertifika talebi (CSR)</h3></div>
+  <p>Sertifikayı aldığın firma senden CSR kodu ister. Firma sana sertifikayla birlikte özel anahtar da verdiyse bu adımı atla.</p>
+  {% if info.csr %}
+    <dl class="kv"><dt>Adlar</dt><dd>{{ info.csr.names|join(", ") }}</dd><dt>Anahtar</dt><dd>{{ info.csr.key }}</dd><dt>Oluşturulma</dt><dd>{{ info.csr.created|dt }}</dd></dl>
+    <label class="field mt"><span>Firmaya vereceğin CSR {{ copy(info.csr.pem) }} <a class="btn ghost xs" href="/sites/{{ d }}/ssl/csr.txt">{{ icon("download") }} İndir</a></span>
+      <textarea class="code" rows="8" readonly spellcheck="false">{{ info.csr.pem }}</textarea></label>
+    <p class="hint">Özel anahtar sunucuda saklanıyor; sertifika gelince kendiliğinden eşleşir, senden istenmez.</p>
+  {% endif %}
+  <details class="mt" {% if not info.csr %}open{% endif %}><summary>{% if info.csr %}Yeni CSR oluştur{% else %}CSR bilgileri{% endif %}</summary>
+  <form method="post" action="/sites/{{ d }}/ssl/csr" class="form-grid mt" {% if info.csr %}data-confirm="Yeni CSR oluşturulsun mu? Eski CSR ile alınan sertifika, özel anahtarı silineceği için kurulamaz."{% endif %}><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="field span2"><span>Sertifika türü</span><select name="scope">
+      <option value="www">{{ d }} ve www.{{ d }}</option>
+      <option value="single">Yalnızca {{ d }}</option>
+      <option value="wildcard">Wildcard: *.{{ d }} (tüm alt alan adları)</option>
+      {% if s.aliases %}<option value="all">Çoklu alan adı: alias'lar dahil hepsi</option>{% endif %}</select></label>
+    <label class="field"><span>Anahtar</span><select name="key"><option value="rsa2048">RSA 2048 (önerilen)</option><option value="rsa4096">RSA 4096</option><option value="ec256">ECDSA P-256</option></select></label>
+    <label class="field"><span>Firma adı (isteğe bağlı)</span><input name="org" maxlength="64" autocomplete="organization"></label>
+    <label class="field"><span>İlçe / şehir (isteğe bağlı)</span><input name="city" maxlength="64"></label>
+    <label class="field"><span>İl (isteğe bağlı)</span><input name="state" maxlength="64"></label>
+    <label class="field"><span>Ülke kodu</span><input name="country" maxlength="2" value="TR" pattern="[A-Za-z]{2}"></label>
+    <div class="span3"><button class="btn {{ '' if info.csr else 'primary' }}">{{ icon("plus") }} CSR oluştur</button>
+      <p class="hint">Firma doğrulamalı (OV/EV) sertifikada firma bilgileri resmî kayıtlarla aynı olmalı. Alan adı doğrulamalı (DV) sertifikada boş bırakabilirsin.</p></div>
+  </form></details>
+  <details class="mt"><summary>Alan adı doğrulaması nasıl yapılır?</summary>
+    <p class="hint">Firma alan adının sana ait olduğunu üç yoldan biriyle doğrular. <b>Dosya:</b> verdiği dosyayı <a href="/sites/{{ d }}/files">Dosyalar</a> sekmesinden <code>public_html/.well-known/pki-validation/</code> klasörüne yükle.
+      <b>DNS:</b> verdiği CNAME ya da TXT kaydını alan adı sağlayıcında ekle (wildcard için genellikle bu gerekir). <b>E-posta:</b> <code>admin@{{ d }}</code> gibi bir adrese gelen onay bağlantısına tıkla.</p></details>
+</section>
+
+<section class="card">
+  <div class="card-h"><h3>{{ icon("upload") }} 2. Sertifikayı {{ "yenile" if s.ssl and s.ssl.custom else "kur" }}</h3></div>
+  <p>Firmanın gönderdiği dosyaları olduğu gibi seç <b>ya da</b> içeriklerini yapıştır. Hangi dosyanın ne olduğunu panel kendisi anlar.</p>
+  <form method="post" action="/sites/{{ d }}/ssl/custom" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="field"><span>Dosyalar</span><input type="file" name="files" multiple></label>
+    <p class="hint">ZIP, CRT, CER, PEM, CA-Bundle, P7B, PFX, P12 ve KEY olur. Birden fazla dosya seçebilirsin.</p>
+    <details class="mt" {% if form %}open{% endif %}><summary>Metin olarak yapıştır</summary>
+      <label class="field mt"><span>Sertifika (CRT)</span><textarea name="cert" class="code" rows="6" spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----">{{ form.cert }}</textarea></label>
+      <label class="field"><span>Ara sertifika (CA Bundle)</span><textarea name="chain" class="code" rows="5" spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----">{{ form.chain }}</textarea></label>
+      <label class="field"><span>Özel anahtar (KEY), CSR'yi bu sayfada oluşturduysan boş bırak</span><textarea name="key" class="code" rows="5" spellcheck="false" autocomplete="off" placeholder="-----BEGIN PRIVATE KEY-----"></textarea></label>
+      {% if form.key %}<p class="hint">Güvenlik için özel anahtar sayfaya geri yazılmaz; yeniden yapıştır.</p>{% endif %}
+    </details>
+    <label class="field mt"><span>PFX ya da anahtar şifresi (varsa)</span><input type="password" name="password" maxlength="200" autocomplete="new-password"></label>
+    <label class="check"><input type="checkbox" name="untrusted" value="1" {% if form.untrusted %}checked{% endif %}> Tarayıcıların tanımadığı sertifikaya izin ver (kendi imzaladığın ya da Cloudflare Origin sertifikası)</label>
+    <div class="mt"><button class="btn primary">{{ icon("lock") }} Denetle ve kur</button></div>
+    <p class="hint">Alan adı, bitiş tarihi, özel anahtar ve sertifika zinciri kurulmadan önce denetlenir. Sorun varsa mevcut HTTPS ayarın değişmez.</p>
+  </form>
+</section>
+{% endblock %}

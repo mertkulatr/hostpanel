@@ -6,9 +6,9 @@
     <div class="card-h"><h3>{{ icon("lock") }} SSL (HTTPS)</h3></div>
     {% if s.ssl %}
       {% set left = s.ssl_expires|days %}
-      <p>{% if s.ssl.imported %}Eski sunucudan gelen sertifika{% else %}Let's Encrypt sertifikası{% endif %} <b>etkin</b>{% if s.ssl.www %} (www dahil){% endif %}.</p>
+      <p>{% if s.ssl.custom %}Ücretli sertifika ({{ s.ssl.issuer }}){% elif s.ssl.imported %}Eski sunucudan gelen sertifika{% else %}Let's Encrypt sertifikası{% endif %} <b>etkin</b>{% if s.ssl.www %} (www dahil){% endif %}.</p>
       <dl class="kv"><dt>Bitiş</dt><dd>{{ s.ssl_expires|dt }} {% if left is not none %}<span class="badge {{ 'warn' if left < 14 else 'ok' }}">{{ left }} gün</span>{% endif %}</dd>
-      <dt>Yenileme</dt><dd>{% if s.ssl.imported %}DNS bu sunucuya dönünce yeni sertifika kendiliğinden alınır{% else %}Otomatik (certbot zamanlayıcısı){% endif %}</dd></dl>
+      <dt>Yenileme</dt><dd>{% if s.ssl.custom %}Firmasından yenileyip <a href="/sites/{{ d }}/ssl">SSL sekmesinden</a> yüklenir{% elif s.ssl.imported %}DNS bu sunucuya dönünce yeni sertifika kendiliğinden alınır{% else %}Otomatik (certbot zamanlayıcısı){% endif %}</dd></dl>
       <form method="post" action="/sites/{{ d }}/ssl/off" data-confirm="HTTPS kapatılsın mı? Site HTTP'ye döner."><input type="hidden" name="csrf" value="{{ csrf }}">
         <button class="btn danger-ghost sm">HTTPS'i kapat</button></form>
     {% else %}
@@ -16,6 +16,7 @@
       <form method="post" action="/sites/{{ d }}/ssl"><input type="hidden" name="csrf" value="{{ csrf }}">
         <label class="check"><input type="checkbox" name="www" value="1" {% if dns and dns.records[1].ips %}checked{% endif %}> www.{{ d }} için de sertifika al</label>
         <button class="btn primary">{{ icon("lock") }} Sertifika al ve HTTPS'i aç</button></form>
+      <p class="hint">Başka firmadan aldığın ücretli sertifikayı <a href="/sites/{{ d }}/ssl">SSL sekmesinden</a> kurabilirsin.</p>
     {% endif %}
   </section>
 

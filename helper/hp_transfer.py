@@ -193,7 +193,7 @@ def a_xfer_site(p):
     out["custom"] = (CUSTOM_DIR / f"{d}.conf").read_text()
     out["dbs"] = [{"name": x["name"], "user": x["user"], "hash": _db_hash(x["name"], x["user"])} for x in st["dbs"]]
     if st.get("ssl"):
-        out["ssl"] = {"www": bool(st["ssl"].get("www")), "names": hp_sites.cert_names(st)}
+        out["ssl"] = {"www": bool(st["ssl"].get("www")), "names": hp_sites.cert_names(st), "custom": bool(st["ssl"].get("custom"))}
         try:
             c = hp_sites.cert_dir(st)
             out["ssl"].update(cert=(c / "fullchain.pem").read_text(), key=(c / "privkey.pem").read_text())
@@ -573,6 +573,9 @@ def _import_cert(d, x):
     cert, key = x["cert"], x["key"]
     if len(cert) > 100000 or len(key) > 20000 or not Path("/etc/letsencrypt/options-ssl-nginx.conf").exists():
         raise HelperError("sertifika kullanılamıyor")
+    if x.get("custom") is True:   # ücretli sertifika kalıcıdır, DNS dönünce Let's Encrypt ile değiştirilmez
+        import hp_cert
+        return hp_cert.imported(d, x)
     rc, a = run(["openssl", "x509", "-noout", "-pubkey"], input=cert)
     rc2, b = run(["openssl", "pkey", "-pubout"], input=key)
     if rc or rc2 or "BEGIN PUBLIC KEY" not in a or a.strip() != b.strip():
