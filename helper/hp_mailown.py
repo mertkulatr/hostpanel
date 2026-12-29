@@ -5,6 +5,7 @@ haritaları her değişiklikte buradan yeniden üretilir. Sitelerin PHP'si dahil
 doğrulamadan posta gönderemez; kimliği doğrulanmış her ileti gönderim sınırından geçer.
 """
 import contextlib
+import ipaddress
 import json
 import os
 import re
@@ -635,6 +636,8 @@ enabled = true
 filter = hostpanel-mail
 backend = systemd
 port = smtp,submission,465,imaps,pop3s
+# sunucunun kendi adresleri: sitelerden birinin yanlis sifresi panelin ve oteki sitelerin postasini kesmesin
+ignoreip = %(default/ignoreip)s __SELF__
 maxretry = 8
 findtime = 10m
 bantime = 2h
@@ -1059,10 +1062,24 @@ def install_job(job, host, prepare=None):
     return {"host": host}
 
 
+def own_addresses():
+    """Sunucunun arabirimlerindeki adresler; dışarıdan gelen hiçbir bağlantı bu adresleri taşıyamaz."""
+    rc, out = run(["ip", "-j", "addr"], timeout=10)
+    try:
+        found = {a["local"] for i in json.loads(out) for a in i.get("addr_info", []) if a.get("local") and a.get("scope") == "global"}
+    except (ValueError, TypeError, KeyError):
+        return []
+    return sorted(str(ipaddress.ip_address(x)) for x in found)
+
+
+def jail_text():
+    return F2B.replace("__SELF__", " ".join(own_addresses())).replace("s \n", "s\n")
+
+
 def write_jail():
     atomic(ETC / "fail2ban/filter.d/hostpanel-mail.conf", F2B_FILTER)
     atomic(ETC / "fail2ban/filter.d/hostpanel-webmail.conf", F2B_WEB_FILTER)
-    atomic(ETC / "fail2ban/jail.d/hostpanel-mail.local", F2B)
+    atomic(ETC / "fail2ban/jail.d/hostpanel-mail.local", jail_text())
 
 
 def template_rev():
@@ -1081,6 +1098,10 @@ def refresh():
             return "guncel"
         guard_ports()
         if s.get("rev") == template_rev():
+            f = ETC / "fail2ban/jail.d/hostpanel-mail.local"
+            if own_addresses() and f.exists() and f.read_text() != jail_text():      # sunucunun adresi değişmiş
+                write_jail()
+                run(["fail2ban-client", "reload", "hostpanel-mail"], timeout=60)
             return "guncel"
         render_services(s)
         render_maps(s)

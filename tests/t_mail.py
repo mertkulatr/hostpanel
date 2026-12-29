@@ -494,6 +494,15 @@ check("kayit: teslim, geri donen, red", [r["status"] for r in rows] == ["rejecte
 check("kayit: ayrintilar", rows[2]["dir"] == "int" and rows[2]["user"] == f"ali@{D}" and rows[2]["orig"] == f"v@{D}"
       and rows[1]["size"] == 512 and rows[0]["to"] == "q@w.com" and rows[0]["client"] == "z[9.9.9.9]", rows)
 # ---- fail2ban kuralları gerçek günlük biçimini yakalamalı ----
+import configparser  # noqa: E402
+real_run = O.run
+O.run = lambda c, **k: (0, json.dumps([{"addr_info": [{"local": "127.0.0.1", "scope": "host"}]}, {"addr_info": [{"local": "198.51.100.5", "scope": "global"}, {"local": "2001:db8::5", "scope": "global"}, {"local": "fe80::1", "scope": "link"}]}])) if c[0] == "ip" else real_run(c, **k)
+jl = configparser.RawConfigParser()
+jl.read_string(O.jail_text())
+check("sunucunun kendi adresleri yalnizca posta engelinden muaf", jl["hostpanel-mail"]["ignoreip"] == "%(default/ignoreip)s 198.51.100.5 2001:db8::5" and "ignoreip" not in jl["hostpanel-webmail"], O.jail_text())
+O.run = lambda c, **k: (1, "")
+check("adres okunamazsa kural bozulmaz", "ignoreip = %(default/ignoreip)s\n" in O.jail_text() and "__SELF__" not in O.jail_text())
+O.run = real_run
 import shutil, subprocess  # noqa: E402,E401
 fd = ROOT / "f2b"
 fd.mkdir()

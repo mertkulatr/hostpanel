@@ -180,6 +180,10 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.27.2 (2026-12-30) — sunucu kendi postasını engellemez
+- Sunucudaki bir site posta şifresini üst üste yanlış girince sunucunun kendi IP'si posta portlarında engelleniyor, panel bildirimleri ve öteki
+  sitelerin postası da duruyordu. Kendi adresleri artık bu engelden muaf; dışarıdan gelen denemeler eskisi gibi engellenir.
+
 ### 2.27.1 (2026-12-30) — destek oturumu bildirimi kaldırıldı
 - Yönetici bir posta kutusunu açtığında kutu sahibine artık bildirim gitmez. Açılışlar yönetici işlem kayıtlarında görünmeye devam eder.
 - Posta servisine o an bağlanılamazsa yönetici ve müşteri bildirimleri kaybolmaz, birkaç saniye arayla üç kez daha denenir.
