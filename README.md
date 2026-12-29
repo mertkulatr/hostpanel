@@ -179,6 +179,12 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.25.2 (2026-12-30) — PHP deposu
+- Ubuntu'da PHP artık `packages.sury.org` deposundan geliyor; eski `ondrej/php` PPA'sı donduruldu ve güvenlik güncellemesi almıyor.
+- Kurulu sunucular panel güncellenince kendiliğinden geçer: yeni depo önce ayrı dizinde denenir, kurulu bütün PHP sürümleri orada yoksa ya da
+  depoya ulaşılamazsa ayar değişmez. Eski kayıt silinmez, `/var/backups/hostpanel/apt` altına taşınır.
+- Geçiş paketleri değiştirmez; yeni sürümler **PHP** sayfasından ya da sistem güncellemesiyle kurulur.
+
 ### 2.25.1 (2026-12-30) — paket deposu ve posta adı
 - PHP deposu görünen adını değiştirdiğinde ("changed its 'Label' value") e-posta, FTP, Docker kurulumu ve güncellemeler durmuyor; imza ve
   kaynak denetimi aynen sürüyor.

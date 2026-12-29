@@ -120,6 +120,8 @@ command -v rclone >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -
 # 2.21+: Kamu SM zaman damgası helper'ın python'unda cryptography ister
 python3 -c 'import cryptography' 2>/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=120 \
   --no-install-recommends python3-cryptography >/dev/null 2>&1 || echo "   (python3-cryptography kurulamadı; zaman damgası için: apt install python3-cryptography)"
+# 2.25.2+: dondurulan ondrej/php PPA'sından packages.sury.org'a geçiş (paketlere dokunmaz; olmazsa eski ayar kalır)
+bash "$SRC/deploy/php/depo.sh" gecis || true
 REQ=requirements.lock.txt
 "$DST/venv/bin/python" -c 'import sys; sys.exit(sys.version_info < (3, 11))' || REQ=requirements.txt
 "$DST/venv/bin/pip" install -q -U "setuptools>=78.1.1" 2>&1 | grep -v 'already satisfied' || true  # eskisinde bilinen açıklar var

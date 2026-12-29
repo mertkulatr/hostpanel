@@ -73,12 +73,23 @@ fi
 if [ $GUNCELLE != 1 ] && [ -z "$EMAIL" ]; then hata "--eposta zorunlu (yönetici hesabı için)."; fi
 
 # ---------------------------------------------------------------- paketler
+# packages.sury.org (eski ondrej/php PPA'sı donduruldu); eklemeyi panelle aynı betik yapar
+php_deposu() {
+  local d f; d="$(dirname "$(readlink -f "$0" 2>/dev/null || echo /)")/../../deploy/php"
+  if [ ! -f "$d/depo.sh" ]; then
+    d=$(mktemp -d)
+    for f in depo.sh sury-php.asc; do
+      curl -fsSL --retry 2 -m 30 -o "$d/$f" "https://raw.githubusercontent.com/mertkulatr/hostpanel/main/deploy/php/$f" || return 1
+    done
+  fi
+  bash "$d/depo.sh" ekle
+}
 paketler() {
   adim "Sistem paketleri"
   echo "   (ayrıntılı çıktı: $LOG)"
   apt-get -o Acquire::AllowReleaseInfoChange::Label=true update -q >>"$LOG" 2>&1
   apt-get -y -q install software-properties-common curl ca-certificates gnupg ufw git unzip tar openssl cron >>"$LOG" 2>&1
-  if ! apt-cache policy 2>/dev/null | grep -q ondrej/php; then LC_ALL=C.UTF-8 add-apt-repository -y ppa:ondrej/php >>"$LOG" 2>&1; fi
+  php_deposu >>"$LOG" 2>&1 || { tail -5 "$LOG"; hata "PHP deposu eklenemedi"; }
   if [ "$VERSION_ID" = 22.04 ] && [ ! -f /etc/apt/sources.list.d/mariadb.sources ] && [ ! -f /etc/apt/sources.list.d/mariadb.list ]; then
     # 22.04'teki MariaDB 10.6, Paymenter'ın tablolarında harmanlama hatası veriyor: 10.11 deposu eklenir
     curl -fsSL https://downloads.mariadb.com/MariaDB/mariadb_repo_setup | bash -s -- --mariadb-server-version="mariadb-10.11" >>"$LOG" 2>&1

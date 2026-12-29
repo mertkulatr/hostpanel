@@ -79,14 +79,9 @@ systemctl enable --now nginx mariadb cron >/dev/null 2>&1
 
 say "2/8 PHP: $PHPS"
 add_php_repo() {
-  # Ubuntu: ondrej/php PPA. İmza anahtarı depoda (deploy/php/ondrej-php.asc, parmak izi
-  # B8DC7E53946656EFBCE4C1DD71DAEAAB4AD4CAB6), bu yüzden Launchpad API'sine bağlanılmaz.
-  # Debian: packages.sury.org
+  # packages.sury.org; Ubuntu'da imza anahtarı depodadır (deploy/php/sury-php.asc), eski PPA kaydı varsa yerini alır
   if [ "$ID" = ubuntu ]; then
-    grep -rqs "ppa.launchpadcontent.net/ondrej/php" /etc/apt/sources.list.d/ && return 0
-    gpg --dearmor < "$SRC/deploy/php/ondrej-php.asc" > /usr/share/keyrings/hostpanel-ondrej-php.gpg
-    printf 'Types: deb\nURIs: https://ppa.launchpadcontent.net/ondrej/php/ubuntu/\nSuites: %s\nComponents: main\nSigned-By: /usr/share/keyrings/hostpanel-ondrej-php.gpg\n' \
-      "$VERSION_CODENAME" > /etc/apt/sources.list.d/hostpanel-ondrej-php.sources
+    bash "$SRC/deploy/php/depo.sh" ekle
   else
     [ -e /etc/apt/sources.list.d/php-sury.list ] && return 0
     curl -fsSL -m 30 --retry 2 -o /usr/share/keyrings/php-sury.gpg https://packages.sury.org/php/apt.gpg || return 1
@@ -112,11 +107,11 @@ if [ -z "$WANT" ]; then
   WANT=$NATIVE
 fi
 # Eklediğimiz depo erişilemiyorsa kaldır (yoksa her apt update'te zaman aşımı + uyarı verir)
-if [ $need_repo = 1 ] && [ -e /etc/apt/sources.list.d/hostpanel-ondrej-php.sources ]; then
+if [ $need_repo = 1 ] && [ -e /etc/apt/sources.list.d/hostpanel-php.sources ]; then
   reach=0; for v in $WANT; do [ "$v" = "$NATIVE" ] || reach=1; done
   if [ $reach = 0 ]; then
-    warn "PHP deposuna (ppa.launchpadcontent.net) erişilemiyor; depo kaydı kaldırıldı"
-    rm -f /etc/apt/sources.list.d/hostpanel-ondrej-php.sources /usr/share/keyrings/hostpanel-ondrej-php.gpg
+    warn "PHP deposuna (packages.sury.org) erişilemiyor; depo kaydı kaldırıldı"
+    rm -f /etc/apt/sources.list.d/hostpanel-php.sources /usr/share/keyrings/hostpanel-php.gpg
   fi
 fi
 PHPS=$(echo $WANT)
