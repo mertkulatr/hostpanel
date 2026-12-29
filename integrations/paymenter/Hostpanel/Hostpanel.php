@@ -263,7 +263,8 @@ class Hostpanel extends Server
         // yeni sunucuda başka bir hizmete bağlı hesaplar ikinci kez bağlanmaz
         $dolu = Service::whereHas('properties', fn ($q) => $q->where('key', self::SUNUCU)->where('value', (string) $yeni->id))
             ->with('properties')->get()->mapWithKeys(fn ($s) => [(string) $s->properties->firstWhere('key', 'hostpanel_username')?->value => $s->id])->all();
-        $adlar = fn (array $h) => array_map(fn ($x) => strtolower((string) $x['domain']), (array) ($h['resources'] ?? []));
+        // site ve e-posta ayrı ayrı aranır: sitesi gelmiş, e-postası gelmemiş hesap hazır sayılmaz
+        $adlar = fn (array $h) => array_map(fn ($x) => (($x['type'] ?? '') === 'site' ? 'site ' : 'e-posta ') . strtolower((string) $x['domain']), (array) ($h['resources'] ?? []));
         $out = [];
         foreach ($hizmetler as $s) {
             if (self::sunucuNo($s) !== (int) $eski->id) {
@@ -284,7 +285,7 @@ class Hostpanel extends Server
                 }
             }
             $kendi = strtolower((string) $s->properties->firstWhere('key', 'domain')?->value);
-            $gerek = $kaynak ? $adlar($kaynak) : array_filter([$kendi]);
+            $gerek = $kaynak ? $adlar($kaynak) : array_filter([$kendi]); // eski hesap okunamıyorsa türü bilinmez, yalnızca alan adı
             $epostalar = array_filter(array_map('strtolower', [(string) ($kaynak['email'] ?? ''), (string) $s->user?->email]));
             // aktarımda ad çakışırsa hesap "ad-2" gibi açılır
             $desen = '/^' . preg_quote(substr($ad, 0, 28), '/') . '-\d{1,3}$/';
@@ -300,7 +301,7 @@ class Hostpanel extends Server
 
                     break;
                 }
-                $var = $adlar($hedef);
+                $var = $kaynak ? $adlar($hedef) : array_map(fn ($x) => strtolower((string) $x['domain']), (array) ($hedef['resources'] ?? []));
                 $ayniKisi = in_array(strtolower((string) ($hedef['email'] ?? '')), $epostalar, true);
                 if (!$ayniKisi && !array_intersect($gerek, $var)) {
                     continue; // aynı adlı başka bir müşteri
@@ -314,7 +315,8 @@ class Hostpanel extends Server
                     isset($dolu[$u]) => ['hata', 'Bu hesap yeni sunucuda başka bir hizmete bağlı (#' . $dolu[$u] . ').'],
                     (bool) $eksik => ['eksik', 'Yeni sunucuda henüz yok: ' . implode(', ', $eksik)],
                     (bool) $eksikAlt => ['eksik', 'Bayinin aktarılmamış müşterileri: ' . implode(', ', $eksikAlt)],
-                    default => ['hazir', $gerek ? implode(', ', $gerek) : 'Alan adı yok, e-posta eşleşti'],
+                    default => ['hazir', ($gerek ? implode(', ', $gerek) : 'Alan adı yok, müşteri e-postası eşleşti')
+                        . ($kaynak ? '' : ' (eski sunucudaki hesap okunamadı: site ve e-postanın tam geldiğini kendiniz kontrol edin)')],
                 };
                 if ($satir['durum'] === 'hazir') {
                     break;
