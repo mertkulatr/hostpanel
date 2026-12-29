@@ -480,7 +480,14 @@ check("yeni yonetici QR", "<svg" in text and "2FA anahtarı" in text)
 aid = re.findall(r'/admins/(\d+)/delete" class="row end" data-confirm="gecici', text)
 if aid:
     dbx("INSERT INTO admin_keys(admin_id, name, cred_id, cred, rp_id) VALUES(?, 'g', 'ab', x'00', 'x')", aid[0])
+    dbx("INSERT INTO api_keys(id, name, secret_hash, account_id, ips, created) VALUES('gecicianahtar', 'g', 'x', ?, '', 1)", aid[0])
+    dbx("INSERT INTO transfer_codes(id, secret_hash, created, expires, created_by) VALUES('gecicikod', 'x', 1, 9999999999, 'gecici')")
 post(f"/admins/{aid[0]}/delete", {"current": PW}) if aid else check("gecici admin id", False)
+check("silinen yoneticinin API anahtari ve aktarim kodu kalmaz", not dbx("SELECT id FROM api_keys WHERE id = 'gecicianahtar'")
+      and not dbx("SELECT id FROM transfer_codes WHERE id = 'gecicikod'"))
+r_ = get("/sites/%s/files/edit" % D, 422)
+check("eksik alan anlasilir sayfa verir", r_[0] == 422 and "geçersiz bir alan" in r_[2], r_[0])
+check("cok buyuk sayfa numarasi hata vermez", get("/security?page=99999999999999999999999")[0] == 200)
 check("silinen yoneticinin anahtarlari da silinir", dbx("SELECT COUNT(*) FROM admin_keys WHERE cred_id = 'ab'")[0][0] == 0)
 
 # 2.5: temalar

@@ -221,7 +221,7 @@ def a_xfer_mail(p):
 
 
 WEBMAIL_IO = r'''
-import json, sqlite3, sys
+import json, os, shutil, sqlite3, sys
 req = json.load(sys.stdin)
 c = sqlite3.connect(req["db"], timeout=30, isolation_level=None)
 u = req["user"]
@@ -230,6 +230,22 @@ if req["op"] == "get":
     print(json.dumps({"settings": s[0] if s else None,
         "contacts": c.execute("SELECT email,name,used,saved,data FROM contacts WHERE user=?", (u,)).fetchall(),
         "items": c.execute("SELECT kind,data,updated FROM items WHERE user=? ORDER BY id", (u,)).fetchall()}))
+elif req["op"] == "purge":
+    base = os.path.dirname(req["db"])
+    jobs = [r[0] for r in c.execute("SELECT id FROM scheduled WHERE user=?", (u,))]
+    sess = [r[0] for r in c.execute("SELECT id FROM sessions WHERE user=?", (u,))]
+    c.execute("BEGIN IMMEDIATE")
+    for t in ("sessions", "settings", "contacts", "items", "scheduled", "imports", "owners"):
+        c.execute(f"DELETE FROM {t} WHERE user=?", (u,))
+    c.execute("COMMIT")
+    for i in jobs:
+        try:
+            os.unlink(f"{base}/scheduled/{i}.eml")
+        except FileNotFoundError:
+            pass
+    for i in sess:
+        shutil.rmtree(f"{base}/uploads/{i}", ignore_errors=True)
+    print("{}")
 else:
     x = req["data"]
     c.execute("BEGIN IMMEDIATE")

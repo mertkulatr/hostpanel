@@ -3,14 +3,15 @@
 # Ayarlar /etc/hostpanel/hostpanel.conf dosyasından okunur (install.sh oluşturur).
 # Değiştirilen her dosyanın önce yedeği alınır: /var/backups/hostpanel/_system/<zaman>/
 #   sudo bash deploy/system-setup.sh               # hepsini uygula
+#   sudo bash deploy/system-setup.sh --vhost       # yalnızca panelin nginx dosyasını yenile (deploy.sh de çağırır)
 #   sudo bash deploy/system-setup.sh --panel-ssl   # panel için Let's Encrypt sertifikasını (yeniden) dene
 set -euo pipefail
 SRC=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 CONF=/etc/hostpanel/hostpanel.conf
 TS=$(date +%Y%m%d-%H%M%S)
 B=/var/backups/hostpanel/_system/$TS
-PMA_VER=5.2.2
-PMA_SHA256=f881819a3b11e653b0212afaf0cc105db85c767715cb3f5852670f7fc36c9669
+PMA_VER=5.2.3
+PMA_SHA256=57881348297c4412f86c410547cf76b4d8a236574dd2c6b7d6a2beebe7fc44e3
 say()  { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 warn() { printf '\033[1;33m!! %s\033[0m\n' "$*"; }
 [ "$(id -u)" = 0 ] || { echo "root olarak çalıştır"; exit 1; }
@@ -121,11 +122,11 @@ render_vhost() {
 
 panel_ssl() {
   say "Panel için Let's Encrypt sertifikası: $PANEL_DOMAIN"
-  local email=()
+  local email=() log; log=$(mktemp)
   if [ -n "${ADMIN_EMAIL:-}" ]; then email=(--email "$ADMIN_EMAIL"); else email=(--register-unsafely-without-email); fi
   if certbot certonly --webroot -w /var/lib/hostpanel-acme -d "$PANEL_DOMAIN" --cert-name "$PANEL_DOMAIN" \
        --non-interactive --agree-tos --keep-until-expiring "${email[@]}" \
-       --deploy-hook "systemctl reload nginx" >/tmp/hp-certbot.log 2>&1; then
+       --deploy-hook "systemctl reload nginx" >"$log" 2>&1; then
     set_conf PANEL_CERT letsencrypt; PANEL_CERT=letsencrypt
     render_vhost
     echo "   Sertifika alındı."
@@ -133,11 +134,18 @@ panel_ssl() {
     set_conf PANEL_CERT selfsigned; PANEL_CERT=selfsigned
     render_vhost
     warn "Let's Encrypt alınamadı (DNS $PANEL_DOMAIN -> bu sunucu mu, 80 portu açık mı?)."
-    tail -5 /tmp/hp-certbot.log | sed 's/^/   /'
+    tail -5 "$log" | sed 's/^/   /'
     warn "Geçici olarak kendinden imzalı sertifika kullanılıyor. DNS hazır olunca:"
     echo "   sudo bash $SRC/system-setup.sh --panel-ssl"
   fi
+  rm -f "$log"
 }
+
+if [ "${1:-}" = "--vhost" ]; then
+  # yalnızca bu betiğin ürettiği dosya yenilenir; elle kurulmuş bir panel dosyasına dokunulmaz
+  head -1 "/etc/nginx/sites-available/$PANEL_DOMAIN" 2>/dev/null | grep -q '^# hostpanel paneli - deploy/system-setup.sh' || exit 0
+  render_vhost; exit 0
+fi
 
 if [ "${1:-}" = "--panel-ssl" ]; then
   ssl_support_files; render_vhost; panel_ssl; exit 0

@@ -91,6 +91,8 @@ class MetinResource extends Resource
                 Toggle::make('yayinda')->label('Yayında')->default(true),
                 Toggle::make('siparis_onay')->label('Siparişte okutup onaylat')->default(false)
                     ->helperText('Açıksa müşteri sepette bu metni kabul etmeden sipariş veremez; onay kaydı tutulur.'),
+                Toggle::make('siparis_bilgi')->label('Siparişte bilgilendirme olarak göster')->default(false)
+                    ->helperText('Metin sepette bağlantı olarak görünür, kabul istenmez. KVKK aydınlatma metni için bunu kullanın: aydınlatma, sözleşme onayı veya açık rıza ile birleştirilmez.'),
                 Toggle::make('altbilgi')->label('Alt bilgide bağlantı göster')->default(true),
                 TextInput::make('sira')->label('Sıra')->numeric()->default(0),
                 TextEntry::make('surum')->label('Sürüm')->state(fn (?Metin $record) => $record ? $record->surum . ' (son değişiklik ' . $record->updated_at->translatedFormat('d M Y H:i') . ')' : 'Yeni')

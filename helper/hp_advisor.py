@@ -16,6 +16,12 @@ WEIGHT = {"bad": 15, "warn": 6, "info": 0, "ok": 0}
 _CACHE = {"ts": 0, "data": None}
 
 
+def _own_ftp():
+    import hp_ftp
+    c = hp_ftp.load_conf()
+    return bool(c["enabled"] and not c["plain"])
+
+
 def _sshd():
     rc, out = run(["sshd", "-T"], timeout=15)
     if rc:
@@ -64,7 +70,8 @@ def scan():
     # --- güvenlik duvarı ve portlar
     fw = _firewall()
     ports = _public_ports()
-    risky = sorted(p for p in ports if p in RISKY_PORTS)
+    ftp = _own_ftp()   # panelin FTP sunucusu TLS'yi zorunlu tutuyorsa 21 şifresiz sayılmaz
+    risky = sorted(p for p in ports if p in RISKY_PORTS and not (p == 21 and ftp))
     other = sorted(p for p in ports if p not in KNOWN_PORTS and p not in RISKY_PORTS)
     if fw:
         add("ok", "firewall", f"Güvenlik duvarı etkin ({fw})")

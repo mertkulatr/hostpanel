@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 from hp_core import (
-    BACKUP_DIR, WEB_ROOT, HelperError, all_states, check_bool, check_domain,
+    BACKUP_DIR, CONFIG_LOCK, WEB_ROOT, HelperError, all_states, check_bool, check_domain,
     check_int, domain_lock, load, must, run, save, site_ids, spool_create, spool_unlink, start_job, web_dir_perms,
 )
 import hp_db
@@ -208,6 +208,16 @@ def a_backup_restore(p):
                      dbs, domain=d)
 
 
+def _add_db(st, name):
+    """Veritabanını sitenin güncel durumuna ekler (st, uzun süren işin elindeki eski kopyadır)."""
+    with CONFIG_LOCK:
+        cur = load(st["domain"])
+        if not any(x["name"] == name for x in cur["dbs"]):
+            cur["dbs"].append({"name": name, "user": name})
+            save(cur)
+    st["dbs"] = cur["dbs"]
+
+
 def _restore_job(job, d, name, files, dbs):
     job.log("Guvenlik icin once mevcut durumun yedegi aliniyor...")
     create_backup(job, d, "pre-restore", f"{name} geri yuklemesinden once")
@@ -258,8 +268,7 @@ def _restore_job(job, d, name, files, dbs):
                                   f"CREATE USER IF NOT EXISTS '{dbname}'@'localhost' "
                                   f"IDENTIFIED BY '{pw}';\n"
                                   f"{hp_db.grant_sql(dbname)}")
-                        st["dbs"].append({"name": dbname, "user": dbname})
-                        save(st)
+                        _add_db(st, dbname)
                         job.log(f"{dbname} yeniden olusturuldu. YENI kullanici sifresi: {pw}")
                     job.log(f"Veritabani geri yukleniyor: {dbname}")
                     hp_db.sql(f"DROP DATABASE IF EXISTS `{dbname}`; CREATE DATABASE `{dbname}` "

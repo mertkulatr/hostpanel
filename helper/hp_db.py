@@ -295,16 +295,22 @@ def a_db_drop_orphan(p):
 
 
 def dump_to(name, fileobj, gz=True):
-    proc = subprocess.Popen(["mariadb-dump", "--single-transaction", "--quick", "--routines",
-                             "--triggers", "--default-character-set=utf8mb4", name],
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    out = gzip.GzipFile(fileobj=fileobj, mode="wb") if gz else fileobj
-    shutil.copyfileobj(proc.stdout, out, 1024 * 1024)
-    if gz:
-        out.close()
-    err = proc.stderr.read().decode("utf-8", "replace")
-    if proc.wait() != 0:
-        raise HelperError("dump hatasi: " + err[-400:])
+    with tempfile.TemporaryFile() as errf:   # boru olsaydı çok uyarı yazan döküm dolu boruda takılabilirdi
+        proc = subprocess.Popen(["mariadb-dump", "--single-transaction", "--quick", "--routines",
+                                 "--triggers", "--default-character-set=utf8mb4", name],
+                                stdout=subprocess.PIPE, stderr=errf)
+        try:
+            out = gzip.GzipFile(fileobj=fileobj, mode="wb") if gz else fileobj
+            shutil.copyfileobj(proc.stdout, out, 1024 * 1024)
+            if gz:
+                out.close()
+        except BaseException:   # ör. disk doldu: döküm süreci geride kalmasın
+            proc.kill()
+            proc.wait()
+            raise
+        if proc.wait() != 0:
+            errf.seek(0)
+            raise HelperError("dump hatasi: " + errf.read().decode("utf-8", "replace")[-400:])
 
 
 def a_db_export(p):

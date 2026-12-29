@@ -2,6 +2,11 @@
 # Giriş ve API denemeleri için hız sınırı (istemci IP'si başına)
 limit_req_zone $binary_remote_addr zone=hp_login:5m rate=30r/m;
 limit_req_zone $binary_remote_addr zone=hp_api:5m rate=20r/s;
+# Sürüm numarasıyla istenen dosya bir yıl önbellekte kalır (yeni sürümde adresi değişir), kalanı her seferinde sorulur
+map $arg_v $hp_static_cache {
+    ""      "no-cache";
+    default "public, max-age=31536000, immutable";
+}
 server {
     listen 80;
     listen [::]:80;
@@ -22,7 +27,7 @@ server {
     include /etc/letsencrypt/options-ssl-nginx.conf;
     ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
     server_tokens off;
-    client_max_body_size 1024m;
+    client_max_body_size 16m;
     client_body_timeout 300s;
 
     # phpMyAdmin (/veritabani/): yalnizca gecerli panel oturumu ile
@@ -84,6 +89,29 @@ server {
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto https;
+    }
+    # büyük yükleme yalnızca geçerli oturumla: gövde diske alınmadan önce oturum sorulur
+    location ~ ^/sites/[^/]+/(?:files/upload|databases/[^/]+/import)$ {
+        auth_request /_hp_auth;
+        error_page 401 = @hp_login;
+        client_max_body_size 1024m;
+        proxy_pass http://unix:/run/hostpanel-web/panel.sock;
+        proxy_read_timeout 900;
+        proxy_send_timeout 900;
+        proxy_request_buffering on;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+    location ^~ /static/ {
+        proxy_pass http://unix:/run/hostpanel-web/panel.sock;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        gzip on;
+        gzip_min_length 1024;
+        gzip_types text/css text/javascript application/javascript image/svg+xml;
+        gzip_vary on;
+        add_header Cache-Control $hp_static_cache;
     }
     location / {
         proxy_pass http://unix:/run/hostpanel-web/panel.sock;

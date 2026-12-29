@@ -123,7 +123,11 @@ python3 -c 'import cryptography' 2>/dev/null || DEBIAN_FRONTEND=noninteractive a
 REQ=requirements.lock.txt
 "$DST/venv/bin/python" -c 'import sys; sys.exit(sys.version_info < (3, 11))' || REQ=requirements.txt
 "$DST/venv/bin/pip" install -q -U "setuptools>=78.1.1" 2>&1 | grep -v 'already satisfied' || true  # eskisinde bilinen açıklar var
-"$DST/venv/bin/pip" install -q -r "$SRC/$REQ" 2>&1 | grep -v 'already satisfied' || true
+PIPLOG=$(mktemp)
+if ! "$DST/venv/bin/pip" install -q -r "$SRC/$REQ" >"$PIPLOG" 2>&1; then
+  echo "   UYARI: Python bağımlılıkları güncellenemedi, kurulu sürümlerle devam ediliyor:"; tail -5 "$PIPLOG" | sed 's/^/     /'
+fi
+rm -f "$PIPLOG"
 
 say "5/6 systemd birimleri"
 for u in hostpanel-helper.service hostpanel.service hostpanel-backup.service hostpanel-backup.timer hostpanel-mailpolicy.service hostpanel-webmail.service hostpanel-mailimport.service; do
@@ -149,6 +153,12 @@ chmod 600 "$DST"/data/panel.db* 2>/dev/null || true
 if health && nginx_upstream "$TCP" "$SOCK" ":" "" && via_nginx; then
   echo "   OK  helper: $(python3 "$DST/helper/hpctl.py" ping | grep -o '"actions": [0-9]*')"
   echo "   OK  panel /login -> 200"
+  # panelin nginx dosyası da sürümle birlikte yenilenir (nginx -t geçmezse eskisi geri konur)
+  T="$SRC/deploy/nginx/panel.conf.tmpl"; TREV=/etc/hostpanel/panel-vhost.rev
+  if [ "$(sha256sum < "$T")" != "$(cat "$TREV" 2>/dev/null)" ]; then
+    if bash "$SRC/deploy/system-setup.sh" --vhost && via_nginx; then sha256sum < "$T" > "$TREV"
+    else warn "Panelin nginx dosyası yenilenemedi, eskisiyle devam ediliyor"; fi
+  fi
   say "Yayın tamam. Yedek: $B"
 else
   warn "Sağlık kontrolü başarısız"

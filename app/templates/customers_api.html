@@ -8,12 +8,12 @@
 <div class="grid two">
 <section class="card">
   <div class="card-h"><h3>{{ icon("key") }} API anahtarları</h3></div>
-  {% if keys %}<table class="table compact"><thead><tr><th>Ad</th>{% if role == "admin" %}<th>Hesap</th>{% endif %}<th>IP kısıtı</th><th>Son kullanım</th><th></th></tr></thead><tbody>
+  {% if keys %}<div class="table-wrap"><table class="table compact"><thead><tr><th>Ad</th>{% if role == "admin" %}<th>Hesap</th>{% endif %}<th>IP kısıtı</th><th>Son kullanım</th><th></th></tr></thead><tbody>
   {% for k in keys %}<tr><td><b>{{ k.name }}</b><div class="muted sm"><code>hp_{{ k.id }}_…</code></div></td>{% if role == "admin" %}<td>{{ k.username }}</td>{% endif %}
-    <td class="sm">{{ k.ips or "yok" }}</td><td class="muted">{{ k.last_used|ago }}{% if k.last_ip %}<div class="sm">{{ k.last_ip }}</div>{% endif %}</td>
+    <td class="sm any">{{ k.ips or "yok" }}</td><td class="muted">{{ k.last_used|ago }}{% if k.last_ip %}<div class="sm any">{{ k.last_ip }}</div>{% endif %}</td>
     <td class="r"><form method="post" action="/customers/api/{{ k.id }}/delete" data-confirm="{{ k.name }} anahtarı silinsin mi? Onu kullanan sistem çalışmaz.">
       <input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn ghost xs">{{ icon("trash") }}</button></form></td></tr>{% endfor %}
-  </tbody></table>{% else %}<p class="muted">Henüz anahtar yok.</p>{% endif %}
+  </tbody></table></div>{% else %}<p class="muted">Henüz anahtar yok.</p>{% endif %}
   <form method="post" action="/customers/api" class="form-grid tight mt"><input type="hidden" name="csrf" value="{{ csrf }}">
     <label class="field"><span>Ad</span><input name="name" placeholder="Müşteri sitesi" maxlength="60"></label>
     <label class="field span2"><span>İzinli IP'ler <small class="muted">(önerilir; boşsa her yerden)</small></span><input name="ips" placeholder="203.0.113.10 198.51.100.0/24"></label>

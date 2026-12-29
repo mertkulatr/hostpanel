@@ -26,7 +26,7 @@ class Fatura
         'fatura_proforma_baslik' => 'PROFORMA FATURA',
         'fatura_baslik' => 'FATURA',
         'fatura_proforma_not' => "Bu belge, sadece teklif amaçlı düzenlenmiş olup, resmi bir fatura yerine geçmez. Hizmet tamamlandıktan sonra resmi fatura düzenlenecektir.",
-        'fatura_not' => '',
+        'fatura_not' => 'Bu belge bilgilendirme amaçlıdır; 213 sayılı Vergi Usul Kanunu uyarınca düzenlenen fatura (e-Fatura / e-Arşiv Fatura) yerine geçmez.',
         'fatura_imza' => '',
         'fatura_imza_ad' => '',
         'fatura_damga' => '1',
@@ -50,7 +50,7 @@ class Fatura
         Property::saved($yenile);
         Property::deleted($yenile);
         User::updated(function (User $u) {
-            if ($u->wasChanged('name')) {
+            if ($u->wasChanged(['first_name', 'last_name'])) {
                 self::bekleyenleriYenile($u->id);
             }
         });

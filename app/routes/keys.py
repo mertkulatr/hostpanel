@@ -6,8 +6,8 @@ from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 import seckeys
-from core import _safe_next, audit, ip_of, need, ph, q, redirect, render, token_hash
-from routes.auth import confirm_password, fail, finish_login, locked, use_recovery
+from core import _safe_next, audit, ip_of, need, q, redirect, render, token_hash
+from routes.auth import confirm_password, fail, finish_login, known_ip, locked, use_recovery
 
 router = APIRouter()
 
@@ -53,7 +53,8 @@ def key_login(request: Request, credential: str = Form(""), recovery: str = Form
     if not row or row["suspended"]:
         return redirect("/login", err="Süre doldu. Yeniden giriş yap.")
     ip = ip_of(request)
-    ku, ki = "u:" + row["username"].lower(), "i:" + ip
+    ku = "u:" + row["username"].lower() + ("|" + ip if known_ip(row["username"], ip) else "")
+    ki = "i:" + ip
     if locked(ku) or locked(ki):
         return render(request, "login.html", _status=429, next="/",
                       err="Çok fazla hatalı deneme. 15 dakika sonra tekrar dene.")

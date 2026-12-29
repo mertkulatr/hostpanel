@@ -477,7 +477,7 @@ class Mesajlar extends Page
             'ayarlar' => $ayarlar,
             'personel' => Ekip::personel()->reject(fn ($u) => $u->id === $uid)
                 ->filter(fn ($u) => $kisiAra === '' || str_contains(mb_strtolower($u->name . ' ' . $u->email), $kisiAra))->values(),
-            'yanit' => $this->yanitId ? Mesaj::with('user')->find($this->yanitId) : null,
+            'yanit' => $s && $this->yanitId ? Mesaj::with('user')->where('sohbet_id', $s->id)->find($this->yanitId) : null,
             'emojiler' => Tepki::EMOJILER,
         ];
     }

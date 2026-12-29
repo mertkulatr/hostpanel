@@ -17,7 +17,7 @@ from fastapi.templating import Jinja2Templates
 
 import helper_client as helper
 
-VERSION = "2.23.0"
+VERSION = "2.24.0"
 BASE = Path(__file__).resolve().parent
 DB = os.environ.get("HP_DB", "/opt/hostpanel/data/panel.db")
 SPOOL = Path(os.environ.get("HP_SPOOL", "/opt/hostpanel/data/spool"))
@@ -86,6 +86,7 @@ def init_db():
         data TEXT NOT NULL, expires INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
     CREATE INDEX IF NOT EXISTS audit_ts ON audit(ts);
+    CREATE INDEX IF NOT EXISTS audit_who ON audit(admin, ip, ts);
     CREATE TABLE IF NOT EXISTS admin_keys(id INTEGER PRIMARY KEY, admin_id INTEGER NOT NULL, name TEXT NOT NULL,
         cred_id TEXT UNIQUE NOT NULL, cred BLOB NOT NULL, rp_id TEXT NOT NULL,
         sign_count INTEGER NOT NULL DEFAULT 0, created INTEGER, last_used INTEGER);
@@ -282,9 +283,23 @@ _ALLOW = [re.compile(x) for x in (
 _RESELLER = [re.compile(x) for x in (r"/customers(/.*)?",)]
 _SITE_ADMIN_ONLY = re.compile(r"/sites/[^/]+/(nginx|hardening|pool|clone|suspend|cron)(/.*)?")
 # Normal müşteri hizmeti paketle gelir: yeni site / e-posta alan adı açamaz, alan adını silemez,
-# alan adı ayarlarını (toplam kota, kutu sayısı) değiştiremez, siteyi silemez. Bayi ve yönetici yapabilir.
-_CUSTOMER_DENY = re.compile(r"/sites(/[^/]+/delete)?|/mail/domains|/mail/[^/]+/(edit|delete)")
+# alan adı ayarlarını (toplam kota, kutu sayısı) ve site kotasını değiştiremez, siteyi silemez. Bayi ve yönetici yapabilir.
+_CUSTOMER_DENY = re.compile(r"/sites(/[^/]+/(delete|quota))?|/mail/domains|/mail/[^/]+/(edit|delete)")
 _QUOTA_WRITE = re.compile(r"/sites/[^/]+/(files/(upload|save)|databases/[^/]+/import|apps/.*|backups/[^/]+/restore)")
+
+
+def quota_open(u, d):
+    """Sitenin kotası doluysa müşteri/bayi yeni veri yazamaz (403). Sitenin güncel bilgisini döner."""
+    if (u["role"] or "admin") == "admin":
+        return {}
+    try:
+        s = helper.call("site_get", domain=d)
+    except (RuntimeError, OSError):
+        return {}
+    if s.get("over_quota"):
+        raise HTTPException(status_code=403, detail="Site disk kotası dolu. Dosya veya eski yedek silerek yer "
+                            "aç; daha fazla alan için hizmet sağlayıcınla görüş.")
+    return s
 
 
 def authorize(request, u):
@@ -309,13 +324,7 @@ def authorize(request, u):
         if not d or not accounts.owns(u, "maildomain", d):
             raise HTTPException(status_code=404)
     if request.method == "POST" and _QUOTA_WRITE.fullmatch(path):
-        try:
-            s = helper.call("site_get", domain=d)
-        except (RuntimeError, OSError):
-            s = {}
-        if s.get("over_quota"):
-            raise HTTPException(status_code=403, detail="Site disk kotası dolu. Dosya veya eski yedek silerek yer "
-                                "aç; daha fazla alan için hizmet sağlayıcınla görüş.")
+        s = quota_open(u, d)
         # yükleme kotaya sığmayacaksa baştan reddet (müşteriye ve yöneticiye e-posta gider)
         q_mb = int(s.get("quota_mb") or 0)
         try:

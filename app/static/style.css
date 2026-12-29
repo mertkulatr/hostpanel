@@ -326,7 +326,7 @@ summary{cursor:pointer}
 .meter.full progress::-webkit-progress-value{background:var(--danger)}.meter.full progress::-moz-progress-bar{background:var(--danger)}
 .meter.full span{color:var(--danger);font-weight:600}
 .meter.alloc progress::-webkit-progress-value{background:var(--info)}.meter.alloc progress::-moz-progress-bar{background:var(--info)}
-.w25{width:22%}.w40{width:40%}
+.w25{width:22%}.w40{width:40%}.any{overflow-wrap:anywhere}
 .sub-h{font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin-top:6px}
 .form-grid.tight{gap:10px 14px}
 .row-wrap{display:flex;gap:18px;align-items:flex-end;flex-wrap:wrap}.row-wrap .grow{flex:1;min-width:240px}

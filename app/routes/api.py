@@ -31,6 +31,9 @@ def _auth(request):
     return actor
 
 
+_TEXT = {"username", "email", "name", "note", "password", "role", "domain", "php", "reason"}
+
+
 async def _body(request):
     if request.headers.get("content-length") in (None, "0"):
         return {}
@@ -40,6 +43,16 @@ async def _body(request):
         raise ApiError(400, "gövde geçerli JSON olmalı")
     if not isinstance(b, dict):
         raise ApiError(400, "gövde bir JSON nesnesi olmalı")
+    for k, v in b.items():
+        if k in _TEXT and v is not None:
+            if isinstance(v, (dict, list, bool)):
+                raise ApiError(422, f"{k} metin olmalı")
+            b[k] = v = str(v)
+        if isinstance(v, str):
+            try:
+                v.encode()
+            except UnicodeEncodeError:   # yarım kalmış \ud800 benzeri kaçış
+                raise ApiError(422, f"{k} geçersiz karakter içeriyor")
     return b
 
 

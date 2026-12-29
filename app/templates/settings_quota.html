@@ -24,7 +24,7 @@
 <section class="card">
   <div class="card-h"><h3>{{ icon("activity") }} Kotalı siteler</h3>
     <form method="post" action="/settings/quota/check"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn ghost sm">{{ icon("refresh") }} Şimdi ölç</button></form></div>
-  {% if sites %}<table class="table compact"><tbody>{% for s in sites %}<tr><td><a href="/sites/{{ s.domain }}">{{ s.domain }}</a>{% if s.over_quota %} <span class="badge danger">aşıldı</span>{% endif %}</td>
+  {% if sites %}<table class="table compact"><tbody>{% for s in sites %}<tr><td class="any"><a href="/sites/{{ s.domain }}">{{ s.domain }}</a>{% if s.over_quota %} <span class="badge danger">aşıldı</span>{% endif %}</td>
     <td class="w40">{{ meter(((s.usage or 0) / 1048576)|round(0)|int, s.quota_mb) }}</td></tr>{% endfor %}</tbody></table>
   {% else %}<p class="muted">Kotası olan site yok. Kota, site sayfasından veya müşteri hesabından verilir.</p>{% endif %}
 </section>

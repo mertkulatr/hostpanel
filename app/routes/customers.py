@@ -89,8 +89,9 @@ def api_delete(request: Request, kid: str, csrf: str = Form("")):
 @router.get("/customers")
 def customers_page(request: Request):
     u = need(request)
-    rows = [A.summary(a) for a in A.accounts_for(u)]
-    mine = A.summary(A.get(u["admin_id"])) if u["role"] == "reseller" else None
+    lv = A.live()
+    rows = [A.summary(a, lv) for a in A.accounts_for(u)]
+    mine = A.summary(A.get(u["admin_id"]), lv) if u["role"] == "reseller" else None
     try:
         versions = call("php_versions")
     except (RuntimeError, OSError):

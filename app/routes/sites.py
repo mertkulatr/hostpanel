@@ -214,7 +214,7 @@ def site_delete(request: Request, domain: str, csrf: str = Form(""), confirm: st
     if confirm.strip() != d:
         return redirect(f"/sites/{d}", err="Silmek için alan adını aynen yazmalısın")
     try:
-        r = call("site_delete", domain=d, delete_files=(delete_files == "1"),
+        r = call("site_delete", _timeout=600, domain=d, delete_files=(delete_files == "1"),
                  delete_dbs=(delete_dbs == "1"))
         A.forget("site", d)
         audit(u["username"], request, "site_delete",

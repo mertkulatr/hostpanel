@@ -112,8 +112,9 @@ class PayTR extends Gateway
             return response('PAYTR notification failed: bad hash', 400);
         }
         if ($status === 'success' && preg_match('/^INV(\d+)T\d+$/', $oid, $m) && Invoice::find($m[1])) {
-            // payment_amount: sepet tutarı (kuruş); total_amount taksit farkını da içerir
-            $paid = ((int) ($request->input('payment_amount') ?: $totalAmount)) / 100;
+            // payment_amount: sepet tutarı (kuruş); total_amount taksit farkını da içerir. İmza yalnızca total_amount'u
+            // kapsar: imzasız payment_amount hiçbir zaman tahsil edilen imzalı tutardan fazlasını yazdıramaz
+            $paid = min((int) ($request->input('payment_amount') ?: $totalAmount), (int) $totalAmount) / 100;
             ExtensionHelper::addPayment((int) $m[1], 'PayTR', $paid, transactionId: $oid);
         }
 

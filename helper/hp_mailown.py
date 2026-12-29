@@ -662,6 +662,14 @@ server {{
         client_max_body_size 64k;
         proxy_pass http://unix:/run/hostpanel-webmail/web.sock;
     }}
+    location ^~ /static/ {{
+        proxy_pass http://unix:/run/hostpanel-webmail/web.sock;
+        gzip on;
+        gzip_min_length 1024;
+        gzip_types text/css text/javascript application/javascript image/svg+xml;
+        gzip_vary on;
+        add_header Cache-Control "no-cache";
+    }}
     location / {{
         proxy_read_timeout 300;
         proxy_pass http://unix:/run/hostpanel-webmail/web.sock;
@@ -1288,6 +1296,11 @@ def mailbox_delete(p):
         run(["doveadm", "kick", u], timeout=20)
     local, _, d = u.partition("@")
     _safe_rmtree(VMAIL / d / local)
+    import hp_transfer
+    try:   # kişiler, takvim, notlar, ayarlar ve bekleyen iletiler de silinir (kutuyla birlikte kişisel veri kalmaz)
+        hp_transfer._webmail_io({"op": "purge", "user": u})
+    except (HelperError, OSError, ValueError, subprocess.SubprocessError) as e:
+        print(f"webmail verisi silinemedi ({u}): {e}", flush=True)   # kutu yeniden açılırsa webmail kendisi temizler
     return {"deleted": u}
 
 

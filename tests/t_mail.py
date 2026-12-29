@@ -461,9 +461,31 @@ check("durdurulunca sifreler silinir, isci uzerine yazamaz", store.imp_get(U)["s
 # ---- silme ----
 c, loc, b = post(f"/mail/{D}/delete", confirm=D)
 check("kutusu olan alan adi silinmez", "err=" in loc, loc)
+# kutuyla birlikte webmail'deki kişisel veriler de silinir, başkasınınkilere dokunulmaz
+import sqlite3  # noqa: E402
+WDB = ROOT / "var/lib/hostpanel-webmail/webmail.db"
+WDB.parent.mkdir(parents=True, exist_ok=True)
+wc = sqlite3.connect(WDB, isolation_level=None)
+wc.executescript(store.SCHEMA)
+for x in ("ali", "baska"):
+    u_ = f"{x}@{D}"
+    wc.execute("INSERT INTO settings(user,data) VALUES(?,'{}')", (u_,))
+    wc.execute("INSERT INTO contacts(user,email,name) VALUES(?,'k@x.com','k')", (u_,))
+    wc.execute("INSERT INTO items(user,kind,data) VALUES(?,'note','{}')", (u_,))
+    wc.execute("INSERT INTO scheduled(id,user) VALUES(?,?)", (x, u_))
+    wc.execute("INSERT INTO sessions(id,user) VALUES(?,?)", ("s" + x, u_))
+    wc.execute("INSERT INTO imports(user,id) VALUES(?,?)", (u_, x))
+    wc.execute("INSERT INTO owners VALUES(?,1)", (u_,))
+(WDB.parent / "scheduled").mkdir()
+for x in ("ali", "baska"):
+    (WDB.parent / "scheduled" / f"{x}.eml").write_text("x")
 for x in ("ali", "veli"):
     c, loc, b = post(f"/mail/{D}/mailboxes/delete", username=f"{x}@{D}", confirm=f"{x}@{D}")
     check(f"{x} silindi", "ok=" in loc, loc)
+left = {x: sum(wc.execute(f"SELECT COUNT(*) FROM {t} WHERE user=?", (f"{x}@{D}",)).fetchone()[0]
+               for t in ("settings", "contacts", "items", "scheduled", "sessions", "imports", "owners")) for x in ("ali", "baska")}
+check("silinen kutunun kisi/takvim/not/ayarlari da silindi", left == {"ali": 0, "baska": 7}, left)
+check("bekleyen iletisi de silindi", sorted(f.name for f in (WDB.parent / "scheduled").iterdir()) == ["baska.eml"])
 c, loc, b = post(f"/mail/{D}/delete", confirm=D)
 check("alan adi ve DKIM anahtari silindi", "ok=" in loc and not key.exists(), loc)
 (CONF / "mail-backend.json").write_text('{"backend":""}')

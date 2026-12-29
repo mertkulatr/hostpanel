@@ -17,7 +17,7 @@ class Metin extends Model
 
     protected $guarded = [];
 
-    protected $casts = ['yayinda' => 'boolean', 'siparis_onay' => 'boolean', 'altbilgi' => 'boolean', 'surum' => 'integer'];
+    protected $casts = ['yayinda' => 'boolean', 'siparis_onay' => 'boolean', 'siparis_bilgi' => 'boolean', 'altbilgi' => 'boolean', 'surum' => 'integer'];
 
     protected static function booted(): void
     {
@@ -72,6 +72,18 @@ class Metin extends Model
         return once(function () {
             try {
                 return self::where('yayinda', true)->where('siparis_onay', true)->orderBy('sira')->get();
+            } catch (Throwable) {
+                return collect();
+            }
+        });
+    }
+
+    /** Sepette yalnızca bilgilendirme olarak gösterilen metinler (ör. KVKK aydınlatma metni): kabul istenmez. */
+    public static function bilgiMetinleri(): \Illuminate\Support\Collection
+    {
+        return once(function () {
+            try {
+                return self::where('yayinda', true)->where('siparis_bilgi', true)->where('siparis_onay', false)->orderBy('sira')->get();
             } catch (Throwable) {
                 return collect();
             }

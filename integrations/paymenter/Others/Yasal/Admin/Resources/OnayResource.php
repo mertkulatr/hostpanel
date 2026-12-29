@@ -64,6 +64,8 @@ class OnayResource extends Resource
                 TextColumn::make('order_id')->label('Sipariş')->prefix('#')->searchable()
                     ->url(fn (Onay $r) => $r->order_id ? \App\Admin\Resources\OrderResource::getUrl('edit', ['record' => $r->order_id]) : null),
                 TextColumn::make('baslik')->label('Metin')->description(fn (Onay $r) => 'Sürüm ' . $r->surum),
+                TextColumn::make('tur')->label('Tür')->badge()->formatStateUsing(fn ($state) => $state === 'bilgi' ? 'Bilgilendirme' : 'Onay')
+                    ->color(fn ($state) => $state === 'bilgi' ? 'gray' : 'success'),
                 TextColumn::make('ip')->label('IP')->searchable(),
                 TextColumn::make('user_agent')->label('Tarayıcı')->limit(40)->tooltip(fn (Onay $r) => $r->user_agent)->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('ozet_hash')->label('Metin özeti (SHA-256)')->limit(16)->tooltip(fn (Onay $r) => $r->ozet_hash)->toggleable(isToggledHiddenByDefault: true),

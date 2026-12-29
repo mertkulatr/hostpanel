@@ -1,5 +1,5 @@
 from fastapi import FastAPI, Request
-from fastapi.exceptions import HTTPException
+from fastapi.exceptions import HTTPException, RequestValidationError
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -35,6 +35,16 @@ async def on_redirect(request: Request, exc: Redirect):
     return RedirectResponse(exc.url, status_code=303)
 
 
+@app.exception_handler(RequestValidationError)
+async def on_bad_request(request: Request, exc: RequestValidationError):
+    """Eksik ya da yanlış türde alan: ham JSON yerine anlaşılır sayfa."""
+    msg = "İstekte eksik veya geçersiz bir alan var."
+    if request.url.path.startswith("/api/"):
+        from fastapi.responses import JSONResponse
+        return JSONResponse({"ok": False, "error": msg}, status_code=422)
+    return await on_http_error(request, StarletteHTTPException(422, msg))
+
+
 @app.exception_handler(StarletteHTTPException)
 async def on_http_error(request: Request, exc: StarletteHTTPException):
     if exc.status_code in (301, 302, 303, 307) and exc.headers and "Location" in exc.headers:
@@ -42,7 +52,7 @@ async def on_http_error(request: Request, exc: StarletteHTTPException):
     u = current(request)
     msg = {404: "Sayfa bulunamadı.", 403: "Bu işlem için yetki yok.",
            405: "Bu adres bu yöntemi desteklemiyor."}.get(exc.status_code, "Bir hata oluştu.")
-    if isinstance(exc.detail, str) and exc.status_code in (403, 413) and exc.detail:
+    if isinstance(exc.detail, str) and exc.status_code in (403, 413, 422) and exc.detail:
         msg = exc.detail
     if request.headers.get("x-requested-with") == "fetch":
         from fastapi.responses import JSONResponse

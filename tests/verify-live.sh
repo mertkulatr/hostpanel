@@ -36,6 +36,15 @@ SINCE=$(date '+%Y-%m-%d %H:%M:%S')
 HP_BASE=http://127.0.0.1:8009 HP_USER=hp-verify HP_TEST_DB=/opt/hostpanel/data/panel.db /opt/hostpanel/venv/bin/python /opt/hostpanel-src/tests/t_panel.py > /tmp/hp-verify.log 2>&1
 rc=$?
 grep -vE '^ok ' /tmp/hp-verify.log | tail -5
+# nginx katmanı: oturumsuz büyük gövde kabul edilmez, duran dosyalar sıkıştırılır ve önbelleğe alınır
+PD=$(. /etc/hostpanel/hostpanel.conf; echo "$PANEL_DOMAIN")
+ng() { curl -sk -m 20 --resolve "$PD:443:127.0.0.1" "$@"; }
+nk() { [ "$2" = "$3" ] || { echo "FAIL $1: $2 (beklenen $3)"; rc=1; }; }
+BIG=$(mktemp); head -c 20000000 /dev/zero > "$BIG"
+nk "oturumsuz buyuk yukleme girise yonlenir" "$(ng -o /dev/null -w '%{http_code} %{redirect_url}' -F "files=@$BIG" "https://$PD/sites/hptest2.invalid/files/upload")" "302 https://$PD/login?next=/"
+nk "baska adrese buyuk govde reddedilir" "$(ng -o /dev/null -w '%{http_code}' -F "x=@$BIG" "https://$PD/account/theme")" 413
+nk "stil dosyasi sikistirilir" "$(ng -D - -o /dev/null -H 'Accept-Encoding: gzip' "https://$PD/static/style.css?v=1" | tr -d '\r' | grep -ciE '^(content-encoding: gzip|cache-control: public, max-age=31536000, immutable)$')" 2
+rm -f "$BIG"
 tb=$(journalctl -u hostpanel -u hostpanel-helper --since "$SINCE" --no-pager | grep -ci traceback)
 echo "traceback: $tb"; [ "$tb" = 0 ] || rc=1
 $PY - <<'P'

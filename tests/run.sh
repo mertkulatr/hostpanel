@@ -2,7 +2,7 @@
 # Hostpanel uçtan uca testleri. Canlı servislere dokunmaz: helper'ın kopyası ayrı sokette, panelin kopyası ayrı
 # portta, panel veritabanının kopyasıyla çalışır. Test siteleri (*.invalid) gerçek nginx/php-fpm/MariaDB
 # üzerinde oluşturulur ve sonunda silinir. "all" takımları aynı anda, birbirinden ayrı ortamlarda çalıştırır.
-#   sudo bash /opt/hostpanel-src/tests/run.sh [helper|panel|accounts|mail|transfer|logarc|usage|ftp|firewall|all]
+#   sudo bash /opt/hostpanel-src/tests/run.sh [helper|panel|accounts|mail|transfer|logarc|usage|ftp|firewall|unit|all]
 #   sudo bash /opt/hostpanel-src/tests/run.sh up|down      # elle denemek için ortam (port 8001)
 set -uo pipefail
 SRC=/opt/hostpanel-src
@@ -13,11 +13,17 @@ if [ "$WHAT" = firewall ]; then   # kendi ağ alanını ve nginx sürecini açar
   python3 $SRC/tests/t_firewall.py && echo "=== firewall: GECTI ===" || { echo "=== firewall: HATA VAR ==="; exit 1; }
   exit 0
 fi
+if [ "$WHAT" = unit ]; then       # geçici dizinde, taklit çağrılarla; ortam gerekmez
+  rc=0
+  python3 $SRC/tests/t_unit.py helper || rc=1
+  /opt/hostpanel/venv/bin/python $SRC/tests/t_unit.py panel || rc=1
+  [ $rc = 0 ] && echo "=== unit: GECTI ===" || echo "=== unit: HATA VAR ==="; exit $rc
+fi
 if [ "$WHAT" = all ]; then
   LOGS=$(mktemp -d); rc=0; pids=()
-  for s in helper panel accounts mail transfer logarc usage ftp firewall; do bash "$0" "$s" > "$LOGS/$s.log" 2>&1 & pids+=($!); done
+  for s in helper panel accounts mail transfer logarc usage ftp firewall unit; do bash "$0" "$s" > "$LOGS/$s.log" 2>&1 & pids+=($!); done
   for p in "${pids[@]}"; do wait "$p" || rc=1; done
-  for s in helper panel accounts mail transfer logarc usage ftp firewall; do echo "######## $s"; cat "$LOGS/$s.log"; done
+  for s in helper panel accounts mail transfer logarc usage ftp firewall unit; do echo "######## $s"; cat "$LOGS/$s.log"; done
   rm -rf "$LOGS"
   echo; [ $rc = 0 ] && echo "=== TUM TESTLER GECTI ===" || echo "=== TESTLERDE HATA VAR ==="
   exit $rc

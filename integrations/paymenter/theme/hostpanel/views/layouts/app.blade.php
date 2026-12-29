@@ -40,8 +40,7 @@
     <title>{{ $hpAd }}@isset($title) - {{ $title }}@endisset</title>
     @isset($description)<meta content="{{ $description }}" name="description">@endisset
     @endif
-    <link rel="preconnect" href="https://fonts.bunny.net" crossorigin>
-    <link href="https://fonts.bunny.net/css?family=plus-jakarta-sans:400,500,600,700,800&display=swap" rel="stylesheet">
+    <link href="{{ asset('marka/fonts/fonts.css') }}" rel="stylesheet">
     @livewireStyles
     @vite(['themes/' . config('settings.theme') . '/js/app.js', 'themes/' . config('settings.theme') . '/css/app.css'], config('settings.theme'))
     @include('layouts.colors')

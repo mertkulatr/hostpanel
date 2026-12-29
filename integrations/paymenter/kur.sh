@@ -108,8 +108,9 @@ paymenter_kur() {
   adim "Paymenter $PM_VER indiriliyor"
   mkdir -p "$P"
   [ -z "$(ls -A "$P" 2>/dev/null)" ] || hata "$P boş değil ama Paymenter kurulumu da değil; elle kontrol edin."
-  curl -fsSL -o /tmp/paymenter.tar.gz "https://github.com/paymenter/paymenter/releases/download/v${PM_VER}/paymenter.tar.gz"
-  tar -xzf /tmp/paymenter.tar.gz -C "$P"; rm -f /tmp/paymenter.tar.gz
+  local arsiv; arsiv=$(mktemp)
+  curl -fsSL -o "$arsiv" "https://github.com/paymenter/paymenter/releases/download/v${PM_VER}/paymenter.tar.gz"
+  tar -xzf "$arsiv" -C "$P"; rm -f "$arsiv"
   chmod -R 755 "$P"/storage/* "$P"/bootstrap/cache/
 
   adim "Veritabanı"
@@ -131,6 +132,7 @@ paymenter_kur() {
   php artisan db:seed --force --class=CustomPropertySeeder --no-interaction -q
   php artisan app:init "$FIRMA" "$URL" -q
   chown -R www-data:www-data "$P"
+  chmod 640 "$P/.env"   # veritabanı şifresi ve uygulama anahtarı: sunucudaki öbür kullanıcılar okuyamaz
 }
 
 servisler() {
@@ -206,6 +208,8 @@ N
   rm -f /etc/nginx/sites-enabled/default
   nginx -t -q && systemctl reload nginx
   if command -v ufw >/dev/null; then
+    # SSH başka bir porttaysa o port açılır: güvenlik duvarı yöneticiyi dışarıda bırakmasın
+    local sp; for sp in $(sshd -T 2>/dev/null | awk '$1=="port"{print $2}'); do ufw allow "$sp/tcp" >/dev/null; done
     ufw allow 22/tcp >/dev/null; ufw allow 80/tcp >/dev/null; ufw allow 443/tcp >/dev/null; ufw --force enable >/dev/null
   fi
 }
@@ -213,7 +217,8 @@ N
 ssl() {
   [ -n "$DOMAIN" ] && [ "$SSL" = 1 ] || return 0
   adim "Let's Encrypt sertifikası ($DOMAIN)"
-  if certbot --nginx -n --agree-tos -m "$EMAIL" -d "$DOMAIN" --redirect >/tmp/certbot.log 2>&1; then
+  local clog; clog=$(mktemp)
+  if certbot --nginx -n --agree-tos -m "$EMAIL" -d "$DOMAIN" --redirect >"$clog" 2>&1; then
     sed -i "s|return 301 http://$DOMAIN|return 301 https://$DOMAIN|" /etc/nginx/sites-available/00-default.conf 2>/dev/null || true
     systemctl reload nginx
     URL="https://$DOMAIN"
@@ -223,8 +228,9 @@ ssl() {
   else
     uyar "Sertifika alınamadı (alan adı bu sunucuyu göstermiyor olabilir). Site http ile açık; DNS hazır olunca:"
     echo "      certbot --nginx -d $DOMAIN --redirect && sed -i 's|^APP_URL=.*|APP_URL=https://$DOMAIN|' $P/.env"
-    tail -3 /tmp/certbot.log || true
+    tail -3 "$clog" || true
   fi
+  rm -f "$clog"
 }
 
 eklentiler() {

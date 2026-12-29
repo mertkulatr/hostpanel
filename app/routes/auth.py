@@ -13,8 +13,8 @@ from fastapi.responses import HTMLResponse
 
 import seckeys
 from core import (
-    COOKIE, DUMMY, TTL, audit, call, current, end_session, ip_of, need, open_session, ph, portal_url, q, redirect, render,
-    set_cookie, token_hash, _safe_next,
+    COOKIE, DUMMY, audit, call, current, end_session, ip_of, need, open_session, ph, portal_url, q, redirect, render,
+    set_cookie, _safe_next,
 )
 
 router = APIRouter()

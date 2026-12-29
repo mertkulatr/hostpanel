@@ -164,10 +164,11 @@ find "$DST/app" "$DST/helper" "$DST/mail" -type f -exec chmod 644 {} +
 REQ=requirements.lock.txt
 "$DST/venv/bin/python" -c 'import sys; sys.exit(sys.version_info < (3, 11))' || REQ=requirements.txt
 echo "   Python $("$DST/venv/bin/python" -V | cut -d' ' -f2), $REQ"
-if ! "$DST/venv/bin/pip" install -q -r "$SRC/$REQ" 2>/tmp/hp-pip.log; then
+PIPLOG=$(mktemp)
+if ! "$DST/venv/bin/pip" install -q -r "$SRC/$REQ" 2>"$PIPLOG"; then
   [ "$REQ" = requirements.txt ] || { warn "Sabit sürümler kurulamadı; requirements.txt deneniyor"
-    "$DST/venv/bin/pip" install -q -r "$SRC/requirements.txt" 2>/tmp/hp-pip.log; } \
-    || { tail -20 /tmp/hp-pip.log; die "Python bağımlılıkları kurulamadı"; }
+    "$DST/venv/bin/pip" install -q -r "$SRC/requirements.txt" 2>"$PIPLOG"; } \
+    || { tail -20 "$PIPLOG"; die "Python bağımlılıkları kurulamadı"; }
 fi
 chown -R root:root "$DST/venv"
 

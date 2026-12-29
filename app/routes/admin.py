@@ -7,6 +7,7 @@ import qrcode.image.svg
 from fastapi import APIRouter, Form, Request
 from markupsafe import Markup
 
+import accounts as A
 import seckeys
 from core import act, audit, call, need, ph, put_secret, q, redirect, render
 from routes.auth import confirm_password, recovery_hash, totp_counter
@@ -32,7 +33,7 @@ def strong(pw):
 def security_page(request: Request, page: int = 1, f: str = "", fail_only: str = ""):
     u = need(request)
     per = 50
-    page = max(1, page)
+    page = min(max(1, page), 1_000_000)
     where, args = [], []
     if f:
         where.append("(admin LIKE ? OR ip LIKE ? OR action LIKE ? OR detail LIKE ?)")
@@ -235,9 +236,11 @@ def admin_delete(request: Request, aid: int, csrf: str = Form(""), current: str 
     row = q("SELECT username FROM admins WHERE id = ? AND COALESCE(role,'admin') = 'admin'", (aid,), one=True)
     if not row:
         return redirect("/admins", err="Bulunamadı")
-    q("DELETE FROM sessions WHERE admin_id = ?", (aid,))
-    seckeys.forget(aid)  # numara yeniden kullanılabilir; anahtarlar yeni hesaba geçmesin
-    q("DELETE FROM admins WHERE id = ?", (aid,))
+    # numara yeniden kullanılabilir: oturum, API anahtarı ve güvenlik anahtarı geride kalmasın
+    q("DELETE FROM sessions WHERE impersonator = ?", (row["username"],))
+    q("DELETE FROM transfer_codes WHERE created_by = ?", (row["username"],))
+    seckeys.forget(aid)
+    A.drop_row(aid)
     audit(u["username"], request, "admin_delete", row["username"])
     return redirect("/admins", ok=f"{row['username']} silindi")
 

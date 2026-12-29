@@ -299,6 +299,8 @@ def compute_stats(d, days):
             fh = _open(f)
         except OSError:
             continue
+        if total > 3_000_000:
+            break
         with fh:
             for raw in fh:
                 total += 1

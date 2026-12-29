@@ -44,7 +44,7 @@ def matches(lst, addr):
 def normalize(r):
     """Gelen kural nesnesini doğrular; yalnızca bilinen alanlar kalır."""
     r = r if isinstance(r, dict) else {}
-    vac, fwd = r.get("vacation") or {}, r.get("forward") or {}
+    vac, fwd = (x if isinstance(x, dict) else {} for x in (r.get("vacation"), r.get("forward")))
     out = {"vacation": {"on": bool(vac.get("on")), "subject": line(vac.get("subject"), 200, "Konu"),
                         "text": str(vac.get("text") or "").replace("\r\n", "\n").replace("\0", "")[:5000],
                         "from": "", "until": ""},
@@ -70,6 +70,8 @@ def normalize(r):
     if not isinstance(fl, list) or len(fl) > 50:
         raise MailError("En fazla 50 süzgeç eklenebilir.")
     for f in fl:
+        if not isinstance(f, dict) or not all(isinstance(f.get(k), str) for k in ("field", "op", "action")):
+            raise MailError("Süzgeç eksik veya geçersiz.")
         val = line(f.get("value"), 200, "Süzgeç metni")
         if f.get("field") not in FIELDS or f.get("op") not in OPS or f.get("action") not in ("move", "read", "flag", "delete") \
                 or not val:

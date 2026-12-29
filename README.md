@@ -1,4 +1,4 @@
-# Hostpanel 2.15
+# Hostpanel
 
 Tek sunucu için hafif ve güvenli bir hosting kontrol paneli:
 siteler, PHP 8.1–8.4, SSL, dosya yöneticisi, MariaDB, yedekler, e-posta (kendi sistemi + webmail veya mailcow), WordPress, istatistik.
@@ -178,6 +178,23 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   aşımı (8 sa / 2 sa boşta), DB tabanlı giriş kilidi, 2FA kurtarma kodları, **fail2ban** (sshd, panel girişi,
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
+
+### 2.24.0 (2026-12-29) — tam denetim: hata, güvenlik, performans ve mevzuat
+Bütün proje modül modül incelendi, bulunan hatalar önce testle yeniden üretildi, sonra düzeltildi.
+- **Eşzamanlı değişiklik kaybı giderildi**: disk kotası ölçülürken, yedekten dönülürken veya uzak yedek sürerken yapılan değişiklik (veritabanı,
+  zamanlanmış görev, kota, uzak yedek ayarı) artık ezilmez; ölçüm sırasında silinen site geri gelmez.
+- Silinen yöneticinin API anahtarları, aktarım kodları ve müşteri adına açtığı oturumlar da silinir.
+- Büyük dosya yükleme yalnızca geçerli oturumla kabul edilir (nginx oturumu dosyayı almadan önce sorar); öbür adreslerde sınır 16 MB.
+  Panelin nginx dosyası artık güncellemeyle birlikte yenilenir.
+- Bayi ağacında kotalar aynı anda gelen isteklerle aşılamaz. Bayi yeniden açılınca ayrıca askıya alınmış müşterileri kapalı kalır. Kota doluyken
+  kopyalama, arşiv açma ve sıkıştırma da engellenir. Güvenlik anahtarı adımında başkası yanlış denemelerle yöneticiyi kilitleyemez.
+- Posta kutusu silinince webmail'deki kişileri, takvimi, notları, ayarları ve bekleyen iletileri de silinir.
+- Performans: müşteri listesi sunucuya hesap başına değil bir kez sorar, sertifika tarihleri önbellekten gelir, panel ve webmail dosyaları sıkıştırılır.
+- phpMyAdmin 5.2.3.
+- **Müşteri paneli (Paymenter)**: KVKK aydınlatma metni sözleşme onayından ayrıldı, ödeme yükümlülüğü uyarısı eklendi, cayma/iade/yenileme maddeleri
+  6502 sayılı Kanun'a göre düzeltildi; Ön Bilgilendirme Formu, İptal/İade ve İletişim metinleri taslak olarak eklendi (firma bilgileri girilince
+  yayınlanır). Yazı tipleri kendi sunucudan gelir. PayTR bildirimi, ekip mesajları ve özel notlardaki açıklar kapatıldı. Yöneticinin
+  düzenlediği metinlere dokunulmaz.
 
 ### 2.23.0 (2026-12-29) — FTP ve detaylı log
 - **FTP**: Ayarlar > FTP'den açılır, her sitenin **FTP** sekmesinden hesap verilir (`ad@alanadi`). ProFTPD kendi servisi `hostpanel-ftp` ve kendi

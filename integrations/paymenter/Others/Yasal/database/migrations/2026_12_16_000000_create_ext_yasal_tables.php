@@ -50,6 +50,9 @@ return new class extends Migration
 
         $now = now();
         foreach (require __DIR__ . '/../../metinler/varsayilan.php' as $i => $m) {
+            if (!empty($m['taslak'])) {
+                continue; // sonraki göç taslak olarak ekler
+            }
             $icerik = file_get_contents(__DIR__ . '/../../metinler/' . $m['dosya']);
             $id = DB::table('ext_yasal_metinler')->insertGetId([
                 'baslik' => $m['baslik'], 'slug' => $m['slug'], 'ozet' => $m['ozet'], 'icerik' => $icerik, 'surum' => 1,

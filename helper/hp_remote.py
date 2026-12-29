@@ -14,7 +14,7 @@ import time
 from pathlib import Path as _P
 
 from hp_core import (
-    BACKUP_DIR, STATE_ROOT, HelperError, atomic, check_bool, check_int, run, start_job,
+    BACKUP_DIR, CONFIG_LOCK, STATE_ROOT, HelperError, atomic, check_bool, check_int, run, start_job,
 )
 CONF_DIR = _P(os.environ.get("HP_CONF_DIR", str(STATE_ROOT)))
 
@@ -279,6 +279,15 @@ def _filters():
     return args + ["--filter", "+ /*/*.tar.gz", "--filter", "+ /*/*.json", "--filter", "- **"]
 
 
+def _save_last(last):
+    """Yalnızca son sonucu yazar: kopyalama saatler sürebilir, bu arada kaydedilen ayarlar ezilmesin."""
+    with CONFIG_LOCK:
+        c = load_conf()
+        c["last"] = last
+        _save(c)
+    return last
+
+
 def sync(job, c=None):
     """Yerel yedekleri uzağa kopyalar ve eski uzak yedekleri siler. Hata yükseltir."""
     c = c or load_conf()
@@ -295,8 +304,7 @@ def sync(job, c=None):
     copied = len(re.findall(r": Copied \(new\)", out))
     if rc:
         msg = _err(out)
-        c["last"] = {"ts": int(time.time()), "ok": False, "msg": msg}
-        _save(c)
+        _save_last({"ts": int(time.time()), "ok": False, "msg": msg})
         raise HelperError("uzak kopyalama başarısız: " + msg)
     job.log(f"{copied} yeni dosya kopyalandı ({int(time.time() - started)} sn)")
     deleted = 0
@@ -313,12 +321,11 @@ def sync(job, c=None):
             size = json.loads(out[out.index("{"):])
         except ValueError:
             size = {}
-    c["last"] = {"ts": int(time.time()), "ok": True, "copied": copied, "deleted": deleted,
-                 "files": size.get("count"), "bytes": size.get("bytes"),
-                 "msg": f"{copied} yeni dosya"}
-    _save(c)
+    last = _save_last({"ts": int(time.time()), "ok": True, "copied": copied, "deleted": deleted,
+                       "files": size.get("count"), "bytes": size.get("bytes"),
+                       "msg": f"{copied} yeni dosya"})
     job.log(f"Uzakta toplam: {size.get('count', '?')} dosya, {(size.get('bytes') or 0) // 1024 ** 2} MB")
-    return c["last"]
+    return last
 
 
 def a_remote_sync(p):

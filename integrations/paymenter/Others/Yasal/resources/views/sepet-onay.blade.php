@@ -1,6 +1,9 @@
 {{-- Sepet: sözleşmeleri okuma penceresi + onay kutusu + siparişi tamamla.
      Onay kutusu çekirdeğin Cart::$tos alanına bağlıdır; Yasal eklentisi tos olmadan checkout'u durdurur ve onayı kaydeder. --}}
-@php $hpMetinler = \Paymenter\Extensions\Others\Yasal\Models\Metin::siparisMetinleri(); @endphp
+@php
+    $hpMetinler = \Paymenter\Extensions\Others\Yasal\Models\Metin::siparisMetinleri();
+    $hpBilgi = \Paymenter\Extensions\Others\Yasal\Models\Metin::bilgiMetinleri(); // kabul istenmez (KVKK aydınlatma)
+@endphp
 <div class="flex flex-col gap-3 w-full col-span-1" x-data="{ acik: false, sekme: 0, sayi: {{ $hpMetinler->count() }} }"
     @yasal-onay-ac.window="acik = true; sekme = 0">
     <div class="rounded-lg border border-neutral bg-background p-3 text-sm">
@@ -22,8 +25,14 @@
             </span>
         </label>
         @error('tos')<p class="mt-1 text-xs text-red-500">{{ $message }}</p>@enderror
+        @if ($hpBilgi->isNotEmpty())
+        <p class="mt-3 border-t border-neutral pt-2 text-xs text-base/60">Kişisel verilerinizin nasıl işlendiği hakkında bilgi:
+            @foreach ($hpBilgi as $m)<a href="{{ $m->url() }}" target="_blank" rel="noopener" class="font-semibold text-primary hover:underline">{{ $m->baslik }}</a>{{ $loop->last ? '.' : ', ' }}@endforeach
+        </p>
+        @endif
     </div>
 
+    <p class="text-xs text-base/70">Siparişi tamamladığınızda sipariş özetindeki toplam tutarı <strong>ödeme yükümlülüğü</strong> altına girersiniz.</p>
     <div class="flex flex-row justify-end gap-2">
         <x-button.primary type="button" class="h-fit" wire:loading.attr="disabled"
             x-on:click="$wire.tos ? $wire.checkout() : (acik = true, sekme = 0)">
@@ -57,7 +66,7 @@
                     @endforeach
                 </div>
                 <div class="flex shrink-0 flex-col gap-3 border-t border-neutral px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-                    <p class="text-xs text-base/60">Onayınız; tarih, saat, IP adresi ve metin sürümüyle birlikte kaydedilir.</p>
+                    <p class="text-xs text-base/60">Onayınız; tarih, saat, IP adresi ve metin sürümüyle birlikte kaydedilir. Sipariş, <strong>ödeme yükümlülüğü</strong> doğurur.</p>
                     <div class="flex shrink-0 gap-2">
                         <button type="button" x-show="sekme < sayi - 1" @click="sekme++; $refs.icerik.scrollTop = 0"
                             class="rounded-md border border-neutral px-4 py-2 text-sm font-semibold transition hover:border-primary hover:text-primary">Sonraki metin</button>

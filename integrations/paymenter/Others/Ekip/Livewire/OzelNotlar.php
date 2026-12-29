@@ -6,6 +6,7 @@ use App\Admin\Resources\TicketResource;
 use App\Models\Ticket;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Livewire\WithFileUploads;
 use Paymenter\Extensions\Others\Ekip\Admin\Resources\TalepResource;
@@ -19,6 +20,8 @@ class OzelNotlar extends Component
 {
     use WithFileUploads;
 
+    /** İstemciden değiştirilemez: personel, açık olmayan bir talebin notlarını isteyemez. */
+    #[Locked]
     public int $ticketId;
 
     public string $metin = '';

@@ -1,6 +1,5 @@
 {{-- Yönetim paneli: düzenli yazı tipi ve düğmeler (Türkçe yönetim eklentisi) --}}
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="{{ asset('marka/fonts/fonts.css') }}" rel="stylesheet">
 <style>
     :root { --hp-radius: .625rem; }
     html, body, .fi-body, .fi-body * { font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }

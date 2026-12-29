@@ -72,7 +72,7 @@
     {% if auto_quota %}
     <div class="quota-side"><span class="badge info">paketten otomatik</span>
       <p class="hint">{% if acct and acct.mail_mb %}Paketindeki web disk alanının tamamı sitelere verilir; e-posta alanı ayrı hesaplanır.{% else %}Paketin diskinden e-postaya ayrılan düşülür, kalanı sitelere verilir. E-posta kotanı küçültürsen site kotan büyür.{% endif %}</p></div>
-    {% else %}
+    {% elif role != "customer" %}
     <form method="post" action="/sites/{{ d }}/quota" class="quota-side row"><input type="hidden" name="csrf" value="{{ csrf }}">
       <label class="field"><span>Kota (MB{% if role == "admin" %}, 0 = sınırsız{% endif %})</span><input type="number" name="quota_mb" min="0" value="{{ s.quota_mb or 0 }}"></label>
       <button class="btn sm">Kaydet</button></form>

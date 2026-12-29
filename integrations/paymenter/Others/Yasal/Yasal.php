@@ -124,8 +124,10 @@ class Yasal extends Extension
     public static function onaylariKaydet(int $userId, ?int $orderId): void
     {
         $now = now();
-        foreach (Metin::siparisMetinleri() as $m) {
+        // 'onay': kabul edilen sözleşme, 'bilgi': siparişte gösterilen bilgilendirme (kabul sayılmaz, gösterildiğinin kaydıdır)
+        foreach (Metin::siparisMetinleri()->concat(Metin::bilgiMetinleri()) as $m) {
             Onay::create([
+                'tur' => $m->siparis_onay ? 'onay' : 'bilgi',
                 'user_id' => $userId,
                 'order_id' => $orderId,
                 'metin_id' => $m->id,

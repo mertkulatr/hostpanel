@@ -18,7 +18,7 @@ from email.utils import formatdate, make_msgid
 from pathlib import Path as _P
 
 from hp_core import (
-    CONF, PANEL_DOMAIN, STATE_ROOT, HelperError, all_states, atomic, check_bool, check_int,
+    CONF, PANEL_DOMAIN, STATE_ROOT, HelperError, all_states, atomic, cert_end, check_bool, check_int,
     installed_php, run,
 )
 CONF_DIR = _P(os.environ.get("HP_CONF_DIR", str(STATE_ROOT)))
@@ -176,11 +176,8 @@ def send_async(kind, subject, body):
 # ---------------- kontroller ----------------
 
 def _days_left(cert):
-    rc, out = run(["openssl", "x509", "-enddate", "-noout", "-in", cert])
-    if rc:
-        return None
-    rc, ts = run(["date", "-d", out.replace("notAfter=", ""), "+%s"])
-    return int((int(ts) - time.time()) // 86400) if rc == 0 and ts.isdigit() else None
+    ts = cert_end(cert)
+    return int((ts - time.time()) // 86400) if ts else None
 
 
 def checks(cfg=None):

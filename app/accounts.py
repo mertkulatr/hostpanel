@@ -21,9 +21,13 @@ Hizmet kapsamı (services): hesabın hangi hizmetleri kullanabileceği: "web,mai
 (site, e-posta alan adı yok) ya da yalnızca "mail" (e-posta alan adı, site yok). Bayinin müşterileri bayinin
 kapsamı dışına çıkamaz.
 """
+import contextlib
+import functools
 import hashlib
 import re
 import secrets
+import sqlite3
+import threading
 import time
 
 import pyotp
@@ -317,19 +321,24 @@ def fits(acc, disk=0, sites=0, boxes=0, skip=None, mail=0):
                                f"istenen {add}{unit}, toplam hak {limit}{unit} (boş {max(0, limit - have)}{unit})")
 
 
-def summary(acc):
+def live():
+    """Sunucudaki sitelerin ve e-posta alan adlarının güncel hali; birden çok summary() aynı listeyi paylaşır."""
+    out = []
+    for action in ("site_list", "mail_domains"):
+        try:
+            out.append({x["domain"]: x for x in call(action)})
+        except (RuntimeError, OSError):
+            out.append({})
+    return out
+
+
+def summary(acc, lv=None):
     """Kullanım özeti: dağıtılan paylar + gerçek kullanım (site dosyaları/DB + posta)."""
     a = allocated(acc["id"])
     res = resources(acc["id"])
     used = 0
-    try:
-        sites = {s["domain"]: s for s in call("site_list")}
-    except (RuntimeError, OSError):
-        sites = {}
-    try:
-        mdoms = {m["domain"]: m for m in call("mail_domains")}
-    except (RuntimeError, OSError):
-        mdoms = {}
+    lv = lv or live()
+    sites, mdoms = lv
     items = []
     for r in res:
         if r["kind"] == "site":
@@ -347,7 +356,7 @@ def summary(acc):
         used += items[-1]["used"] or 0
     kids = []
     for c in children(acc["id"]):
-        cs = summary(c)
+        cs = summary(c, lv)
         used += cs["used"]
         kids.append(cs)
     return {"acc": acc, "alloc": a, "used": used, "items": items, "children": kids}
@@ -489,7 +498,37 @@ def _mail_mb(v):
     return v
 
 
-def create(actor, username, email="", name="", password=None, role_="customer", disk_mb=0,
+_TREE, _TREE_GUARD = {}, threading.Lock()
+
+
+def _tree_lock(acc):
+    """Bayi ağacı başına kilit: "hak yetiyor mu" denetimi ile kaydın yazılması arasına ikinci istek giremez."""
+    with _TREE_GUARD:
+        return _TREE.setdefault(acc["parent_id"] or acc["id"], threading.RLock())
+
+
+def _serial(fn):
+    """fn(actor, hesap, ...) aynı ağaçta sırayla çalışır ve hesabın güncel satırını görür (hesap None olabilir)."""
+    @functools.wraps(fn)
+    def wrap(actor, acc, *a, **k):
+        if acc is None or (acc["role"] or "admin") == "admin":
+            return fn(actor, acc, *a, **k)
+        with _tree_lock(acc):
+            acc = get(acc["id"])
+            if acc is None:
+                raise AccountError("hesap bulunamadı")
+            return fn(actor, acc, *a, **k)
+    return wrap
+
+
+def create(actor, username, *a, **k):
+    """Hesap açar: (hesap, üretilen şifre ya da None)."""
+    me = None if is_admin(actor) else get(uid(actor))
+    with _tree_lock(me) if me else contextlib.nullcontext():
+        return _create(actor, username, *a, **k)
+
+
+def _create(actor, username, email="", name="", password=None, role_="customer", disk_mb=0,
            max_sites=0, max_mailboxes=0, note="", mail_mb=0, services=None, mailbox_mb=0):
     username = (username or "").strip().lower()
     if not USER_RE.fullmatch(username):
@@ -519,15 +558,19 @@ def create(actor, username, email="", name="", password=None, role_="customer", 
     elif not strong(password):
         raise AccountError("şifre en az 12 karakter olmalı, harf ve rakam içermeli")
     now = int(time.time())
-    q("INSERT INTO admins(username, pw_hash, totp_secret, created, totp_last, role, parent_id, email, name, "
-      "disk_mb, max_sites, max_mailboxes, suspended, totp_on, note, mail_mb, services, mailbox_mb) "
-      "VALUES(?,?,?,?,0,?,?,?,?,?,?,?,0,0,?,?,?,?)",
-      (username, ph.hash(password), pyotp.random_base32(), now, role_, parent["id"] if parent else None,
-       email, (name or "")[:120], disk_mb, max_sites, max_mailboxes, (note or "")[:500], mail_mb, services,
-       mailbox_mb))
+    try:
+        q("INSERT INTO admins(username, pw_hash, totp_secret, created, totp_last, role, parent_id, email, name, "
+          "disk_mb, max_sites, max_mailboxes, suspended, totp_on, note, mail_mb, services, mailbox_mb) "
+          "VALUES(?,?,?,?,0,?,?,?,?,?,?,?,0,0,?,?,?,?)",
+          (username, ph.hash(password), pyotp.random_base32(), now, role_, parent["id"] if parent else None,
+           email, (name or "")[:120], disk_mb, max_sites, max_mailboxes, (note or "")[:500], mail_mb, services,
+           mailbox_mb))
+    except sqlite3.IntegrityError:   # aynı ad aynı anda başka bir istekte açıldı
+        raise AccountError("bu kullanıcı adı zaten var")
     return by_name(username), gen
 
 
+@_serial
 def update(actor, target, disk_mb=None, max_sites=None, max_mailboxes=None, email=None, name=None,
            note=None, mail_mb=None, services=None, mailbox_mb=None, drop_sites=None):
     """drop_sites: paket değişikliğiyle birlikte silinecek siteler. Yeni paket bu siteler yokmuş gibi
@@ -659,12 +702,16 @@ def set_password(actor, target, password=None):
     return gen
 
 
+@_serial
 def suspend(actor, target, flag, note=""):
     if not manageable(actor, target):
         raise AccountError("bu hesabı yönetme yetkin yok")
     errs = []
-    for acc in [target] + list(children(target["id"])):
-        q("UPDATE admins SET suspended = ? WHERE id = ?", (1 if flag else 0, acc["id"]))
+    # 1: hesabın kendisi askıya alındı, 2: bayisiyle birlikte kapandı (bayi açılınca yalnızca bunlar açılır)
+    kids = [c for c in children(target["id"]) if (not c["suspended"] if flag else c["suspended"] == 2)]
+    for acc in [target] + kids:
+        q("UPDATE admins SET suspended = ? WHERE id = ?",
+          ((1 if acc["id"] == target["id"] else 2) if flag else 0, acc["id"]))
         if flag:
             q("DELETE FROM sessions WHERE admin_id = ?", (acc["id"],))
         for r in resources(acc["id"]):
@@ -679,7 +726,7 @@ def suspend(actor, target, flag, note=""):
     return errs
 
 
-def _drop_row(aid):
+def drop_row(aid):
     """Hesap satırını ona bağlı her şeyle birlikte siler (numara yeniden kullanılabilir, iz kalmasın)."""
     q("DELETE FROM sessions WHERE admin_id = ?", (aid,))
     q("DELETE FROM sso_tokens WHERE account_id = ?", (aid,))
@@ -690,6 +737,7 @@ def _drop_row(aid):
     q("DELETE FROM admins WHERE id = ?", (aid,))
 
 
+@_serial
 def delete(actor, target, delete_data=True):
     if not manageable(actor, target):
         raise AccountError("bu hesabı yönetme yetkin yok")
@@ -709,7 +757,7 @@ def delete(actor, target, delete_data=True):
         q("DELETE FROM owned WHERE kind = ? AND name = ?", (r["kind"], r["name"]))
     if errs:
         raise AccountError("bazı kaynaklar silinemedi, hesap korunuyor: " + "; ".join(errs))
-    _drop_row(target["id"])
+    drop_row(target["id"])
 
 
 # ---------------- kaynaklar (site / e-posta alan adı) ----------------
@@ -787,6 +835,7 @@ def target_account(actor, account_id=None):
     return None if is_admin(actor) else get(uid(actor))
 
 
+@_serial
 def add_site(actor, acc, domain, php="8.3", quota_mb=0):
     d = norm_domain(domain)
     if acc is not None and acc["suspended"]:
@@ -818,6 +867,7 @@ def add_site(actor, acc, domain, php="8.3", quota_mb=0):
     return d
 
 
+@_serial
 def ensure_services(actor, acc, domain, php="8.3", want=("web", "mail")):
     """Pakete eklenen hizmetin hesabın alan adı için açılması (ör. e-posta paketinden web paketine geçiş):
     `want` içindeki ve paket kapsamındaki hizmette hesabın hiç kaynağı yoksa alan adının sitesi / e-posta
@@ -842,6 +892,7 @@ def ensure_services(actor, acc, domain, php="8.3", want=("web", "mail")):
     return made
 
 
+@_serial
 def add_maildomain(actor, acc, domain, quota_mb=1024, mailboxes=5, def_quota_mb=None, description=""):
     d = norm_domain(domain)
     if acc is not None and acc["suspended"]:
@@ -876,6 +927,13 @@ def add_maildomain(actor, acc, domain, quota_mb=1024, mailboxes=5, def_quota_mb=
 
 def set_resource(actor, kind, name, quota_mb=None, count=None):
     """Kaynağın kotasını (ve e-posta için kutu sayısını) değiştir; sahibin payına sığmalı."""
+    aid = owner(kind, name)
+    acc = get(aid) if aid else None
+    with _tree_lock(acc) if acc is not None else contextlib.nullcontext():
+        _set_resource(actor, kind, name, quota_mb, count)
+
+
+def _set_resource(actor, kind, name, quota_mb, count):
     r = q("SELECT * FROM owned WHERE kind = ? AND name = ?", (kind, name), one=True)
     if not r:
         if not is_admin(actor):
@@ -913,6 +971,7 @@ def set_resource(actor, kind, name, quota_mb=None, count=None):
         apply_plan(acc, pl)
 
 
+@_serial
 def assign(actor, acc, kind, name, quota_mb=0, count=0):
     """Mevcut (sahipsiz) bir siteyi / e-posta alan adını müşteriye ata (yalnızca yönetici)."""
     if not is_admin(actor):
@@ -933,16 +992,16 @@ def assign(actor, acc, kind, name, quota_mb=0, count=0):
       (kind, name, acc["id"], quota_mb, count, int(time.time())))
     if pl:
         apply_plan(acc, pl)
-    if kind == "site" and not pl:
-        call("site_quota_set", domain=name, quota_mb=quota_mb, notify=notify_for(acc))
+    if kind == "site":
+        if not pl:   # esnek hesapta site kotasını apply_plan yazdı
+            call("site_quota_set", domain=name, quota_mb=quota_mb, notify=notify_for(acc))
     else:
         params = {"domain": name}
         if quota_mb:
             params["quota_mb"] = quota_mb
         if count:
             params["mailboxes"] = count
-        if kind == "maildomain":
-            _capped(params, box_cap(acc), quota_mb)
+        _capped(params, box_cap(acc), quota_mb)
         if len(params) > 1:
             call("mail_domain_edit", **params)
 
@@ -962,6 +1021,7 @@ def unassign(actor, kind, name):
         rebalance(acc)
 
 
+@_serial
 def remove_site(actor, acc, domain):
     """Hesabın sitesini kaldır (faturalama sisteminden, paket düşürmeden önce). Dosyalar ve veritabanı
     dökümleri yönetici için arşive taşınır (yedek klasöründe _deleted), site ve veritabanları kaldırılır."""
@@ -1004,7 +1064,7 @@ def provision(actor, username, email="", name="", password=None, role_="customer
         try:
             out["maildomain"] = add_maildomain(actor, acc, domain, mq, mailboxes or acc["max_mailboxes"] or 10)
         except (AccountError, RuntimeError, OSError) as e:
-            _drop_row(acc["id"])
+            drop_row(acc["id"])
             raise AccountError(f"e-posta alan adı oluşturulamadı, hesap açılmadı: {e}")
         return out
     if "mail" not in sv:
@@ -1014,7 +1074,7 @@ def provision(actor, username, email="", name="", password=None, role_="customer
     try:
         out["site"] = add_site(actor, acc, domain, php, site_quota_mb)
     except (AccountError, RuntimeError, OSError) as e:
-        _drop_row(acc["id"])
+        drop_row(acc["id"])
         raise AccountError(f"web alanı oluşturulamadı, hesap açılmadı: {e}")
     if mail:
         if mail_quota_mb is None:

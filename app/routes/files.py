@@ -6,7 +6,7 @@ from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from core import (
-    audit, call, chk, clean_spool, f_parent, need, redirect, render, spool_path, spool_save,
+    audit, call, chk, clean_spool, f_parent, need, quota_open, redirect, render, spool_path, spool_save,
 )
 
 router = APIRouter()
@@ -121,6 +121,8 @@ def file_op(request: Request, domain: str, csrf: str = Form(""), op: str = Form(
             dest: str = Form(""), paths: list[str] = Form([])):
     u = need(request, csrf)
     d = chk(domain)
+    if op in ("touch", "extract", "compress", "copy"):   # yer kaplayan işlemler
+        quota_open(u, d)
     params = {}
     msg = "Tamam"
     if op == "mkdir":

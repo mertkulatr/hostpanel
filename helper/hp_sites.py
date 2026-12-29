@@ -12,7 +12,7 @@ from pathlib import Path
 
 from hp_core import (
     CONFIG_LOCK, CUSTOM_DIR, PANEL_DOMAIN, NGX_AVAIL, NGX_ENABLED, PHP_DIR, STATE_DIR, WEB_ROOT, BACKUP_DIR,
-    HelperError, all_states, atomic, check_bool, check_domain, check_php, check_int, installed_php, load,
+    HelperError, all_states, atomic, cert_end, check_bool, check_domain, check_php, check_int, installed_php, load,
     must, run, save, sp, uname, start_job,
 )
 
@@ -693,12 +693,7 @@ def du_forget(path):
 def ssl_expiry(d, st):
     if not st.get("ssl"):
         return None
-    rc, out = run(["openssl", "x509", "-enddate", "-noout", "-in",
-                   str(cert_dir(st) / "fullchain.pem")])
-    if rc:
-        return None
-    rc2, ts = run(["date", "-d", out.replace("notAfter=", ""), "+%s"])
-    return int(ts) if rc2 == 0 and ts.isdigit() else None
+    return cert_end(cert_dir(st) / "fullchain.pem")
 
 
 # ---------------- DNS ----------------
@@ -755,6 +750,9 @@ def a_site_create(p):
     u, base = uname(d), WEB_ROOT / d
     if sp(d).exists() or (NGX_AVAIL / d).exists():
         raise HelperError("site zaten var")
+    for st in all_states():
+        if any(a.get("name") == d for a in st.get("aliases", []) if isinstance(a, dict)):
+            raise HelperError(f"{d}, {st['domain']} sitesinin ek alan adi olarak kullaniliyor; once oradan kaldir")
     if base.exists():
         raise HelperError(f"{base} dizini zaten var (eski bir siteden kalmis olabilir)")
     undo = []

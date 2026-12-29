@@ -13,7 +13,7 @@ import time
 import traceback
 from pathlib import Path
 
-from hp_core import BACKUP_DIR, HelperError, STATE_DIR, check_domain, check_int, load, must, run, save, start_job
+from hp_core import BACKUP_DIR, CONFIG_LOCK, HelperError, STATE_DIR, check_domain, check_int, load, must, run, save, sp, start_job
 
 WEB_ROOT = Path(os.environ.get("HP_WEB_ROOT", "/var/www"))
 MNT = os.environ.get("HP_QUOTA_MNT", "")
@@ -173,19 +173,21 @@ def notify_blocked(st, what, would):
 def check_one(st, dbsizes=None, hard_mnt=None):
     pt = parts(st, dbsizes)
     used = sum(pt.values())
-    q = int(st.get("quota_mb") or 0)
-    st["usage_bytes"] = used
-    st["usage_parts"] = pt
-    st["usage_ts"] = int(time.time())
-    over = bool(q) and used >= q * 1024 * 1024
-    level = 0
-    if q:
-        pct = 100 * used / (q * 1024 * 1024)
-        level = 2 if over else (1 if pct >= WARN_PCT else 0)
-    was = int(st.get("quota_level") or 0)
-    st["over_quota"] = over
-    st["quota_level"] = level
-    save(st)
+    # ölçüm uzun sürebilir: bu arada panelden yapılan değişiklik (veritabanı, cron, kota...) ezilmesin diye
+    # güncel durum kilit altında yeniden okunur ve yalnızca ölçüm alanları yazılır
+    with CONFIG_LOCK:
+        cur = load(st["domain"])
+        q = int(cur.get("quota_mb") or 0)
+        over = bool(q) and used >= q * 1024 * 1024
+        level = 0
+        if q:
+            pct = 100 * used / (q * 1024 * 1024)
+            level = 2 if over else (1 if pct >= WARN_PCT else 0)
+        was = int(cur.get("quota_level") or 0)
+        cur.update(usage_bytes=used, usage_parts=pt, usage_ts=int(time.time()), over_quota=over, quota_level=level)
+        save(cur)
+    st.clear()
+    st.update(cur)
     if q and hard_mnt is not False:
         try:
             apply(st, hard_mnt, pt)
@@ -208,7 +210,8 @@ def check_all():
                 st = load(f.stem)
                 out.append(check_one(st, dbsizes, hard))
             except Exception:  # noqa: BLE001
-                traceback.print_exc()
+                if sp(f.stem).exists():   # ölçüm sürerken silinen site hata değildir
+                    traceback.print_exc()
     return out
 
 

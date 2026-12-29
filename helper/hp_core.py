@@ -216,6 +216,29 @@ def check_php(v):
     return v
 
 
+_CERT_END = {}
+
+
+def cert_end(path):
+    """Sertifikanın bitiş zamanı (epoch) ya da None. Dosya değişmedikçe openssl yeniden çalıştırılmaz."""
+    try:
+        s = os.stat(path)
+    except OSError:
+        return None
+    key = (s.st_ino, s.st_mtime_ns, s.st_size)
+    hit = _CERT_END.get(str(path))
+    if hit and hit[0] == key:
+        return hit[1]
+    rc, out = run(["openssl", "x509", "-enddate", "-noout", "-in", str(path)])
+    if rc:
+        return None
+    rc, ts = run(["date", "-d", out.replace("notAfter=", ""), "+%s"])
+    if rc or not ts.isdigit():
+        return None
+    _CERT_END[str(path)] = (key, int(ts))
+    return int(ts)
+
+
 def sp(d):
     return STATE_DIR / f"{d}.json"
 
@@ -364,6 +387,9 @@ def start_job(kind, title, fn, *args, domain=None):
                           for j in JOBS.values()):
             raise HelperError("bu site icin zaten calisan bir yedek/geri yukleme isi var")
         JOBS[jid] = rec
+        done = sorted((j for j in JOBS.values() if j["status"] != "running"), key=lambda j: j["started"])
+        for j in done[:max(0, len(JOBS) - MAX_JOBS)]:
+            del JOBS[j["id"]]
     job = Job(rec)
 
     def target():
