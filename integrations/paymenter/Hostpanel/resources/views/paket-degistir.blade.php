@@ -61,6 +61,7 @@
                             <div>Web disk: <b>{{ $pk['disk_mb'] ? $hp::boyut($pk['disk_mb']) : 'sınırsız' }}</b>@if($k) <span class="hp-pd-soluk">(kullanılan {{ $hp::boyut($pk['mail_mb'] ? $k['web_mb'] : $k['web_mb'] + $k['posta_mb']) }})</span>@endif</div>
                             <div>E-posta disk: <b>{{ $pk['mail_mb'] ? $hp::boyut($pk['mail_mb']) : 'web ile ortak' }}</b>@if($k && $pk['mail_mb']) <span class="hp-pd-soluk">(kullanılan {{ $hp::boyut($k['posta_mb']) }})</span>@endif</div>
                             <div>Site hakkı: <b>{{ $pk['max_sites'] ?: 'sınırsız' }}</b>@if($k) <span class="hp-pd-soluk">(var: {{ $k['site'] }})</span>@endif</div>
+                            <div>Veritabanı: <b>{{ ($pk['max_dbs'] ?? 0) ?: 'sınırsız' }}</b>@if($k) <span class="hp-pd-soluk">(var: {{ $k['db'] }})</span>@endif</div>
                             @else
                             <div>E-posta disk: <b>{{ $pk['disk_mb'] ? $hp::boyut($pk['disk_mb']) : 'sınırsız' }}</b>@if($k) <span class="hp-pd-soluk">(kullanılan {{ $hp::boyut($k['posta_mb']) }})</span>@endif</div>
                             <div>Web sitesi: <b>yok</b> <span class="hp-pd-soluk">(yalnızca e-posta)</span>@if($k && $k['site']) <span class="hp-pd-soluk">(var: {{ $k['site'] }})</span>@endif</div>

@@ -391,6 +391,26 @@ code, r = api("PATCH", "/accounts/hpweb1", {"services": ["mail"]}, KEY)
 check("sitesi olan hesap yalnizca e-postaya gecemez", code == 422, r)
 cw = Client()
 check("yalnizca web musteri girisi", cw.login("hpweb1", WPW) == 303)
+
+# ---- veritabanı hakkı ----
+W1 = "hpw1." + C1
+code, r = api("PATCH", "/accounts/hpweb1", {"max_dbs": 2}, KEY)
+check("veritabani hakki kaydedildi", code == 200 and r["account"]["package"]["max_dbs"] == 2 and r["account"]["databases_used"] == 0, r)
+dbadd = lambda n: cw.post(f"/sites/{W1}/databases", {"name": n})[1]  # noqa: E731
+check("hak icindeki veritabanlari acilir", all("ok=" in dbadd(n) for n in ("bir", "iki")))
+loc = dbadd("uc")
+check("hak dolunca yenisi acilmaz", "err=" in loc and "2 / 2" in loc and len(helper("site_get", domain=W1)["dbs"]) == 2, loc)
+check("dolu hak sayfada yazar, form kapanir", "2 / 2" in (t_ := cw.get(f"/sites/{W1}/databases")[2]) and 'name="name"' not in t_)
+loc = cw.post(f"/sites/{W1}/apps/wordpress", {"title": "x", "admin_user": "yonetici1", "admin_email": "a@ornek.invalid"})[1]
+check("wordpress kurulumu da hakki asamaz", "err=" in loc and "/jobs/" not in loc, loc)
+code, r = api("PATCH", "/accounts/hpweb1", {"max_dbs": 1}, KEY)
+check("hak mevcut sayinin altina iner, veritabanlari silinmez", code == 200 and r["account"]["databases_used"] == 2, r)
+code, r = api("PATCH", "/accounts/hpweb1", {"max_sites": 1}, KEY)
+check("hak gonderilmeyen istek onu degistirmez", r["account"]["package"]["max_dbs"] == 1, r)
+api("PATCH", "/accounts/hpweb1", {"max_dbs": 3}, KEY)
+check("hak artinca yeniden acilir", "ok=" in dbadd("uc"))
+code, r = api("PATCH", "/accounts/hpweb1", {"max_dbs": -1}, KEY)
+check("gecersiz hak reddedilir", code == 422, r)
 code, _, text = cw.get("/sites/hpw1." + C1)
 check("yalnizca web menude e-posta yok", 'href="/mail"' not in text and 'href="/sites"' in text,
       (code, re.findall(r'href="/(?:mail|sites)[^"]*"', text)[:6]))

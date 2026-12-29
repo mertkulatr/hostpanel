@@ -62,11 +62,12 @@ def a_wp_install(p):
     names = {i["name"] for i in listing["items"]} - {"index.html", ".well-known"}
     if names:
         raise HelperError("public_html bos degil; once dosyalari temizle veya baska bir site kullan")
-    return start_job("wordpress", f"WordPress kurulumu: {d}", _wp_job, d, title, admin, email, pw,
+    hp_db.room(p.get("limits"))
+    return start_job("wordpress", f"WordPress kurulumu: {d}", _wp_job, d, title, admin, email, pw, p.get("limits"),
                      domain=d)
 
 
-def _wp_job(job, d, title, admin, email, pw):
+def _wp_job(job, d, title, admin, email, pw, limits=None):
     st = load(d)
     tgz = _wp_tarball(job)
     with CONFIG_LOCK:
@@ -78,7 +79,7 @@ def _wp_job(job, d, title, admin, email, pw):
                 break
         if not name:
             raise HelperError("uygun veritabani adi bulunamadi")
-        db = hp_db.a_db_create({"domain": d, "name": name})
+        db = hp_db.a_db_create({"domain": d, "name": name, "limits": limits})
     job.log(f"Veritabani olusturuldu: {db['name']}")
     uid, gid = site_ids(st)
     pub = WEB_ROOT / d / "public_html"

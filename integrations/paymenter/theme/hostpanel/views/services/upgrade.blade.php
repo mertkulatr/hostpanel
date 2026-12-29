@@ -56,6 +56,7 @@
                     $t[] = ['E-posta disk', $hpBoyut($pk['mail_mb']), $kul ? $hpBoyut($kul['posta_mb']) . ' kullanılıyor' : null, $kul ? $hpOran($kul['posta_mb'], $pk['mail_mb']) : null];
                 }
                 $t[] = ['Web sitesi', $pk['max_sites'] ?: 'Sınırsız', $kul ? $kul['site'] . ' site var' : null, $kul ? $hpOran($kul['site'], $pk['max_sites']) : null];
+                $t[] = ['Veritabanı', ($pk['max_dbs'] ?? 0) ?: 'Sınırsız', $kul ? ($kul['db'] ?? 0) . ' veritabanı var' : null, $kul ? $hpOran($kul['db'] ?? 0, $pk['max_dbs'] ?? 0) : null];
             } else {
                 $t[] = ['E-posta alanı', $pk['disk_mb'] ? $hpBoyut($pk['disk_mb']) : 'Sınırsız', $kul ? $hpBoyut($kul['posta_mb']) . ' kullanılıyor' : null, $kul ? $hpOran($kul['posta_mb'], $pk['disk_mb']) : null];
             }

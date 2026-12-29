@@ -2,6 +2,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 
+import accounts as A
 from core import act, audit, call, chk, need, redirect, render, spool_path
 
 router = APIRouter()
@@ -76,7 +77,7 @@ def backup_restore(request: Request, domain: str, name: str, csrf: str = Form(""
     if confirm.strip() != d:
         return redirect(f"/sites/{d}/backups", err="Geri yüklemek için alan adını aynen yaz")
     return act(request, u, "backup_restore", f"{d} {name}", "", f"/sites/{d}/backups",
-               domain=d, name=name, files=(files == "1"), dbs=(dbs == "1"))
+               domain=d, limits=A.db_limits(d), name=name, files=(files == "1"), dbs=(dbs == "1"))
 
 
 @router.post("/sites/{domain}/backups/{name}/delete")

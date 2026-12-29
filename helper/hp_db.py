@@ -221,6 +221,21 @@ def a_db_list(p):
     return out
 
 
+def room(limits, add=1):
+    """Paketin veritabanı hakkı. limits: [{"sites": [...], "max": N}] - hesap ve varsa bayisi (panel gönderir).
+    Sayım CONFIG_LOCK altında yapılır; aynı anda gelen istekler ve süren işler hakkı aşamaz."""
+    for x in limits or []:
+        n, top = 0, int(x["max"])
+        for d in x["sites"]:
+            try:
+                n += len(load(check_domain(d))["dbs"])
+            except HelperError:   # kaydı duran ama silinmiş site
+                continue
+        if top > 0 and n + add > top:
+            raise HelperError(f"paketteki veritabanı hakkı dolu ({n} / {top}). Yeni veritabanı için kullanılmayan birini sil "
+                              "ya da paketi yükselt")
+
+
 def a_db_create(p):
     d = check_domain(p.get("domain"))
     st = load(d)
@@ -233,6 +248,7 @@ def a_db_create(p):
     grant = grant_sql(name)
     if len(st["dbs"]) >= 50:
         raise HelperError("site basina en fazla 50 veritabani")
+    room(p.get("limits"))
     pw = check_pw(p.get("password"))
     if db_exists(name):
         raise HelperError(f"{name} zaten var")

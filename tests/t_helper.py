@@ -178,6 +178,7 @@ if step in ("all", "db"):
     a = "hptest_app"
     sure("yetki yalnizca kendi veritabanina", root_sql(f"SELECT Db FROM mysql.db WHERE User='{a}'") == r"hptest\\_app",
          root_sql(f"SELECT Db FROM mysql.db WHERE User='{a}'"))
+    bad("db_create", "hak dolu", domain=D, name="fazla", limits=[{"max": 1, "sites": [D, "yok.invalid"]}])
     b = ok("db_create", domain=D, name="ikinci")
     j = imp(a, f"CREATE TABLE `{b['name']}`.`olmamali` (id int);\n")
     sure("baska veritabanina yazan SQL reddedildi", j["status"] == "failed" and "denied" in " ".join(j["log"]), j["log"])

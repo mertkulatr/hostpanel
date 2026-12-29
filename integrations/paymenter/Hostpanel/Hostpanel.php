@@ -496,6 +496,14 @@ class Hostpanel extends Server
                 'validation' => 'nullable|integer|min:1',
             ] + ($web ? [] : $kapali('Bu türde web yok')),
             [
+                'name' => 'max_dbs',
+                'type' => 'number',
+                'label' => 'MySQL veritabanı hakkı',
+                'description' => 'Hesabın bütün sitelerinde açılabilecek toplam veritabanı. Boş ya da 0 = sınırsız. Ürün açıklamasında yazan sayıyla aynı olmalı.',
+                'required' => false,
+                'validation' => 'nullable|integer|min:0|max:1000',
+            ] + ($web ? [] : $kapali('Bu türde web yok')),
+            [
                 'name' => 'max_mailboxes',
                 'type' => 'number',
                 'label' => 'Posta kutusu hakkı',
@@ -601,6 +609,7 @@ class Hostpanel extends Server
             'disk_mb' => $web ? $disk : ($mailMb ?: $disk),
             'max_sites' => $web ? max(1, self::num('max_sites', $settings, $properties, 1)) : 1,
             'max_mailboxes' => $kutular,
+            'max_dbs' => $web ? max(0, self::num('max_dbs', $settings, $properties, 0)) : 0,
             'mail_mb' => $mail && $web ? $mailMb : 0,
             'mailbox_mb' => $kutular > 0 ? $kutuMb : 0,
             'services' => $sv,
@@ -1100,8 +1109,9 @@ class Hostpanel extends Server
         $web = $mb(array_sum(array_map(fn ($r) => $r['used_bytes'] ?? 0, $siteler)));
         $posta = $mb(array_sum(array_map(fn ($r) => $r['used_bytes'] ?? 0, $postalar)));
         $kutu = (int) array_sum(array_map(fn ($r) => $r['mailboxes_used'] ?? 0, $postalar));
+        $db = (int) array_sum(array_map(fn ($r) => $r['databases'] ?? 0, $siteler));
         $out['kullanim'] = ['web_mb' => $web, 'posta_mb' => $posta, 'toplam_mb' => $mb($h['used_bytes'] ?? 0),
-            'site' => count($siteler), 'kutu' => $kutu, 'role' => $h['role'] ?? 'customer', 'services' => (array) ($h['services'] ?? ['mail', 'web'])];
+            'site' => count($siteler), 'kutu' => $kutu, 'db' => $db, 'role' => $h['role'] ?? 'customer', 'services' => (array) ($h['services'] ?? ['mail', 'web'])];
         $sorun = function (string $m) use (&$out) {
             $out['sorunlar'][] = $m;
             $out['uygun'] = false;
@@ -1142,6 +1152,10 @@ class Hostpanel extends Server
                 $out['siteler'] = array_column($tumSiteler, 'domain');
                 $out['site_sil'] = count($tumSiteler) - $p['max_sites'];
             }
+        }
+        if (($p['max_dbs'] ?? 0) > 0 && $db > $p['max_dbs']) {
+            $sorun($db . ' veritabanınız var, bu paket ' . $p['max_dbs'] . ' veritabanı veriyor. '
+                . 'Bu pakete geçmek için en az ' . ($db - $p['max_dbs']) . ' veritabanını silmelisiniz.');
         }
         $enBuyukKutu = $mb(max(array_map(fn ($r) => $r['mailbox_max_used_bytes'] ?? 0, $postalar) ?: [0]));
         if (($p['mailbox_mb'] ?? 0) > 0 && $enBuyukKutu > $p['mailbox_mb']) {

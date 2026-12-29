@@ -205,7 +205,7 @@ def a_backup_restore(p):
     if not (BACKUP_DIR / d / name).is_file():
         raise HelperError("yedek bulunamadi")
     return start_job("restore", f"Geri yükleme: {d} ({name})", _restore_job, d, name, files,
-                     dbs, domain=d)
+                     dbs, p.get("limits"), domain=d)
 
 
 def _add_db(st, name):
@@ -218,7 +218,7 @@ def _add_db(st, name):
     st["dbs"] = cur["dbs"]
 
 
-def _restore_job(job, d, name, files, dbs):
+def _restore_job(job, d, name, files, dbs, limits=None):
     job.log("Guvenlik icin once mevcut durumun yedegi aliniyor...")
     create_backup(job, d, "pre-restore", f"{name} geri yuklemesinden once")
     with domain_lock(d):
@@ -261,6 +261,12 @@ def _restore_job(job, d, name, files, dbs):
                     if dbname not in current:
                         if hp_db.db_exists(dbname):
                             job.log(f"ATLANDI: {dbname} baska bir siteye/sahipsiz olarak mevcut")
+                            continue
+                        try:
+                            with CONFIG_LOCK:
+                                hp_db.room(limits)
+                        except HelperError as e:
+                            job.log(f"ATLANDI: {dbname} geri yuklenmedi: {e}")
                             continue
                         pw = hp_db.gen_password()
                         hp_db.sql(f"CREATE DATABASE `{dbname}` CHARACTER SET utf8mb4 "

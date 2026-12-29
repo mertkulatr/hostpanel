@@ -179,6 +179,11 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.24.4 (2026-12-29) — veritabanı hakkı
+- Pakete **veritabanı hakkı** eklendi (müşteri sayfası, API `max_dbs`, Paymenter ürün ayarı *MySQL veritabanı hakkı*; 0 = sınırsız). Önceden
+  paket bazlı sınır yoktu. Elle açma, WordPress kurulumu ve yedekten geri yükleme aynı hakka tabidir; bayinin hakkı müşterileriyle ortaktır.
+- Hak mevcut sayının altına inerse veritabanları silinmez, yalnızca yenisi açılmaz. Eski hesaplar siz hak verene kadar sınırsızdır.
+
 ### 2.24.3 (2026-12-29) — birden fazla sunucu
 - Birden fazla Hostpanel sunucusu: yeni hesaplar, yeni hesaba açık ve yanıt veren sunucular arasında satılan diski en az olana açılır. Her hizmet kendi sunucusunda kalır.
 - Paket açılınca diskinin %10'undan azı boş kalacak sunucu atlanır (`GET /api/v1/ping` yönetici anahtarına boş diski bildirir).

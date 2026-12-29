@@ -77,7 +77,7 @@ def site_create(request: Request, csrf: str = Form(""), domain: str = Form(""),
         return redirect(f"/sites/{chk(d)}/apps", ok="Site oluşturuldu. WordPress kurulumunu başlatabilirsin.")
     if create_db == "1":
         try:
-            db = call("db_create", domain=d, name="db")
+            db = call("db_create", domain=d, name="db", limits=A.db_limits(d))
             audit(u["username"], request, "db_create", db["name"])
             sid = put_secret(u, {"title": "Veritabanı oluşturuldu", "items": [
                 ("Veritabanı", db["name"]), ("Kullanıcı", db["user"]),
@@ -261,7 +261,7 @@ def wp_install(request: Request, domain: str, csrf: str = Form(""), title: str =
     d = chk(domain)
     return act(request, u, "wp_install", d, "", f"/sites/{d}/apps", domain=d, title=title,
                admin_user=admin_user.strip(), admin_email=admin_email.strip(),
-               admin_password=admin_password)
+               admin_password=admin_password, limits=A.db_limits(d))
 
 
 # ---------------- alan adları (alias / yönlendirme) ----------------

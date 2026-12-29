@@ -103,7 +103,10 @@
             <div class="mt-3 grid grid-cols-2 gap-2 text-sm">
                 <div class="rounded-lg bg-background p-2"><p class="text-base/60">Disk kullanımı</p><p class="font-semibold">{{ $hpSinif::boyut(($hpKul['used_bytes'] ?? 0) / 1048576) }}</p></div>
                 <div class="rounded-lg bg-background p-2"><p class="text-base/60">Siteler</p><p class="font-semibold">{{ $hpSites }}{{ !empty($hpPk['max_sites']) ? ' / ' . $hpPk['max_sites'] : '' }}</p></div>
-                <div class="rounded-lg bg-background p-2 col-span-2"><p class="text-base/60">Posta kutuları</p><p class="font-semibold">{{ $hpKutular }}{{ !empty($hpPk['max_mailboxes']) ? ' / ' . $hpPk['max_mailboxes'] : '' }}</p></div>
+                <div class="rounded-lg bg-background p-2 {{ isset($hpKul['databases_used']) && in_array('web', $hpKul['services'] ?? []) ? '' : 'col-span-2' }}"><p class="text-base/60">Posta kutuları</p><p class="font-semibold">{{ $hpKutular }}{{ !empty($hpPk['max_mailboxes']) ? ' / ' . $hpPk['max_mailboxes'] : '' }}</p></div>
+                @if(isset($hpKul['databases_used']) && in_array('web', $hpKul['services'] ?? []))
+                <div class="rounded-lg bg-background p-2"><p class="text-base/60">Veritabanları</p><p class="font-semibold">{{ $hpKul['databases_used'] }}{{ !empty($hpPk['max_dbs']) ? ' / ' . $hpPk['max_dbs'] : '' }}</p></div>
+                @endif
             </div>
             @endif
             @else

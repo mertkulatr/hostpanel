@@ -2,6 +2,7 @@ from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 
+import accounts as A
 from core import (
     act, audit, call, chk, clean_spool, need, put_secret, redirect, render, spool_path,
     spool_save,
@@ -20,7 +21,6 @@ def creds_secret(u, db, title):
 def all_dbs(request: Request):
     u = need(request)
     try:
-        import accounts as A
         sites = A.visible(u, "site", call("site_list"))
         dbs = call("db_list")
         if not A.is_admin(u):
@@ -44,8 +44,11 @@ def site_dbs(request: Request, domain: str):
     prefix = re.sub(r"[^a-z0-9]", "", d.split(".")[0])[:12] or "site"
     if prefix[0].isdigit():
         prefix = "s" + prefix[:11]
+    aid = A.owner("site", d)
+    acc = A.get(aid) if aid else None
+    hak = (A.summary(acc)["dbs"], acc["max_dbs"]) if acc is not None and acc["max_dbs"] else None
     return render(request, "site_databases.html", u, s=s, d=d, tab="databases", dbs=dbs,
-                  prefix=prefix)
+                  prefix=prefix, hak=hak)
 
 
 @router.post("/sites/{domain}/databases")
@@ -54,7 +57,7 @@ def db_create(request: Request, domain: str, csrf: str = Form(""), name: str = F
     u = need(request, csrf)
     d = chk(domain)
     try:
-        db = call("db_create", domain=d, name=name.strip().lower(), password=password)
+        db = call("db_create", domain=d, name=name.strip().lower(), password=password, limits=A.db_limits(d))
         audit(u["username"], request, "db_create", db["name"])
     except (RuntimeError, OSError) as e:
         return redirect(f"/sites/{d}/databases", err=str(e))
