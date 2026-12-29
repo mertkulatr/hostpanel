@@ -99,6 +99,21 @@
 </section>
 </div>
 
+{% if role == "admin" %}
+<section class="card">
+  <div class="card-h"><h3>{{ icon("external") }} Başka panele taşındı</h3>{% if t.moved_to %}<span class="badge info">{{ t.moved_to }}</span>{% endif %}</div>
+  {% if t.moved_to %}
+  <p class="muted">Müşteri buraya girince oturum açılmaz, yeni panelin bağlantısını görür. Buradaki kopya duruyor.</p>
+  <form method="post" action="/customers/{{ t.id }}/moved"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="btn sm">İşareti kaldır</button></form>
+  {% else %}
+  <form method="post" action="/customers/{{ t.id }}/moved" class="row" data-confirm="{{ t.username }} artık bu panele giremesin, yeni panele yönlendirilsin mi?"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <input name="url" type="url" required placeholder="https://yenipanel.ornek.com" class="grow"><button class="btn sm">Yeni panele yönlendir</button></form>
+  <p class="hint">Sunucu aktarımından sonra kullan. Cloud panelindeki "Sunucu taşıma" sayfası bunu kendiliğinden yapar.</p>
+  {% endif %}
+</section>
+{% endif %}
+
 <section class="card danger-zone">
   <div class="card-h"><h3>{{ icon("trash") }} Hesabı sil</h3></div>
   <form method="post" action="/customers/{{ t.id }}/delete" class="form-grid" data-confirm="{{ t.username }} silinsin mi?">

@@ -207,6 +207,18 @@ def customer_suspend(request: Request, aid: int, csrf: str = Form(""), on: str =
                     err="; ".join(errs))
 
 
+@router.post("/customers/{aid}/moved")
+def customer_moved(request: Request, aid: int, csrf: str = Form(""), url: str = Form("")):
+    u = need(request, csrf)
+    t = _target(u, aid)
+    try:
+        url = A.mark_moved(u, t, url)
+    except A.AccountError as e:
+        return redirect(f"/customers/{aid}", err=str(e))
+    audit(u["username"], request, "customer_moved", f"{t['username']} {url or '(kaldırıldı)'}")
+    return redirect(f"/customers/{aid}", ok="Müşteri girişte yeni panele yönlendirilecek" if url else "Taşındı işareti kaldırıldı")
+
+
 @router.post("/customers/{aid}/delete")
 def customer_delete(request: Request, aid: int, csrf: str = Form(""), confirm: str = Form(""),
                     keep: str = Form("")):

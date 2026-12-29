@@ -60,7 +60,8 @@ ADMIN_COLS = [("role", "TEXT DEFAULT 'admin'"), ("parent_id", "INTEGER"), ("emai
               ("name", "TEXT"), ("disk_mb", "INTEGER DEFAULT 0"), ("max_sites", "INTEGER DEFAULT 0"),
               ("max_mailboxes", "INTEGER DEFAULT 0"), ("suspended", "INTEGER DEFAULT 0"), ("mail_mb", "INTEGER DEFAULT 0"),
               ("totp_on", "INTEGER DEFAULT 1"), ("note", "TEXT"),
-              ("services", "TEXT DEFAULT 'web,mail'"), ("mailbox_mb", "INTEGER DEFAULT 0")]
+              ("services", "TEXT DEFAULT 'web,mail'"), ("mailbox_mb", "INTEGER DEFAULT 0"),
+              ("moved_to", "TEXT DEFAULT ''")]
 SERVICES = {"web": "Web barındırma", "mail": "E-posta"}
 
 
@@ -724,6 +725,21 @@ def suspend(actor, target, flag, note=""):
             except (RuntimeError, OSError) as e:
                 errs.append(f"{r['name']}: {e}")
     return errs
+
+
+def mark_moved(actor, target, url):
+    """Hesap başka bir Hostpanel'e taşındı: girişte buradaki eski kopya yerine yeni panelin adresi gösterilir.
+    Boş adres işareti kaldırır. Bayinin müşterileri de birlikte işaretlenir."""
+    if not is_admin(actor) or not manageable(actor, target):
+        raise AccountError("bu işlem için yönetici yetkisi gerekir")
+    url = (url or "").strip().rstrip("/").lower()
+    if url and not re.fullmatch(r"https://[a-z0-9]([a-z0-9.-]{0,250}[a-z0-9])?(:\d{1,5})?", url):
+        raise AccountError("yeni panelin adresi https://panel.ornek.com biçiminde olmalı")
+    for acc in [target] + list(children(target["id"])):
+        q("UPDATE admins SET moved_to = ? WHERE id = ?", (url, acc["id"]))
+        if url:
+            q("DELETE FROM sessions WHERE admin_id = ?", (acc["id"],))
+    return url
 
 
 def drop_row(aid):

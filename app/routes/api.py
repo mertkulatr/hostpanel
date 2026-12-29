@@ -78,7 +78,8 @@ def _view(t):
     sm = A.summary(t)
     return {"username": t["username"], "role": t["role"], "email": t["email"] or "", "name": t["name"] or "",
             "suspended": bool(t["suspended"]), "created": t["created"],
-            "services": sorted(A.services_of(t)),
+            "services": sorted(A.services_of(t)), "moved_to": t["moved_to"] or "",
+            "customers": [c["username"] for c in A.children(t["id"])],
             "package": {"disk_mb": t["disk_mb"], "mail_mb": t["mail_mb"] or 0, "max_sites": t["max_sites"],
                         "max_mailboxes": t["max_mailboxes"], "mailbox_mb": A.box_cap(t)},
             "allocated": sm["alloc"], "used_bytes": sm["used"],
@@ -119,7 +120,24 @@ def endpoint(fn):
 @router.get("/ping")
 @endpoint
 def ping(request, actor, b):
-    return {"account": actor["username"], "role": actor["role"]}
+    out = {"account": actor["username"], "role": actor["role"]}
+    if A.is_admin(actor):
+        out["disk"] = _disk()
+    return out
+
+
+def _disk():
+    """Site, e-posta ve veritabanlarının durduğu bölümlerden en az boş yeri olan (MB)."""
+    import os
+    seen = []
+    for p in ("/", "/var/www", "/var/vmail", "/var/lib/mysql", "/var/lib/docker"):
+        try:
+            s = os.statvfs(p)
+        except OSError:
+            continue
+        seen.append((s.f_bavail * s.f_frsize >> 20, s.f_blocks * s.f_frsize >> 20))
+    free, total = min(seen)
+    return {"free_mb": free, "total_mb": total}
 
 
 @router.get("/accounts")
@@ -198,6 +216,16 @@ def unsuspend_account(request, actor, b, username: str):
     errs = A.suspend(actor, t, False)
     _log(actor, request, "account_unsuspend", t["username"])
     return {"warnings": errs}
+
+
+@router.post("/accounts/{username}/moved")
+@endpoint
+def moved_account(request, actor, b, username: str):
+    """Hesap başka bir Hostpanel'e taşındı (url boşsa işaret kalkar)."""
+    t = _acc(actor, username)
+    url = A.mark_moved(actor, t, str(b.get("url") or ""))
+    _log(actor, request, "account_moved", f"{t['username']} {url or '(kaldırıldı)'}")
+    return {"moved_to": url}
 
 
 @router.delete("/accounts/{username}")

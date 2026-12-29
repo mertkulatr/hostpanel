@@ -172,6 +172,8 @@ def finish_login(request, row, action, detail, dest):
     ip = ip_of(request)
     name = "u:" + row["username"].lower()
     q("DELETE FROM login_fail WHERE key IN (?, ?, ?)", (name, name + "|" + ip, "i:" + ip))
+    if row["moved_to"]:
+        return moved(request, row)
     tok = open_session(request, row)
     audit(row["username"], request, action, detail)
     try:
@@ -185,6 +187,12 @@ def finish_login(request, row, action, detail, dest):
         except (RuntimeError, OSError):
             pass
     return set_cookie(redirect(dest), tok)
+
+
+def moved(request, row):
+    """Hesap başka panele taşınmış: kimlik doğrulandıktan sonra oturum açılmaz, yeni adres gösterilir."""
+    audit(row["username"], request, "login:tasindi", row["moved_to"])
+    return render(request, "login.html", next="/", moved=row["moved_to"])
 
 
 # ---------------- tek tıkla giriş (müşteri sayfasından / bayiden) ----------------
@@ -209,6 +217,8 @@ def sso(request: Request, token: str):
         audit("", request, "sso:HATA")
         return render(request, "login.html", _status=403, next="/",
                       err="Giriş bağlantısı geçersiz veya süresi dolmuş. Müşteri sayfandan tekrar dene.")
+    if acc["moved_to"]:
+        return moved(request, acc)
     tok = open_session(request, acc)
     audit(acc["username"], request, "login:sso", f"bağlantıyı oluşturan: {by}")
     return hop(tok)

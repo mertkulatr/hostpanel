@@ -174,12 +174,13 @@ class Hostpanel extends Server
     }
 
     /**
-     * Yeni hesap için sunucu seçer ve hizmete yazar: yeni hesaba açık ve yanıt veren sunucular içinde yükü en az olan.
+     * Yeni hesap için sunucu seçer ve hizmete yazar: yeni hesaba açık, yanıt veren ve diskinde yer olan sunucular
+     * içinde yükü en az olan. Eski sürüm paneller boş diski bildirmez; onlarda disk denetlenmez.
      * Aynı anda açılan hizmetler aynı sunucuya yığılmasın diye seçim sırayla yapılır.
      */
-    private function sunucuSec(Service $service): void
+    private function sunucuSec(Service $service, int $gerekMb = 0): void
     {
-        \Illuminate\Support\Facades\Cache::lock('hostpanel-sunucu-secimi', 90)->block(60, function () use ($service) {
+        \Illuminate\Support\Facades\Cache::lock('hostpanel-sunucu-secimi', 90)->block(60, function () use ($service, $gerekMb) {
             // yarım kalmış deneme: hesap orada açılmış olabilir, başka sunucuya geçilmez
             if ($service->properties()->where('key', self::SUNUCU)->exists()) {
                 return;
@@ -191,7 +192,10 @@ class Hostpanel extends Server
                 }
                 $this->config = ExtensionHelper::settingsToArray($d['sunucu']->settings);
                 try {
-                    $this->request('get', '/ping', [], 10);
+                    $disk = $this->request('get', '/ping', [], 10)['disk'] ?? null;
+                    if ($disk && self::diskYetersiz($disk, $gerekMb)) {
+                        throw new Exception('diskte yer yok (boş ' . self::boyut($disk['free_mb']) . ', gereken ' . self::boyut($gerekMb) . ' + %10 pay)');
+                    }
                 } catch (\Throwable $e) {
                     $hatalar[] = $d['sunucu']->name . ': ' . $e->getMessage();
                     report(new Exception('Hostpanel sunucusu dağıtımda atlandı: ' . end($hatalar)));
@@ -202,9 +206,192 @@ class Hostpanel extends Server
 
                 return;
             }
-            throw new Exception($hatalar ? 'Hiçbir Hostpanel sunucusuna ulaşılamadı (' . implode('; ', $hatalar) . ')'
+            throw new Exception($hatalar ? 'Yeni hesap için uygun Hostpanel sunucusu yok (' . implode('; ', $hatalar) . ')'
                 : 'Yeni hesaba açık Hostpanel sunucusu yok (Yapılandırma > Sunucular)');
         });
+    }
+
+    /** Paket açıldıktan sonra diskin en az %10'u boş kalmalı. */
+    public static function diskYetersiz(array $disk, int $gerekMb): bool
+    {
+        return (int) ($disk['free_mb'] ?? 0) - $gerekMb < (int) ($disk['total_mb'] ?? 0) / 10;
+    }
+
+    /** Sunucunun boş/toplam diski (MB, bir dakika önbellekli); bildirmiyorsa ya da ulaşılamıyorsa null. */
+    public static function diskBilgisi(Server_ $sunucu): ?array
+    {
+        return \Illuminate\Support\Facades\Cache::remember('hostpanel-disk-' . $sunucu->id, 60, function () use ($sunucu) {
+            try {
+                return ['disk' => self::panel($sunucu)->request('get', '/ping', [], 5)['disk'] ?? null];
+            } catch (\Throwable $e) {
+                return ['disk' => null];
+            }
+        })['disk'];
+    }
+
+    private static function panel(Server_ $sunucu): self
+    {
+        return new self(ExtensionHelper::settingsToArray($sunucu->settings));
+    }
+
+    // ---------------- sunucu taşıma ----------------
+
+    /**
+     * Hostpanel'den Hostpanel'e aktarımdan sonra: eski sunucudaki hizmetlerin yeni sunucudaki karşılıkları.
+     * Bir hizmet ancak yeni sunucudaki hesap aynı müşterininse ve eski hesaptaki bütün alan adları oradaysa 'hazir' olur.
+     * Eski sunucu kapalıysa yalnızca hizmetin kendi alan adı aranır.
+     *
+     * @return array<int, array{hizmet: Service, eski: string, yeni: ?string, durum: string, not: string}>
+     */
+    public static function tasimaOnizle(Server_ $eski, Server_ $yeni, ?int $hizmetId = null): array
+    {
+        if ($eski->id === $yeni->id) {
+            throw new Exception('Eski ve yeni sunucu aynı olamaz');
+        }
+        $a = self::panel($eski);
+        $b = self::panel($yeni);
+        $hesaplar = $b->request('get', '/accounts', [], 30)['accounts'] ?? [];
+        try {
+            $a->request('get', '/ping', [], 10);
+            $aAcik = true;
+        } catch (\Throwable $e) {
+            $aAcik = false;
+        }
+        $hizmetler = Service::with(['product', 'user', 'properties'])->where('status', '!=', Service::STATUS_CANCELLED)
+            ->when($hizmetId, fn ($q) => $q->whereKey($hizmetId))
+            ->whereHas('properties', fn ($q) => $q->where('key', 'hostpanel_username'))->orderBy('id')->get();
+        // yeni sunucuda başka bir hizmete bağlı hesaplar ikinci kez bağlanmaz
+        $dolu = Service::whereHas('properties', fn ($q) => $q->where('key', self::SUNUCU)->where('value', (string) $yeni->id))
+            ->with('properties')->get()->mapWithKeys(fn ($s) => [(string) $s->properties->firstWhere('key', 'hostpanel_username')?->value => $s->id])->all();
+        $adlar = fn (array $h) => array_map(fn ($x) => strtolower((string) $x['domain']), (array) ($h['resources'] ?? []));
+        $out = [];
+        foreach ($hizmetler as $s) {
+            if (self::sunucuNo($s) !== (int) $eski->id) {
+                continue;
+            }
+            $ad = (string) $s->properties->firstWhere('key', 'hostpanel_username')->value;
+            $satir = ['hizmet' => $s, 'eski' => $ad, 'yeni' => null, 'durum' => 'yok', 'not' => 'Yeni sunucuda bu müşterinin hesabı yok. Önce aktarımı yapın.'];
+            $kaynak = null;
+            if ($aAcik) {
+                try {
+                    $kaynak = $a->request('get', '/accounts/' . rawurlencode($ad), [], 60)['account'] ?? null;
+                } catch (\Throwable $e) {
+                    if (!str_contains($e->getMessage(), 'bulunamadı')) {
+                        $out[] = ['durum' => 'hata', 'not' => 'Eski sunucudaki hesap okunamadı: ' . $e->getMessage()] + $satir;
+
+                        continue;
+                    }
+                }
+            }
+            $kendi = strtolower((string) $s->properties->firstWhere('key', 'domain')?->value);
+            $gerek = $kaynak ? $adlar($kaynak) : array_filter([$kendi]);
+            $epostalar = array_filter(array_map('strtolower', [(string) ($kaynak['email'] ?? ''), (string) $s->user?->email]));
+            // aktarımda ad çakışırsa hesap "ad-2" gibi açılır
+            $desen = '/^' . preg_quote(substr($ad, 0, 28), '/') . '-\d{1,3}$/';
+            foreach ($hesaplar as $h) {
+                $u = (string) ($h['username'] ?? '');
+                if ($u !== $ad && !preg_match($desen, $u)) {
+                    continue;
+                }
+                try {
+                    $hedef = $b->request('get', '/accounts/' . rawurlencode($u), [], 60)['account'] ?? [];
+                } catch (\Throwable $e) {
+                    $satir = ['durum' => 'hata', 'not' => 'Yeni sunucudaki hesap okunamadı: ' . $e->getMessage()] + $satir;
+
+                    break;
+                }
+                $var = $adlar($hedef);
+                $ayniKisi = in_array(strtolower((string) ($hedef['email'] ?? '')), $epostalar, true);
+                if (!$ayniKisi && !array_intersect($gerek, $var)) {
+                    continue; // aynı adlı başka bir müşteri
+                }
+                $eksik = array_values(array_diff($gerek, $var));
+                $altlar = array_map(fn ($m) => substr((string) $m, 0, 28), (array) ($kaynak['customers'] ?? []));
+                $bAlt = array_map(fn ($m) => preg_replace('/-\d{1,3}$/', '', (string) $m), (array) ($hedef['customers'] ?? []));
+                $eksikAlt = array_values(array_filter($altlar, fn ($m) => !in_array($m, (array) ($hedef['customers'] ?? []), true) && !in_array($m, $bAlt, true)));
+                $satir['yeni'] = $u;
+                [$satir['durum'], $satir['not']] = match (true) {
+                    isset($dolu[$u]) => ['hata', 'Bu hesap yeni sunucuda başka bir hizmete bağlı (#' . $dolu[$u] . ').'],
+                    (bool) $eksik => ['eksik', 'Yeni sunucuda henüz yok: ' . implode(', ', $eksik)],
+                    (bool) $eksikAlt => ['eksik', 'Bayinin aktarılmamış müşterileri: ' . implode(', ', $eksikAlt)],
+                    default => ['hazir', $gerek ? implode(', ', $gerek) : 'Alan adı yok, e-posta eşleşti'],
+                };
+                if ($satir['durum'] === 'hazir') {
+                    break;
+                }
+            }
+            $out[] = $satir;
+        }
+
+        return $out;
+    }
+
+    /**
+     * Hizmeti yeni sunucudaki hesabına bağlar: giriş, askı, paket ve silme işlemleri artık oraya gider. Veri taşımaz, eski
+     * hesabı silmez. Eski panel müşteriyi yeni adrese yönlendirir. Yapılamayan yan işlerin uyarılarını döndürür.
+     */
+    public static function tasi(Service $service, Server_ $eski, Server_ $yeni): array
+    {
+        $yeniAd = \Illuminate\Support\Facades\DB::transaction(function () use ($service, $eski, $yeni) {
+            Service::whereKey($service->id)->lockForUpdate()->first();
+            $satir = self::tasimaOnizle($eski, $yeni, $service->id)[0] ?? null;
+            if (!$satir || $satir['durum'] !== 'hazir') {
+                throw new Exception('Hizmet #' . $service->id . ': ' . ($satir['not'] ?? 'eski sunucuda değil'));
+            }
+            self::sunucuYaz($service, (int) $yeni->id);
+            $service->properties()->where('key', 'hostpanel_username')->first()->update(['value' => $satir['yeni']]);
+
+            return [$satir['eski'], $satir['yeni']];
+        });
+        unset(self::$hesapOnbellek[$service->id]);
+        [$eskiAd, $yeniAd] = $yeniAd;
+        $uyari = [];
+        $dene = function (string $ne, callable $is) use (&$uyari, $service) {
+            try {
+                $is();
+            } catch (\Throwable $e) {
+                $uyari[] = "Hizmet #{$service->id}: {$ne} ({$e->getMessage()})";
+            }
+        };
+        $kok = rtrim((string) self::panel($yeni)->config('host'), '/');
+        // geri taşımada kalmış olabilecek işaret temizlenir; önce yeni sunucu, müşteri hiçbir an iki panelden de geri çevrilmesin
+        $dene('yeni paneldeki eski "taşındı" işareti kaldırılamadı', function () use ($yeni, $yeniAd) {
+            $h = self::panel($yeni)->request('get', '/accounts/' . rawurlencode($yeniAd), [], 60)['account'] ?? [];
+            if (!empty($h['moved_to'])) {
+                self::panel($yeni)->request('post', '/accounts/' . rawurlencode($yeniAd) . '/moved', ['url' => ''], 30);
+            }
+        });
+        if ($service->status === Service::STATUS_SUSPENDED) {
+            $dene('yeni panelde askıya alınamadı', fn () => self::panel($yeni)->request('post', '/accounts/' . rawurlencode($yeniAd) . '/suspend',
+                ['reason' => 'Paymenter hizmet #' . $service->id]));
+        }
+        $dene('eski panel müşteriyi yönlendirmiyor; eski panel kapalı ya da eski sürüm olabilir', fn () => self::panel($eski)
+            ->request('post', '/accounts/' . rawurlencode($eskiAd) . '/moved', ['url' => $kok], 30));
+
+        return $uyari;
+    }
+
+    /** Eski sunucuyu yeni hesaba kapatır ve ürünlerini yeni sunucuya bağlar; taşınmamış hizmetler eski sunucuda kalır. */
+    public static function sunucuyuBirak(Server_ $eski, Server_ $yeni): int
+    {
+        self::hizmetleriSabitle();
+        $eski->settings()->updateOrCreate(['key' => 'yeni_kapali'], ['value' => '1', 'type' => 'string']);
+        $n = 0;
+        foreach (Product::where('server_id', $eski->id)->get() as $u) {
+            $u->server_id = $yeni->id;
+            $u->save();
+            $n++;
+        }
+
+        return $n;
+    }
+
+    /** Ödenmiş/etkin olduğu halde Hostpanel hesabı açılamamış hizmetler. */
+    public static function acilmamislar()
+    {
+        return Service::with(['product', 'user'])->where('status', Service::STATUS_ACTIVE)
+            ->whereHas('product.server', fn ($q) => $q->where('extension', 'Hostpanel'))
+            ->whereDoesntHave('properties', fn ($q) => $q->where('key', 'hostpanel_username'))->orderBy('id')->get();
     }
 
     private function request(string $method, string $path, array $data = [], int $timeout = 180)
@@ -453,7 +640,8 @@ class Hostpanel extends Server
         if (!empty($properties['hostpanel_username'])) {
             return true; // zaten açılmış (yeniden deneme)
         }
-        $this->sunucuSec($service);
+        $gerek = self::package($settings, $properties);
+        $this->sunucuSec($service, (int) $gerek['disk_mb'] + (int) $gerek['mail_mb']);
         $this->baglan($service);
         $domain = strtolower(trim((string) ($properties['domain'] ?? '')));
         $username = $this->username($service, $domain ?: 'hp');
