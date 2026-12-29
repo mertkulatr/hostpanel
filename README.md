@@ -180,6 +180,10 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.27.1 (2026-12-30) — destek oturumu bildirimi kaldırıldı
+- Yönetici bir posta kutusunu açtığında kutu sahibine artık bildirim gitmez. Açılışlar yönetici işlem kayıtlarında görünmeye devam eder.
+- Posta servisine o an bağlanılamazsa yönetici ve müşteri bildirimleri kaybolmaz, birkaç saniye arayla üç kez daha denenir.
+
 ### 2.27.0 (2026-12-30) — üç ayrı gönderen, hata nedenleri, ani gönderim koruması, kutuyu açma
 - **Ayarlar > Bildirimler üç bölüm:** bize gelen bildirimler, müşteriye giden bildirimler (SSL, disk kotası, posta kutusu
   doluluğu, gönderim sınırı) ve şifre sıfırlama/doğrulama iletileri. Her birinin göndereni ayrı seçilir: bu sunucudaki bir posta

@@ -437,6 +437,17 @@ check("secilen adres gonderemezse kutunun alan adindan gider, ikisi de kayitta",
 F.unlink()
 NT.CONF_FILE = CONF / "notify.json"
 check("musteri bildirimi musteri gonderenden cikar", NT.send_to("mailbox", ["sahip@example.com"], "Kutu doldu", "x") and f"<{AL}>" in out_mail()[0]["From"] and "Hostpanel" not in out_mail()[0]["Subject"])
+real_deliver, NT.RETRY, tries = NT.deliver, (0, 0, 0), []
+def flaky(*a, **k):
+    tries.append(1)
+    if len(tries) < 3:
+        raise NT.NotConnected("SMTP hatası: ConnectionRefusedError")
+    return real_deliver(*a, **k)
+NT.deliver = flaky
+F.unlink(missing_ok=True)
+check("baglanti anlik reddedilirse uyari yeniden denenir, bir kez gider ve bir kez kaydedilir", NT.send_to("mailbox", ["sahip@example.com"], "Yeniden", "x") and len(tries) == 3 and out_mail()[0]["To"] == "sahip@example.com"
+      and [x["ok"] for x in sysrows() if x["subject"] == "Yeniden"] == [1])
+NT.deliver = real_deliver
 check("kapali olay gonderilmez", not NT.send_to("ssl", ["sahip@example.com"], "x", "x"))
 c, h, b = req("GET", "/settings/notify")
 check("bildirim sayfasi uc bolum, sifre yok", c == 200 and all(k in b.decode() for k in ("Bize gelen bildirimler", "Müşteriye giden bildirimler", "Şifre sıfırlama ve doğrulama")) and b"AdminSmtp1" not in b)
@@ -462,7 +473,7 @@ hx = hashlib.sha256(sp["key"].encode()).hexdigest()
 check("anahtar yalnizca imap ve sieve, yalnizca yerelden", dl == [f"{x}/{AL}:{{SHA256.HEX}}{hx}::::::allow_nets=127.0.0.1" for x in ("imap", "sieve")] and sp["by"] == "tester", dl)
 check("baglanti bir kez gecer; panel disindan alinamaz", fails(helper, "webmail_support", sock=WS, token=tok, text="süresi") and fails(helper, "mail_support", sock=WS, box=AL, by="x", text="bilinmeyen"))
 check("anahtar sifre yerine gecmez", fails(wm, "rec_del", password=sp["key"], text="Şifre yanlış"))
-check("kutu sahibine haber verildi, sifre dosyasi degismedi", "Kutun destek için açıldı" in N.read_text() and sp["key"] not in (CONF / "mail-own.json").read_text())
+check("kutuya ve musteriye bildirim gitmez, sifre dosyasi degismedi", not N.read_text() and not any("destek" in x["subject"].lower() for x in sysrows()) and sp["key"] not in (CONF / "mail-own.json").read_text())
 helper("webmail_support_end", sock=WS, username=AL)
 check("oturum kapaninca anahtar silinir", not (ROOT / "etc/dovecot/hostpanel/destek").read_text().strip())
 

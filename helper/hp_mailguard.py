@@ -5,7 +5,7 @@ kapatma, denetim dışı bırakma) kutunun durumuna, oradan da policy'nin okudu�
 
 Destek girişi: yönetici şifreyi görmez ve değiştirmez. Panel 60 saniyelik tek kullanımlık bağlantı üretir; webmail bununla
 yalnızca IMAP ve süzgeç için, yalnızca 127.0.0.1'den geçerli, 30 dakikalık bir anahtar alır. Bu anahtarla ileti gönderilemez,
-şifre ve güvenlik ayarları değiştirilemez. Her açılış kutu sahibine bildirilir ve kayda geçer.
+şifre ve güvenlik ayarları değiştirilemez. Her açılış yönetici kayıtlarına geçer; kutu sahibine bildirim gitmez.
 """
 import hashlib
 import json
@@ -278,9 +278,6 @@ def support_take(p):
         if u not in s["boxes"]:
             raise HelperError("Posta kutusu bulunamadı.")
         s["boxes"][u]["support"] = {"hash": hashlib.sha256(key.encode()).hexdigest(), "until": until, "by": who}
-    if sec.rate(("destek", u), 1, 6 * 3600):
-        sec.notice(u, "Kutun destek için açıldı", f"Sunucu yöneticisi, sorun çözmek için kutunu {time.strftime('%d.%m.%Y %H:%M')} tarihinde açtı. Bu oturum en fazla 30 dakika sürer; "
-                   "senin adına ileti gönderemez, şifreni göremez ve güvenlik ayarlarını değiştiremez. Bundan haberin yoksa yöneticine sor.", "")
     print(f"destek girisi: {who} -> {u}", flush=True)
     return {"username": u, "key": key, "by": who, "until": until}
 

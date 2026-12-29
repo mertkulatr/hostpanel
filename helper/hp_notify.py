@@ -135,6 +135,13 @@ def boxes():
     return sorted(live)
 
 
+class NotConnected(HelperError):
+    """Sunucuya hiç bağlanılamadı: ileti gitmedi, yeniden denemek çift gönderim yapmaz."""
+
+
+RETRY = (1, 3, 6)      # saniye; posta servisi yeniden yüklenirken uyarı kaybolmasın
+
+
 def deliver(frm, to, subject, text, auto=False):
     """İletiyi verilen gönderenle yollar, Message-ID döner. Teslim edilemezse geri dönüş bildirimi istenmez: içinde kod
     olabilen ileti başka bir kutuya düşmemeli."""
@@ -166,6 +173,11 @@ def deliver(frm, to, subject, text, auto=False):
             cli = smtplib.SMTP_SSL(s["host"], int(s["port"]), timeout=20, context=ctx)
         else:
             cli = smtplib.SMTP(s["host"], int(s["port"]), timeout=20)
+    except ConnectionRefusedError as e:
+        raise NotConnected(f"SMTP hatası: {type(e).__name__}: {e}"[:300])
+    except (smtplib.SMTPException, ssl.SSLError, OSError) as e:
+        raise HelperError(f"SMTP hatası: {type(e).__name__}: {e}"[:300])
+    try:
         try:
             cli.ehlo()
             if s.get("security") == "starttls":
@@ -218,10 +230,17 @@ def _record(kind, subject, ok, error="", ch="admin", to=(), frm="", msgid=""):
         traceback.print_exc()
 
 
-def _go(kind, cfg, ch, to, subject, body, footer=None):
+def _go(kind, cfg, ch, to, subject, body, footer=None, retry=()):
     """Gönderir ve sonucu kaydeder; hatayı yükseltir."""
     try:
-        mid, frm = _send(cfg, subject, body, to=to, footer=footer, ch=ch)
+        for wait in (*retry, None):
+            try:
+                mid, frm = _send(cfg, subject, body, to=to, footer=footer, ch=ch)
+                break
+            except NotConnected:
+                if wait is None:
+                    raise
+                time.sleep(wait)
     except HelperError as e:
         _record(kind, subject, False, str(e), ch, to, sender(cfg, ch)["addr"])
         raise
@@ -234,7 +253,7 @@ def send(kind, subject, body, cfg=None):
     if not cfg.get("enabled") or not cfg["events"].get(kind, False):
         return False
     try:
-        _go(kind, cfg, "admin", cfg["to"], subject, body)
+        _go(kind, cfg, "admin", cfg["to"], subject, body, retry=RETRY)
         return True
     except HelperError as e:
         print(f"bildirim gonderilemedi: {e}", flush=True)
@@ -265,7 +284,7 @@ def send_to(kind, to, subject, body, footer=""):
     if not to or not c["enabled"] or not c["events"].get(kind, False):
         return False
     try:
-        _go(kind, cfg, "customer", to, subject, body, footer)
+        _go(kind, cfg, "customer", to, subject, body, footer, RETRY)
         return True
     except HelperError as e:
         print(f"musteri bildirimi gonderilemedi: {e}", flush=True)

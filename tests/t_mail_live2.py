@@ -136,6 +136,13 @@ def imap_ok(user, pw, ip="127.0.0.1", port=993):
 
 IP = subprocess.run(["hostname", "-I"], capture_output=True, text=True).stdout.split()[0]
 T0 = int(time.time())
+def own_ban():
+    r = subprocess.run(["fail2ban-client", "status", "hostpanel-mail"], capture_output=True, text=True).stdout
+    return subprocess.run(["hostname", "-I"], capture_output=True, text=True).stdout.split()[0] in r.partition("Banned IP list:")[2].split()
+
+
+# bilerek yapılan yanlış girişler sunucunun kendi adresini engelletebilir; testten önce yoksa sonunda kaldırılır
+BANNED = own_ban()
 clean_up()
 try:
     for d in (D, D2):
@@ -157,6 +164,7 @@ try:
     me = z.req("/api/me")[2]
     check("destek oturumu isaretli ve sureli", me.get("user") == E and me["support"]["by"] == "canlitest" and me["setup"] is False, me)
     ms = z.req("/api/messages")[2]["messages"]
+    check("kutuya destek bildirimi gelmez", not any("destek" in m["subject"].lower() for m in ms), [m["subject"] for m in ms])
     un = next((m for m in ms if not m.get("seen", True)), ms[0])
     z.req(f"/api/message?folder=INBOX&uid={un['uid']}")
     check("yonetici bakinca okundu olmaz", next(m for m in z.req("/api/messages")[2]["messages"] if m["uid"] == un["uid"]) == un, un)
@@ -179,7 +187,7 @@ try:
     check("ani gonderim durdurulur", r[:2] == ["", ""] and "gonderim kisitlandi" in r[2], r)
     rp = wait(lambda: (lambda x: x if x["total"] >= 3 and any(g["code"] == "kisitli" for g in x["problems"]) else None)(helper("mail_box_report", box=A))) or helper("mail_box_report", box=A)
     check("kisitli kutu inceleme sayfasinda", (rp["hold"] or {}).get("rcpts") == 76, rp["hold"])
-    x = wait(lambda: [r for r in helper("events_query", view="sistem", limit=50)["rows"] if r["action"] == "spam" and D in r["subject"] and r["ts"] >= T0])
+    x = wait(lambda: [r for r in helper("events_query", view="sistem", limit=50)["rows"] if r["action"] == "spam" and D in r["subject"] and r["ts"] >= T0], 25)      # denetim 15 saniyede bir
     check("yoneticiye aninda bildirildi", x and x[0]["ok"], x)
     check("inceleme: iletiler, alicilar ve neden", rp["total"] >= 3 and any(d[0] == D2 for d in rp["domains"]) and any(g["code"] == "kisitli" for g in rp["problems"]), (rp["total"], rp["domains"]))
     helper("mail_hold", box=A, op="release", by="canlitest")
@@ -188,6 +196,10 @@ try:
     check("sorunlar: yanlis sifre ve izinsiz gonderen", {(A, "giris-sifre"), (A, "adres-izni")} <= codes, codes)
 finally:
     clean_up()
+    time.sleep(1.5)
+    if not BANNED and own_ban():
+        subprocess.run(["fail2ban-client", "set", "hostpanel-mail", "unbanip", subprocess.run(["hostname", "-I"], capture_output=True, text=True).stdout.split()[0]], capture_output=True)
+        print("bilgi: testin yol actigi engel kaldirildi")
 check("temizlendi", not {D, D2} & {x["domain"] for x in helper("mail_domains")})
 print("\nSONUC: " + ("HEPSI GECTI" if not fails else f"{fails} HATA"))
 sys.exit(bool(fails))

@@ -123,6 +123,13 @@ def clean_up():
         f"DELETE FROM {t} WHERE user LIKE '%@{D}' OR user LIKE '%@{D2}';" for t in ("sessions", "settings", "contacts", "items", "scheduled", "owners", "imports"))])
 
 
+def own_ban():
+    r = subprocess.run(["fail2ban-client", "status", "hostpanel-mail"], capture_output=True, text=True).stdout
+    return subprocess.run(["hostname", "-I"], capture_output=True, text=True).stdout.split()[0] in r.partition("Banned IP list:")[2].split()
+
+
+# bilerek yapılan yanlış girişler sunucunun kendi adresini engelletebilir; testten önce yoksa sonunda kaldırılır
+BANNED = own_ban()
 clean_up()
 try:
     for d in (D, D2):
@@ -515,6 +522,10 @@ try:
     check("kota ve son giris", b["quota_used"] > 0 and b["last_login"] > time.time() - 600 and b["messages"] > 0, b)
 finally:
     clean_up()
+    time.sleep(1.5)
+    if not BANNED and own_ban():
+        subprocess.run(["fail2ban-client", "set", "hostpanel-mail", "unbanip", subprocess.run(["hostname", "-I"], capture_output=True, text=True).stdout.split()[0]], capture_output=True)
+        print("bilgi: testin yol actigi engel kaldirildi")
 check("temizlendi", not {D, D2} & {x["domain"] for x in helper("mail_domains")})
 print("\nSONUC: " + ("HEPSI GECTI" if not fails else f"{fails} HATA"))
 sys.exit(bool(fails))
