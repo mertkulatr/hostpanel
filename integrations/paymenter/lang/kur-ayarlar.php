@@ -31,7 +31,8 @@ if (!Currency::where('code', 'TRY')->exists()) {
     echo "   para birimi TRY eklendi\n";
 }
 
-ayar('theme', 'hostpanel', 'string', $yeni);
+// Paymenter'ın kendi güncellemesi temayı her seferinde 'default' yapar: o durumda da geri alınır, başka bir tema seçilmişse dokunulmaz
+ayar('theme', 'hostpanel', 'string', $yeni || Setting::where('key', 'theme')->whereNull('settingable_type')->value('value') === 'default');
 ayar('app_language', 'tr', 'string', $yeni);
 ayar('timezone', 'Europe/Istanbul', 'string', $yeni);
 ayar('default_currency', 'TRY', 'string', $yeni);

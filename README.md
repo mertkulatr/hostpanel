@@ -180,6 +180,7 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
 ### 2.24.2 (2026-12-29) — müşteri paneli güncellemesi
+- Paymenter 1.6.2 ile denendi. Paymenter'ın kendi güncellemesi temayı varsayılana döndürüyor ve Türkçe yamaları siliyor; `kur.sh` yeniden çalıştırıldığında Hostpanel teması da geri geliyor.
 - Paymenter eklentileri gerçek bir Paymenter 1.6.1 kurulumunda denendi: önceki sürümden yükseltme, sepet ve sözleşme onayı, sipariş, yönetim sayfaları,
   PayTR bildirimi.
 - Profil resimleri Gravatar'dan alınmaz, adın baş harflerinden sunucuda üretilir: müşterinin e-posta özeti ve IP adresi yurt dışına gitmez.

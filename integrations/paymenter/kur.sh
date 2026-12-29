@@ -18,7 +18,7 @@
 set -Eeuo pipefail
 export DEBIAN_FRONTEND=noninteractive
 
-PM_VER=1.6.1                       # eklentiler bu sürümle denendi
+PM_VER=1.6.2                       # eklentiler bu sürümle denendi
 P=/var/www/paymenter
 REPO=https://github.com/mertkulatr/hostpanel.git
 SRC=/usr/local/src/hostpanel
