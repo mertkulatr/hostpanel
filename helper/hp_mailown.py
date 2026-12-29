@@ -129,7 +129,39 @@ def hash_pw(pw, salt=None):
     return out.strip()
 
 
+def pw_field(h):
+    """Dovecot'un şifre alanı. Kendi özetlerimiz SHA512-CRYPT'tir; mailcow'dan gelenler türünü başında taşır ({BLF-CRYPT}...)."""
+    return h if h.startswith("{") else "{SHA512-CRYPT}" + h
+
+
+_CRYPT_LOCK = threading.Lock()
+
+
+def _verify_other(pw, h):
+    """mailcow'dan taşınan özetler: crypt(3) türleri ve tuzlu SHA."""
+    import base64
+    import ctypes
+    import hashlib
+    kind, _, v = h[1:].partition("}")
+    pw = pw.encode()
+    if kind in ("BLF-CRYPT", "SHA256-CRYPT", "SHA512-CRYPT"):
+        with _CRYPT_LOCK:   # crypt() sonucu ortak bir alana yazar
+            lib = ctypes.CDLL("libcrypt.so.1")
+            lib.crypt.restype, lib.crypt.argtypes = ctypes.c_char_p, (ctypes.c_char_p, ctypes.c_char_p)
+            out = lib.crypt(pw, v.encode())
+        return bool(out) and secrets.compare_digest(out, v.encode())
+    algo = {"SSHA": "sha1", "SSHA256": "sha256", "SSHA512": "sha512"}.get(kind)
+    try:
+        raw = base64.b64decode(v, validate=True)
+    except ValueError:
+        return False
+    n = hashlib.new(algo).digest_size if algo else 0
+    return bool(n) and len(raw) > n and secrets.compare_digest(hashlib.new(algo, pw + raw[n:]).digest(), raw[:n])
+
+
 def verify_pw(pw, h):
+    if (h or "").startswith("{"):
+        return isinstance(pw, str) and 0 < len(pw) <= 256 and not re.search(r"[\n\x00]", pw) and _verify_other(pw, h)
     m = re.fullmatch(r"\$6\$([^$]+)\$.+", h or "")
     if not m or not isinstance(pw, str) or "\n" in pw or len(pw) > 256:
         return False
@@ -216,7 +248,7 @@ def render_maps(s):
         _newer(f, old)
     # 2FA açık kutuda asıl şifre IMAP/SMTP'de geçmez: webmail'in ayrı anahtarı (yalnızca 127.0.0.1) ve uygulama şifreleri
     import hashlib
-    users = [f"{a}:" + (f"{{SHA256.HEX}}{hashlib.sha256(b['web'].encode()).hexdigest()}" if b.get("totp") else f"{{SHA512-CRYPT}}{b['hash']}")
+    users = [f"{a}:" + (f"{{SHA256.HEX}}{hashlib.sha256(b['web'].encode()).hexdigest()}" if b.get("totp") else pw_field(b["hash"]))
              + f":vmail:vmail::{VMAIL}/{a.partition('@')[2]}/{a.partition('@')[0]}::"
              f"userdb_quota_rule=*:storage={int(b.get('quota_mb') or 0)}M" + (" allow_nets=127.0.0.1" if b.get("totp") else "")
              for a, b in sorted(logins.items())]
@@ -944,7 +976,8 @@ def validate():
     must(["rspamadm", "configtest"], "rspamd ayarlari hatali", timeout=60)
 
 
-def install_job(job, host):
+def install_job(job, host, prepare=None):
+    """prepare(s): servisler açılmadan önce hesap ekler (mailcow'dan taşıma), böylece gelen postalar geri dönmez."""
     s = load()
     busy = {} if s["active"] else busy_ports()
     if busy:
@@ -987,6 +1020,8 @@ def install_job(job, host):
     with MAIL_LOCK:
         s = load()
         s.update(host=host, active=True, rev=template_rev(), installed=s.get("installed") or int(time.time()))
+        if prepare:
+            prepare(s)
         render_services(s)
         render_maps(s)
         for d in s["domains"]:

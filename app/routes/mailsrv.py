@@ -31,12 +31,19 @@ def system_page(request: Request):
 
 
 @router.post("/mailsrv/install")
-def install(request: Request, csrf: str = Form(""), system: str = Form(""), host: str = Form("")):
+def install(request: Request, csrf: str = Form(""), system: str = Form(""), host: str = Form(""), move: str = Form("")):
     u = need(request, csrf)
     action = {"own": "mail_own_install", "mailcow": "mail_cow_install"}.get(system)
     if not action:
         return redirect("/mail", err="Bir e-posta sistemi seç")
-    return act(request, u, action, host, "", "/mail", host=host.strip().lower())
+    extra = {"move": True} if system == "own" and move == "1" else {}
+    return act(request, u, action, host, "", "/mail", host=host.strip().lower(), **extra)
+
+
+@router.post("/mailsrv/import")
+def cow_import(request: Request, csrf: str = Form("")):
+    u = need(request, csrf)
+    return act(request, u, "mail_cow_import", "mailcow", "", "/mailsrv")
 
 
 @router.post("/mailsrv/disable")

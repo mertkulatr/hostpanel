@@ -2,7 +2,7 @@
 # Hostpanel uçtan uca testleri. Canlı servislere dokunmaz: helper'ın kopyası ayrı sokette, panelin kopyası ayrı
 # portta, panel veritabanının kopyasıyla çalışır. Test siteleri (*.invalid) gerçek nginx/php-fpm/MariaDB
 # üzerinde oluşturulur ve sonunda silinir. "all" takımları aynı anda, birbirinden ayrı ortamlarda çalıştırır.
-#   sudo bash /opt/hostpanel-src/tests/run.sh [helper|panel|accounts|mail|transfer|logarc|usage|ftp|ssl|firewall|unit|all]
+#   sudo bash /opt/hostpanel-src/tests/run.sh [helper|panel|accounts|mail|transfer|logarc|usage|ftp|ssl|firewall|cow|unit|all]
 #   sudo bash /opt/hostpanel-src/tests/run.sh up|down      # elle denemek için ortam (port 8001)
 set -uo pipefail
 SRC=/opt/hostpanel-src
@@ -21,9 +21,9 @@ if [ "$WHAT" = unit ]; then       # geçici dizinde, taklit çağrılarla; ortam
 fi
 if [ "$WHAT" = all ]; then
   LOGS=$(mktemp -d); rc=0; pids=()
-  for s in helper panel accounts mail transfer logarc usage ftp ssl firewall unit; do bash "$0" "$s" > "$LOGS/$s.log" 2>&1 & pids+=($!); done
+  for s in helper panel accounts mail transfer logarc usage ftp ssl firewall cow unit; do bash "$0" "$s" > "$LOGS/$s.log" 2>&1 & pids+=($!); done
   for p in "${pids[@]}"; do wait "$p" || rc=1; done
-  for s in helper panel accounts mail transfer logarc usage ftp ssl firewall unit; do echo "######## $s"; cat "$LOGS/$s.log"; done
+  for s in helper panel accounts mail transfer logarc usage ftp ssl firewall cow unit; do echo "######## $s"; cat "$LOGS/$s.log"; done
   rm -rf "$LOGS"
   echo; [ $rc = 0 ] && echo "=== TUM TESTLER GECTI ===" || echo "=== TESTLERDE HATA VAR ==="
   exit $rc
@@ -38,6 +38,7 @@ case "$WHAT" in
   ftp) I=ftp; PORT=8008; DOMS="hpftp1 hpftp2";;
   ssl) I=ssl; PORT=8009; DOMS="hpssl1 hpssl2"; export HP_CERT_CA=/tmp/hp-test-ssl/ca.pem;;
   logarc) I=logarc; PORT=8006; DOMS="hplog1 hplog2";;
+  cow) I=cow; PORT=8010; DOMS=""; export HP_MAILCOW_CONF=/tmp/hp-test-cow/mailcow/mailcow.conf HP_DOCKER=/tmp/hp-test-cow/docker;;
   transfer) I=transfer; PORT=8005; DOMS="hpaktar1 hpaktar2 hpaktar3";;
   up|down) I=manual; PORT=8001; DOMS="hptest hpclone hptest2 hpdemo hpcust1 hpcust2 hpcust1b hpkul1 hpkul2 hpftp1"; export HP_USAGE_TAG=manual HP_USAGE_STEP=20;;
   *) echo "bilinmeyen test: $WHAT"; exit 2;;
@@ -56,7 +57,7 @@ up() {
   cp -r $SRC/mail $T/mail; chmod -R u=rwX,go=rX $T/mail
   # e-posta sistemi yalnızca dosya üretir (HP_MAIL_ROOT), gerçek postfix/dovecot'a dokunmaz
   export HP_MAIL_ROOT=$L/mailroot; mkdir -p $HP_MAIL_ROOT
-  if [ $I = accounts ] || [ $I = mail ] || [ $I = transfer ]; then
+  if [ $I = accounts ] || [ $I = mail ] || [ $I = cow ] || [ $I = transfer ]; then
     echo '{"backend":"own"}' > $L/conf/mail-backend.json
     echo '{"active":true,"host":"mail.hptest.invalid"}' > $L/conf/mail-own.json
   fi

@@ -6,6 +6,7 @@ import time
 import traceback
 from pathlib import Path
 
+import hp_cowimport
 import hp_mailcow as cow
 import hp_mailown as own
 import hp_mailsec as sec
@@ -73,7 +74,7 @@ def a_mail_options(p):
     return {"backend": backend(), "suggest": cow.hostname() if MAILCOW_CONF.exists() else own.suggest_host(), "busy": own.busy_ports(),
             "ram": mem.get("MemTotal", 0), "ram_free": mem.get("MemAvailable", 0),
             "disk_free": st.f_bavail * st.f_frsize, "cow_ram": cow.MIN_RAM, "cow_disk": cow.MIN_DISK,
-            "own_data": bool(own.load()["domains"]), "cow_present": MAILCOW_CONF.exists()}
+            "own_data": bool(own.load()["domains"]), "cow_present": MAILCOW_CONF.exists(), "cow_done": own.load().get("cow")}
 
 
 def _guarded(kind, title, fn, *args):
@@ -102,13 +103,28 @@ def a_own_install(p):
     host = own.check_host(p.get("host"))
     if backend() == "mailcow":
         raise HelperError("mailcow kurulu; iki sistem ayni portlari kullandigi icin birlikte calisamaz")
+    move = check_bool(p.get("move", False), "tasima")
+    if move and not hp_cowimport.present():
+        raise HelperError("bu sunucuda mailcow yok")
     _live()
 
     def job(j):
-        res = own.install_job(j, host)
+        # Hesaplar okunamazsa kurulum hiç başlamaz; servisler açıldığında kutular hazır olur
+        db, got = hp_cowimport.read(j) if move else None, []
+        res = own.install_job(j, host, (lambda s: got.append(hp_cowimport.accounts(j, s, db))) if move else None)
         choose("own")
+        if move:
+            j.log("İletiler taşınıyor; bu sırada kutular açık, yeni posta gelebilir...")
+            res.update(hp_cowimport.messages(j, db, *got[0]))
         return res
     return _guarded("mail", f"E-posta sistemi kurulumu: {host}", job)
+
+
+def a_cow_import(p):
+    need_own()
+    if not hp_cowimport.present():
+        raise HelperError("bu sunucuda mailcow yok")
+    return _guarded("mail", "mailcow kutularını taşıma", hp_cowimport.import_job)
 
 
 def a_own_disable(p):
@@ -196,6 +212,7 @@ ACTIONS = {
     "mail_own_ssl": (a_own_ssl, "free"),
     "mail_cow_install": (a_cow_install, "free"),
     "mail_cow_disable": (a_cow_disable, "free"),
+    "mail_cow_import": (a_cow_import, "free"),
     "mail_setup": (a_mail_setup, "free"),
     "mail_usage": (lambda p: need_own().usage(only=own.check_domain(p["domain"]) if p.get("domain") else None), "free"),
     "mail_limits_set": (only_own("limits_set"), "free"),

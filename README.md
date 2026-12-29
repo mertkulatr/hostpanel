@@ -113,6 +113,7 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
 | E-posta: seçim ve ortak arayüz | `helper/hp_mail.py`, `app/routes/mail.py`, `app/routes/mailsrv.py` |
 | E-posta: kendi sistemimiz | `helper/hp_mailown.py`, `mail/policy.py` (gönderim sınırı servisi) |
 | E-posta: mailcow kurulumu ve API | `helper/hp_mailcow.py` |
+| E-posta: mailcow'dan taşıma | `helper/hp_cowimport.py` |
 | Webmail (ayrı servis ve kullanıcı) | `mail/webmail/` |
 | WordPress kurulumu | `helper/hp_apps.py` |
 | Alias, askıya alma, korumalı dizin, havuz, web ayarları, istatistik | `helper/hp_siteext.py` |
@@ -178,6 +179,16 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   aşımı (8 sa / 2 sa boşta), DB tabanlı giriş kilidi, 2FA kurtarma kodları, **fail2ban** (sshd, panel girişi,
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
+
+### 2.26.0 (2026-12-30) — mailcow kutularını taşıma
+- Aynı sunucudaki (durdurulmuş) mailcow'dan kendi e-posta sistemimize geçiş: alan adları, kutular (**aynı şifreyle**), iletiler ve klasörler
+  (okundu/yıldız/etiket, tarih ve ileti numaraları korunur), yönlendirmeler, alan adı takma adları, kişiler ve takvim.
+- Kurulum formundaki seçenekle hesaplar servisler açılmadan önce hazırlanır, iletiler arkadan gelir. Sonradan **E-posta > Sistem** sayfasından da
+  başlatılabilir. Yeniden çalıştırmak güvenlidir: yalnızca eksikler gelir, burada silinen ileti ya da değişen şifre geri dönmez.
+- mailcow yalnızca okunur: posta servisleri açılmaz, veritabanı konteyneri kısa süre çalışır. Bozuk bir ileti kutunun kalanını durdurmaz, sayısı bildirilir.
+- Taşınmayanlar (iş kaydında yazar): süzgeçler, uygulama şifreleri, iki adımlı doğrulama, mdbox/sdbox kutuları, dış kaynaklı (LDAP/OIDC) şifreler.
+  DKIM anahtarı yenidir; DNS kaydı eklenmelidir.
+- Test: `tests/run.sh cow` (gerçek Dovecot ve MariaDB ile, mailcow'un şifreleme ve sıkıştırma ayarlarıyla yazılmış kutular).
 
 ### 2.25.2 (2026-12-30) — PHP deposu
 - Ubuntu'da PHP artık `packages.sury.org` deposundan geliyor; eski `ondrej/php` PPA'sı donduruldu ve güvenlik güncellemesi almıyor.
@@ -306,7 +317,7 @@ veya üstü olmalıdır. Kaynak panelde *aktarım kodu* oluşturulur, hedef pane
   kendiliğinden devreye girer ve yeni sertifikasını alır. E-posta MX kaydı dönene kadar posta akışına girmez.
 - **Güvenlik**: kod şifreyle oluşturulur, süreli ve iptal edilebilirdir, ilk kullanan IP'ye kilitlenir; veri HTTPS ile doğrudan akar.
   Gelen her değer panelden girilmiş gibi denetlenir, dosyalar site kullanıcısıyla açılır, yarım kalan aktarım tamamlanmış sayılmaz.
-- **Taşınmayanlar**: mailcow kutuları, yönetici hesapları, güvenlik ve API anahtarları, eski yedekler, erişim kayıtları.
+- **Taşınmayanlar**: mailcow kutuları (önce aynı sunucuda kendi sistemimize taşınabilir), yönetici hesapları, güvenlik ve API anahtarları, eski yedekler, erişim kayıtları.
 - Site silinirken PHP yeniden yükleniyorsa geride çalışmaya uğraşan bir servis kalabiliyordu; artık durduğu doğrulanır.
 
 ### 2.19.2 (2026-12-28) — hatada form korunur

@@ -15,11 +15,20 @@
 </section>
 <section class="card danger-zone">
   <div class="card-h"><h3>{{ icon("power") }} Durdur veya öbür sisteme geç</h3></div>
-  <p>Durdurunca e-posta alıp gönderme kesilir, kutular ve iletiler silinmez. Ardından iki sistemden birini yeniden seçebilirsin. İletiler bir sistemden öbürüne kendiliğinden taşınmaz.</p>
+  <p>Durdurunca e-posta alıp gönderme kesilir, kutular ve iletiler silinmez. Ardından iki sistemden birini yeniden seçebilirsin.</p>
   <form method="post" action="/mailsrv/disable"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="system" value="{{ ms.backend }}">
     <label class="field"><span>Onay için DURDUR yaz</span><input name="confirm" placeholder="DURDUR" autocomplete="off"></label>
     <button class="btn danger sm">Durdur</button></form>
 </section>
 </div>
+{% if ms.backend == "own" and o.cow_present %}
+<section class="card">
+  <div class="card-h"><h3>{{ icon("download") }} mailcow kutularını taşı</h3></div>
+  <p>Bu sunucudaki durdurulmuş mailcow'dan alan adlarını, kutuları (aynı şifreyle), iletileri, yönlendirmeleri, kişileri ve takvimi alır. mailcow'daki veriler silinmez. Yeniden çalıştırırsan yalnızca eksikler gelir.</p>
+  <p class="muted">Süzgeçler, uygulama şifreleri ve iki adımlı doğrulama taşınmaz. Yeni DKIM kaydını alan adının DNS sayfasından eklemen gerekir.</p>
+  {% if o.cow_done %}<div class="alert {{ 'warn' if o.cow_done.failed or o.cow_done.lost or o.cow_done.reset else 'info' }}">{{ icon("alert" if o.cow_done.failed or o.cow_done.lost or o.cow_done.reset else "check") }}<span>Son taşıma: {{ o.cow_done.at|dt }}, {{ o.cow_done.boxes }} kutu, {{ o.cow_done.messages }} ileti.{% if o.cow_done.lost %} {{ o.cow_done.lost }} ileti okunamadı.{% endif %}{% if o.cow_done.failed %} Alınamayan kutular: {{ o.cow_done.failed|join(", ") }}.{% endif %}{% if o.cow_done.reset %} Yeni şifre verilmesi gerekenler: {{ o.cow_done.reset|join(", ") }}.{% endif %}</span></div>{% endif %}
+  <form method="post" action="/mailsrv/import" data-confirm="mailcow kutuları taşınsın mı? Veritabanı kısa süre açılır, posta servisleri açılmaz."><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn primary">{{ icon("download") }} Taşımayı başlat</button></form>
+</section>
+{% endif %}
 {% endif %}
 {% endblock %}

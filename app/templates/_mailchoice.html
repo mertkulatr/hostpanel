@@ -11,6 +11,8 @@
   {% if o.own_data %}<div class="alert info">{{ icon("check") }}<span>Önceki kurulumun kutuları duruyor; kurunca geri gelir.</span></div>{% endif %}
   <form method="post" action="/mailsrv/install" data-confirm="Hostpanel e-posta sistemi kurulsun mu?"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="system" value="own">
     <label class="field"><span>E-posta sunucusunun adı</span><input name="host" required value="{{ o.suggest }}" placeholder="mail.ornek.com" autocomplete="off"></label>
+    {% if o.cow_present %}<label class="check"><input type="checkbox" name="move" value="1" checked> <span>mailcow'daki kutuları da taşı: şifreler, iletiler, yönlendirmeler, kişiler ve takvim</span></label>
+    <p class="hint">mailcow'daki veriler silinmez, yalnızca okunur. Kutular kurulumla birlikte açılır, eski iletiler arkadan gelir.</p>{% endif %}
     <button class="btn primary">{{ icon("download") }} Bunu kur</button></form>
 </section>
 <section class="card">

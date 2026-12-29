@@ -37,6 +37,7 @@ from hp_core import (
 import hp_clone
 import hp_cron
 import hp_db
+import hp_cowimport
 import hp_mail
 import hp_mailown as own
 import hp_quota
@@ -801,7 +802,7 @@ def _import_site(job, src, d):
 
 def _clean_box(b):
     """Kaynaktan gelen kutu kaydı: Dovecot şifre dosyasına yazılacağı için her alan sıkı denetlenir."""
-    if not SHA512_RE.fullmatch(str(b.get("hash"))):
+    if not SHA512_RE.fullmatch(str(b.get("hash"))) and not hp_cowimport.HASH_RE.fullmatch(str(b.get("hash"))):
         raise HelperError("şifre biçimi tanınmadı")
     out = {"name": own._name(b.get("name", "")), "hash": b["hash"], "quota_mb": check_int(b.get("quota_mb") or 0, 0, 1024 * 1024, "kota"),
            "active": b.get("active", True) is not False, "created": check_int(b.get("created") or 0, 0, 2 ** 40, "tarih"),

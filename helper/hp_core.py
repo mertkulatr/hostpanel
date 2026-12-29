@@ -27,7 +27,7 @@ SPOOL_DIR = Path("/opt/hostpanel/data/spool")
 HELPER_DIR = Path(__file__).resolve().parent
 ALLOWED_PHP = ["8.1", "8.2", "8.3", "8.4"]
 CONF_FILE = Path(os.environ.get("HP_CONF", "/etc/hostpanel/hostpanel.conf"))
-MAILCOW_CONF = Path("/opt/mailcow-dockerized/mailcow.conf")
+MAILCOW_CONF = Path(os.environ.get("HP_MAILCOW_CONF", "/opt/mailcow-dockerized/mailcow.conf"))
 
 
 def read_kv(path):
