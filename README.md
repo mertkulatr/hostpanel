@@ -179,6 +179,10 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.21.1 (2026-12-29) — VMware'in geri aldığı bellek
+- VMware ana makinesi bellek geri aldığında (balloon) Linux bunu kullanılıyor sayar ve sunucu dolu görünür. Genel bakış ve Sistem sayfası
+  artık programların kullandığını ve VMware'in aldığını ayrı gösterir; dörtte biri aşarsa panelde uyarır ve e-posta bildirimi gönderir.
+
 ### 2.21.0 (2026-12-28) — imzalı log arşivi
 Yeni **Log arşivi** sayfası, 5651 sayılı Kanun kapsamındaki kayıt yükümlülüğü için log imzalama ve saklama desteği verir (tek başına
 uyumluluk sağlamaz: yer sağlayıcı bildirimi ve KVKK yükümlülükleri ayrıca yerine getirilmelidir). Varsayılan kapalıdır.

@@ -16,7 +16,7 @@
     {% set mu = s.mem_total - s.mem_avail %}
     <div class="stat-v"><span data-k="mem">{{ mu|pct(s.mem_total) }}</span>%</div>
     <progress data-k="mem-bar" value="{{ mu|pct(s.mem_total) }}" max="100"></progress>
-    <div class="stat-f">{{ mu|size }} / {{ s.mem_total|size }}</div></div>
+    <div class="stat-f">{{ mu|size }} / {{ s.mem_total|size }}{% if s.mem_host %}<br>programlar {{ [mu - s.mem_host, 0]|max|size }} · <span class="nowrap">VMware {{ s.mem_host|size }}</span>{% endif %}</div></div>
   <div class="stat"><div class="stat-h">{{ icon("archive") }} Disk</div>
     {% set du = s.disk_total - s.disk_free %}
     <div class="stat-v"><span data-k="disk">{{ du|pct(s.disk_total) }}</span>%</div>

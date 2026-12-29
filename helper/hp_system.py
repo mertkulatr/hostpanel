@@ -48,6 +48,21 @@ def _meminfo():
     return m
 
 
+def ballooned(vmstat=None):
+    """VMware ana makinesinin bu sunucudan geri aldığı bellek (bayt). Linux bunu 'kullanılıyor' sayar ama hiçbir programa
+    ait değildir. KVM/virtio'da geri alınan bellek zaten MemTotal'dan düştüğü için burada sayılmaz."""
+    if vmstat is None:
+        if not Path("/sys/module/vmw_balloon").exists():
+            return 0
+        vmstat = Path("/proc/vmstat").read_text()
+    n = {k: int(v) for k, v in re.findall(r"^(balloon_(?:in|de)flate) (\d+)$", vmstat, re.M)}
+    return max(0, n.get("balloon_inflate", 0) - n.get("balloon_deflate", 0)) * os.sysconf("SC_PAGE_SIZE")
+
+
+def balloon_high(total, taken):
+    return bool(total) and taken * 4 >= total   # dörtte biri: küçük oynamalar uyarı üretmez
+
+
 def _service_states():
     rc, out = run(["systemctl", "is-active"] + SERVICES)
     states = out.splitlines()
@@ -125,6 +140,7 @@ def a_sys_status(p):
     i2, t2 = _cpu_times()
     cpu = 0.0 if t2 == t1 else round(100.0 * (1 - (i2 - i1) / (t2 - t1)), 1)
     m = _meminfo()
+    taken = ballooned()
     disk = os.statvfs("/")
     with open("/proc/uptime") as f:
         up = float(f.read().split()[0])
@@ -140,6 +156,7 @@ def a_sys_status(p):
         "hostname": socket.gethostname(), "os": os_name, "kernel": platform.release(),
         "uptime": int(up), "load": os.getloadavg(), "cpus": os.cpu_count(), "cpu": cpu,
         "mem_total": m.get("MemTotal", 0), "mem_avail": m.get("MemAvailable", 0),
+        "mem_host": taken, "mem_host_high": balloon_high(m.get("MemTotal", 0), taken),
         "swap_total": m.get("SwapTotal", 0), "swap_free": m.get("SwapFree", 0),
         "disk_total": disk.f_blocks * disk.f_frsize, "disk_free": disk.f_bavail * disk.f_frsize,
         "services": _service_states(),

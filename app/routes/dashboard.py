@@ -38,6 +38,9 @@ def dashboard(request: Request, range: str = "24h"):
     containers = (sysst or {}).get("containers") or []
     mailcow = [c for c in containers if "mailcow" in c["name"]]
     warn = []
+    if sysst and sysst.get("mem_host_high"):
+        warn.append(f"Bu sunucunun çalıştığı VMware ana makinesi, belleğin {sysst['mem_host'] / 1024 ** 3:.1f} GB'ını geri almış. "
+                    "Bellek programlarda değil, ana makinede yetmiyor. Çözüm: sanal makineye bellek rezervasyonu tanımlamak ya da sağlayıcıdan istemek.")
     for s in sites:
         if s["ssl"] and s.get("ssl_expires"):
             from core import f_days

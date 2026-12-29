@@ -32,6 +32,7 @@ EVENTS = {
     "ssl": "SSL sertifikası 14 günden az kaldığında",
     "disk": "Disk alanı azaldığında",
     "service": "Bir servis durduğunda",
+    "memory": "Ana makine (VMware) sunucunun belleğinin önemli bir kısmını geri aldığında",
     "backup": "Otomatik veya uzak yedek başarısız olduğunda",
     "quota": "Bir site disk kotasına yaklaştığında veya dolduğunda (site sahibine de gider)",
     "mail": "Bir posta kutusu veya alan adı günlük gönderim sınırına yaklaştığında",
@@ -225,6 +226,12 @@ def checks(cfg=None):
         if rc == 0:
             units.append(extra)
     import hp_system
+    total, taken = hp_system._meminfo().get("MemTotal", 0), hp_system.ballooned()
+    if hp_system.balloon_high(total, taken):
+        found.append(("memory", "memory:balloon", f"VMware sunucunun belleğinin {taken / 1024 ** 3:.1f} GB'ını geri aldı",
+                      f"Sunucunun {total / 1024 ** 3:.1f} GB belleğinin {taken / 1024 ** 3:.1f} GB'ını, üzerinde çalıştığı VMware ana makinesi geri almış.\n"
+                      "Bu bellek programlarda değil; ana makinede bellek yetmiyor demektir ve sunucuyu yavaşlatabilir.\n"
+                      "Çözüm ana makinede: bu sanal makineye bellek rezervasyonu tanımla ya da sağlayıcından iste."))
     rc, out = run(["systemctl", "is-active"] + units)
     states = list(zip(units, out.splitlines()))
     if hp_system.stopped_site_units():
@@ -245,7 +252,7 @@ def run_checks():
     sent = 0
     if cfg.get("enabled"):
         for kind, key, subject, body in found:
-            sent += alert(kind, key, subject, body)
+            sent += alert(kind, key, subject, body, **({"every": 7 * 86400} if kind == "memory" else {}))
     try:
         import hp_update
         up = hp_update.check()

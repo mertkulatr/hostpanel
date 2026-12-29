@@ -415,7 +415,10 @@ if step in ("all", "ext"):
     with open(sn, "w") as fh:
         fh.write(f"fastcgi_pass unix:/run/php/php8.3-fpm-{U}.sock;\n")
     os.system("systemctl reload php8.3-fpm; systemctl reload nginx")
-    time.sleep(1)
+    for _ in range(30):    # takımlar aynı anda çalışırken PHP'nin yeniden yüklenmesi uzayabilir
+        time.sleep(0.5)
+        if "YAVAS-TAMAM" in http(D, "/yavas.php")[2]:
+            break
     expect("eski duzen kuruldu", "YAVAS-TAMAM" in http(D, "/yavas.php")[2])
     codes, stop = [], threading.Event()
     with open(f"/var/www/{D}/public_html/hiz.php", "w") as fh:
@@ -642,6 +645,23 @@ if step in ("all", "sys"):
     s = ok("sys_status", docker=True)
     print("     cpu", s["cpu"], "servis", len(s["services"]), "konteyner", len(s["containers"] or []))
     ok("php_status")
+    out = os.popen(f"""cd {os.environ['HP_T']} && python3 - <<'PY' 2>&1
+import hp_system as h, hp_notify as n
+G = 1024 ** 3
+v = "nr_free_pages 5\\nballoon_inflate 59879092\\nballoon_deflate 58558322\\nballoon_migrate 7\\n"
+assert h.ballooned(v) == 1320770 * 4096 and h.ballooned("nr_free_pages 5\\n") == 0 and h.ballooned("balloon_inflate 1\\nballoon_deflate 9\\n") == 0
+assert h.balloon_high(8 * G, 2 * G) and not h.balloon_high(8 * G, 2 * G - 1) and not h.balloon_high(0, 0)
+for taken, want in ((5 * G, 1), (0, 0)):
+    h.ballooned = lambda: taken
+    h._meminfo = lambda: {{"MemTotal": 8 * G}}
+    assert len([x for x in n.checks() if x[0] == "memory"]) == want
+print("TAMAM")
+PY""").read()
+    if s["mem_host"] < 0 or s["mem_host"] >= s["mem_total"] or out.strip() != "TAMAM":
+        print("FAIL VMware bellek olcumu", s["mem_host"], out[-600:])
+        fails += 1
+    else:
+        print("ok   VMware'in geri aldigi bellek ayri olculur, yuksekse bildirilir")
     ok("security_status")
     ok("job_list")
     ok("server_info")

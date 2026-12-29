@@ -11,6 +11,8 @@
     <dt>Çekirdek</dt><dd>{{ s.kernel }}</dd><dt>Çalışma süresi</dt><dd>{{ s.uptime|duration }}</dd>
     <dt>CPU</dt><dd>{{ s.cpus }} çekirdek · %{{ s.cpu }} · yük {{ "%.2f / %.2f / %.2f"|format(*s.load) }}</dd>
     {% set mu = s.mem_total - s.mem_avail %}<dt>Bellek</dt><dd>{{ mu|size }} / {{ s.mem_total|size }} <progress class="mini" value="{{ mu|pct(s.mem_total) }}" max="100"></progress></dd>
+    {% if s.mem_host %}<dt>Programlar</dt><dd>{{ [mu - s.mem_host, 0]|max|size }}</dd>
+    <dt>VMware'in aldığı</dt><dd>{{ s.mem_host|size }}{% if s.mem_host_high %} <span class="badge warn">yüksek</span>{% endif %} <span class="muted sm">ana makine geri almış; çözümü ana makinede bellek rezervasyonu</span></dd>{% endif %}
     {% if s.swap_total %}<dt>Swap</dt><dd>{{ (s.swap_total - s.swap_free)|size }} / {{ s.swap_total|size }}</dd>{% endif %}
     {% set du = s.disk_total - s.disk_free %}<dt>Disk (/)</dt><dd>{{ du|size }} / {{ s.disk_total|size }} <progress class="mini" value="{{ du|pct(s.disk_total) }}" max="100"></progress></dd></dl>
 </section>
