@@ -33,11 +33,11 @@ while True:
 P
 BRIDGE=$!; trap 'kill $BRIDGE 2>/dev/null' EXIT; sleep 0.5
 SINCE=$(date '+%Y-%m-%d %H:%M:%S')
-HP_BASE=http://127.0.0.1:8009 HP_USER=hp-verify HP_TEST_DB=/opt/hostpanel/data/panel.db /opt/hostpanel/venv/bin/python /opt/hostpanel-src/tests/t_panel.py > /tmp/hp-verify.log 2>&1
+PD=$(. /etc/hostpanel/hostpanel.conf; echo "$PANEL_DOMAIN")
+HP_EDGE="$PD" HP_BASE=http://127.0.0.1:8009 HP_USER=hp-verify HP_TEST_DB=/opt/hostpanel/data/panel.db /opt/hostpanel/venv/bin/python /opt/hostpanel-src/tests/t_panel.py > /tmp/hp-verify.log 2>&1
 rc=$?
 grep -vE '^ok ' /tmp/hp-verify.log | tail -5
 # nginx katmanı: oturumsuz büyük gövde kabul edilmez, duran dosyalar sıkıştırılır ve önbelleğe alınır
-PD=$(. /etc/hostpanel/hostpanel.conf; echo "$PANEL_DOMAIN")
 ng() { curl -sk -m 20 --resolve "$PD:443:127.0.0.1" "$@"; }
 nk() { [ "$2" = "$3" ] || { echo "FAIL $1: $2 (beklenen $3)"; rc=1; }; }
 BIG=$(mktemp); head -c 20000000 /dev/zero > "$BIG"

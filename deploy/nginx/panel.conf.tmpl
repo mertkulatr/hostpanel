@@ -32,6 +32,7 @@ server {
 
     # phpMyAdmin (/veritabani/): yalnizca gecerli panel oturumu ile
     location = /_hp_auth {
+        client_max_body_size 0;   # alt istek yüklemenin boyutunu taşır (gövdesini değil); sınırı asıl konum koyar
         internal;
         proxy_pass http://unix:/run/hostpanel-web/panel.sock:/auth/check;
         proxy_pass_request_body off;

@@ -145,6 +145,18 @@ code, h, c = req("POST", f"/sites/{D}/files/save", {"csrf": CSRF, "path": "publi
                  "content": "<?php echo 'panel-ok';\n" + ("x" * 1500000) + "\n"})
 check("buyuk dosya kaydi (1.5MB) 303", code == 303 and "err=" not in (h.get("location") or ""), h.get("location"))
 get(f"/sites/{D}/files/edit?path=public_html/klasor/test.php")
+EDGE = os.environ.get("HP_EDGE")   # canlı doğrulama: büyük dosya gerçek yoldan (nginx) da yüklenebilmeli
+if EDGE:
+    import subprocess
+    import tempfile
+    with tempfile.NamedTemporaryFile() as big:
+        big.truncate(20_000_000)
+        out = subprocess.run(["curl", "-sk", "-m", "60", "--resolve", f"{EDGE}:443:127.0.0.1", "-K", "-", "-o", "/dev/null", "-w", "%{http_code} %{redirect_url}",
+                              "-F", f"csrf={CSRF}", "-F", "path=public_html", "-F", f"files=@{big.name};filename=buyuk.bin", f"https://{EDGE}/sites/{D}/files/upload"],
+                             input='header = "Cookie: ' + "; ".join(f"{k}={v}" for k, v in cookie.items()) + '"\n', capture_output=True, text=True).stdout
+    check("nginx uzerinden 20 MB yukleme", out.startswith(("200", "303")) and "login" not in out and "err=" not in out, out)
+    f_ = get(f"/sites/{D}/files?path=public_html")
+    check("buyuk dosya yerinde", "buyuk.bin" in f_[2], "")
 code, h, c = req("POST", f"/sites/{D}/files/upload", {"csrf": CSRF, "path": "public_html"},
                  files=[("files", ("bir.txt", b"1")), ("files", ("iki.txt", b"22"))],
                  headers={"X-Requested-With": "fetch"})

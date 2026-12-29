@@ -668,7 +668,6 @@ server {{
         gzip_min_length 1024;
         gzip_types text/css text/javascript application/javascript image/svg+xml;
         gzip_vary on;
-        add_header Cache-Control "no-cache";
     }}
     location / {{
         proxy_read_timeout 300;
