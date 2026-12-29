@@ -299,7 +299,9 @@ def account_dns(request, actor, b, username: str):
                 dns = A.call("mail_dns", domain=d)
             except (RuntimeError, OSError):
                 pass
+        # sunucunun kendi A ve PTR kaydı müşterinin işi değil: yalnızca kendi alan adına ekleyeceği kayıtlar gider
+        own = [r for r in dns.get("records", []) if r["type"] != "PTR" and not (r["type"] == "A" and r["name"] == dns.get("hostname"))]
         out.append({"domain": d, "kind": "mail", "hostname": dns.get("hostname", ""),
-                    "records": [{k: r[k] for k in ("type", "name", "value")} for r in dns.get("records", [])]})
+                    "records": [{k: r[k] for k in ("type", "name", "value")} for r in own]})
     _log(actor, request, "dns_info", t["username"])
     return {"server_ip": ip, "domains": out}

@@ -180,6 +180,10 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.26.1 (2026-12-30) — müşteriye giden DNS kayıtları
+- Hizmet açılınca müşteriye iletilen DNS listesinde (`/accounts/{u}/dns`) artık sunucunun kendi A ve PTR kaydı yok; yalnızca müşterinin kendi
+  alan adına ekleyeceği kayıtlar gider. Kendi e-posta sistemimizle açılan hizmetlerde görülüyordu.
+
 ### 2.26.0 (2026-12-30) — mailcow kutularını taşıma
 - Aynı sunucudaki (durdurulmuş) mailcow'dan kendi e-posta sistemimize geçiş: alan adları, kutular (**aynı şifreyle**), iletiler ve klasörler
   (okundu/yıldız/etiket, tarih ve ileti numaraları korunur), yönlendirmeler, alan adı takma adları, kişiler ve takvim.

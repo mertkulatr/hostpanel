@@ -494,6 +494,8 @@ if MAILCOW:
     check("dns kayitlari: posta MX + SPF + DKIM", code == 200 and md.get("kind") == "mail"
           and any(x["type"] == "MX" for x in md.get("records", []))
           and any(x["name"].endswith("._domainkey." + MB_D) for x in md.get("records", [])), r)
+    check("dns kayitlari: musteriye yalnizca kendi alan adinin kayitlari gider", len(md.get("records", [])) >= 4
+          and all(x["type"] != "PTR" and (x["name"] == MB_D or x["name"].endswith("." + MB_D)) for x in md["records"]), md)
     dm = {x["domain"]: x for x in helper("mail_domains")}.get(MB_D, {})
     check("alan adi kutu basi sinir 100 MB", dm.get("max_quota_mbox") == 100 * 1048576 and dm.get("quota") == 300 * 1048576, dm)
     cb = Client()
