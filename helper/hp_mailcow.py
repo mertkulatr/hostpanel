@@ -13,7 +13,8 @@ import urllib.request
 from pathlib import Path
 
 from hp_core import (
-    APT_ENV, MAILCOW_CONF, NGX_AVAIL, NGX_ENABLED, STATE_ROOT, HelperError, atomic, check_int, must, run, start_job,
+    APT_ENV, MAILCOW_CONF, NGX_AVAIL, NGX_ENABLED, STATE_ROOT, HelperError, atomic, apt_update, check_int, must, run,
+    start_job,
 )
 
 MAILCOW_DIR = MAILCOW_CONF.parent
@@ -290,7 +291,9 @@ def _set_conf(values):
 def _docker(job):
     if run(["docker", "compose", "version"])[0]:
         job.log("Docker kuruluyor...")
-        must(["apt-get", "-o", "DPkg::Lock::Timeout=600", "update", "-q"], "paket listesi alinamadi", 600, env=APT_ENV)
+        rc, out = apt_update()
+        if rc:
+            raise HelperError("paket listesi alinamadi: " + out[-600:])
         must(["apt-get", "-o", "DPkg::Lock::Timeout=600", "install", "-y", "-q", "docker.io", "docker-compose-v2"],
              "Docker kurulamadi", 1800, env=APT_ENV)
     must(["apt-get", "-o", "DPkg::Lock::Timeout=600", "install", "-y", "-q", "git", "jq", "curl", "openssl"],

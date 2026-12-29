@@ -346,6 +346,33 @@ O._newer(f, o1)
 check("ayni saniyedeki ikinci yazim zamani ilerletir", O._mtime(f) // 10 ** 9 == o1 // 10 ** 9 + 1)
 check("panel ve posta sunucu adi cakismaz", fails(O.check_host, "a b") and fails(O.check_host, "localhost"))
 
+# ---- aynı adı tutan eski (elle kurulmuş mailcow) nginx kaydı ----
+import types  # noqa: E402
+NG = ROOT / "ng"
+for x in ("sites-available", "sites-enabled", "conf.d"):
+    (NG / x).mkdir(parents=True)
+_en, _store, _run, O.NGX_ENABLED = O.NGX_ENABLED, O.store, O.run, NG / "sites-enabled"
+O.store, O.run = (lambda s: None), (lambda *a, **k: (0, ""))
+
+
+def _vh(name, names):
+    (NG / "sites-available" / name).write_text(f"server {{ listen 80; server_name {names}; }}\n# server_name yorum.ornek.com;\n")
+    (NG / "sites-enabled" / name).symlink_to(f"../sites-available/{name}")
+
+
+_job, _s = types.SimpleNamespace(log=lambda *_: None), {}
+_vh("eski-mailcow", "mail.ornek.com autodiscover.ornek.com autoconfig.ornek.com")
+_vh("baska", "ornek.com www.ornek.com")
+O.park_vhosts(_job, _s, "mail.ornek.com")
+check("eski posta kaydi devreden cikar, dosyasi ve oteki site kalir", not (NG / "sites-enabled/eski-mailcow").is_symlink()
+      and (NG / "sites-available/eski-mailcow").exists() and (NG / "sites-enabled/baska").exists() and list(_s["parked"]) == ["eski-mailcow"])
+O.unpark_vhosts(_s)
+check("durdurulunca eski kayit geri gelir", (NG / "sites-enabled/eski-mailcow").exists() and "parked" not in _s)
+_vh("karisik", "mail.ornek.com magaza.com")
+check("baska site iceren kayda dokunulmaz", fails(O.park_vhosts, _job, _s, "mail.ornek.com") and (NG / "sites-enabled/karisik").exists()
+      and (NG / "sites-enabled/eski-mailcow").exists() and not _s.get("parked"))
+O.NGX_ENABLED, O.store, O.run = _en, _store, _run
+
 # ---- webmail parçaları ----
 sys.path[:0] = [str(T / "mail/webmail")]
 os.environ["HP_WM_DATA"] = str(ROOT / "wm")

@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 from hp_core import (
-    APT_ENV, GLOBAL_DIR, HelperError, all_states, atomic, check_php, installed_php, must, run, start_job,
+    APT_ENV, GLOBAL_DIR, HelperError, all_states, apt_update, atomic, check_php, installed_php, must, run, start_job,
 )
 from hp_sites import INI_RULES, check_ini, fpm_reload, site_unit
 
@@ -188,7 +188,7 @@ def a_updates_info(p):
 def a_updates_refresh(p):
     def job(j):
         j.log("apt-get update calisiyor...")
-        rc, out = run(["apt-get", "update"], timeout=600, env=APT_ENV)
+        rc, out = apt_update()
         j.log(out[-1500:])
         if rc:
             raise HelperError("apt update basarisiz")
@@ -201,7 +201,7 @@ def a_updates_refresh(p):
 def a_updates_install(p):
     def job(j):
         j.log("apt-get update...")
-        rc, out = run(["apt-get", "update"], timeout=600, env=APT_ENV)
+        rc, out = apt_update()
         if rc:
             raise HelperError("apt update basarisiz: " + out[-500:])
         j.log("apt-get upgrade (mevcut yapilandirmalar korunur)...")
@@ -258,7 +258,7 @@ def a_php_status(p):
 
 def a_php_check(p):
     def job(j):
-        rc, o = run(["apt-get", "update"], timeout=300, env=APT_ENV)
+        rc, o = apt_update(300)
         if rc:
             raise HelperError(f"apt update hatasi: {o[-400:]}")
         res = {}

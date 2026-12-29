@@ -76,7 +76,7 @@ if [ $GUNCELLE != 1 ] && [ -z "$EMAIL" ]; then hata "--eposta zorunlu (yönetici
 paketler() {
   adim "Sistem paketleri"
   echo "   (ayrıntılı çıktı: $LOG)"
-  apt-get update -q >>"$LOG" 2>&1
+  apt-get -o Acquire::AllowReleaseInfoChange::Label=true update -q >>"$LOG" 2>&1
   apt-get -y -q install software-properties-common curl ca-certificates gnupg ufw git unzip tar openssl cron >>"$LOG" 2>&1
   if ! apt-cache policy 2>/dev/null | grep -q ondrej/php; then LC_ALL=C.UTF-8 add-apt-repository -y ppa:ondrej/php >>"$LOG" 2>&1; fi
   if [ "$VERSION_ID" = 22.04 ] && [ ! -f /etc/apt/sources.list.d/mariadb.sources ] && [ ! -f /etc/apt/sources.list.d/mariadb.list ]; then
@@ -86,7 +86,7 @@ paketler() {
   if ! command -v node >/dev/null || [ "$(node -v | cut -c2- | cut -d. -f1)" -lt 20 ]; then
     curl -fsSL https://deb.nodesource.com/setup_22.x | bash - >>"$LOG" 2>&1
   fi
-  apt-get update -q >>"$LOG" 2>&1
+  apt-get -o Acquire::AllowReleaseInfoChange::Label=true update -q >>"$LOG" 2>&1
   apt-get -y -q -o Dpkg::Options::=--force-confold install \
     php8.3 php8.3-{common,cli,gd,mysql,mbstring,bcmath,xml,fpm,curl,zip,intl,redis} \
     mariadb-server mariadb-client nginx redis-server nodejs certbot python3-certbot-nginx >>"$LOG" 2>&1 \

@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 
 from hp_core import (
-    CONF, NGX_AVAIL, NGX_ENABLED, PANEL_DOMAIN, STATE_ROOT, APT_ENV, HelperError, all_states, atomic,
+    CONF, NGX_AVAIL, NGX_ENABLED, PANEL_DOMAIN, STATE_ROOT, APT_ENV, HelperError, all_states, apt_update, atomic,
     check_int, must, run,
 )
 
@@ -832,6 +832,56 @@ def render_vhost(host):
         nginx_test_reload(restore)
 
 
+def _names_in(text):
+    """nginx dosyasındaki bütün server_name değerleri."""
+    text = re.sub(r"(?m)#.*$", "", text)
+    return {n.strip("\"'").lower() for m in re.findall(r"\bserver_name\s+([^;]+);", text) for n in m.split()}
+
+
+def foreign_vhosts(host):
+    """Posta adını tutan, bizim yazmadığımız nginx kayıtları: [(yol, yalnızca posta adları mı)].
+    Örnek: elle kurulmuş mailcow'un eski kaydı. Aynı ad iki kayıtta olursa nginx ilkini kullanır, webmail açılmaz."""
+    base = host.split(".", 1)[1]
+    mail = {host, *(f"{x}.{base}" for x in ("autodiscover", "autoconfig", "mta-sts", "webmail", "mail"))}
+    found = []
+    for f in [*sorted(NGX_ENABLED.iterdir()), *sorted((NGX_ENABLED.parent / "conf.d").glob("*.conf"))]:
+        if f.name == VHOST or f.name.startswith("."):
+            continue
+        try:
+            names = _names_in(f.read_text())
+        except (OSError, UnicodeDecodeError):
+            continue
+        if host in names:
+            found.append((f, f.is_symlink() and f.parent == NGX_ENABLED and names <= mail))
+    return found
+
+
+def check_vhosts(host):
+    bad = [str(f) for f, movable in foreign_vhosts(host) if not movable]
+    if bad:
+        raise HelperError(f"{host} adini baska bir nginx kaydi kullaniyor: {', '.join(bad)}; once o kayittan {host} adini cikar")
+
+
+def park_vhosts(job, s, host):
+    """Eski posta kaydını devreden çıkarır: yalnızca sites-enabled bağlantısı kalkar, dosyanın kendisi durur."""
+    check_vhosts(host)
+    for f, _ in foreign_vhosts(host):
+        s.setdefault("parked", {})[f.name] = os.readlink(f)
+        store(s)
+        f.unlink()
+        job.log(f"{host} adini tutan eski nginx kaydi devreden cikarildi (dosyasi silinmedi): {f.name}")
+
+
+def unpark_vhosts(s):
+    """Kendi e-posta sistemimiz durdurulunca eski kayıtları geri bağlar."""
+    for name, target in s.pop("parked", {}).items():
+        link = NGX_ENABLED / name
+        if not os.path.lexists(link) and (NGX_ENABLED / target).exists():
+            link.symlink_to(target)
+            if run(["nginx", "-t"])[0]:
+                link.unlink()
+
+
 def _firewall(s, on):
     rc, out = run(["ufw", "status"])
     if rc or "Status: active" not in out:
@@ -900,6 +950,7 @@ def install_job(job, host):
     if busy:
         raise HelperError("bu portlar baska bir program tarafindan kullaniliyor: "
                           + ", ".join(f"{p} ({n})" for p, n in sorted(busy.items())))
+    check_vhosts(host)
     for f in (PF / "main.cf", PF / "master.cf", DC / "dovecot.conf"):
         _keep_original(f)
     job.log("Paketler kuruluyor: " + ", ".join(PACKAGES))
@@ -911,7 +962,9 @@ def install_job(job, host):
     try:
         run(["debconf-set-selections"], input="postfix postfix/main_mailer_type select No configuration\n"
             f"postfix postfix/mailname string {host}\n")
-        must(["apt-get", "-o", "DPkg::Lock::Timeout=600", "update", "-q"], "paket listesi alinamadi", 600, env=APT_ENV)
+        rc, out = apt_update()
+        if rc:
+            raise HelperError("paket listesi alinamadi: " + out[-600:])
         must(["apt-get", "-o", "DPkg::Lock::Timeout=600", "install", "-y", "-q", "--no-install-recommends",
               "-o", "Dpkg::Options::=--force-confold", *PACKAGES], "paketler kurulamadi", 1800, env=APT_ENV)
     finally:
@@ -926,6 +979,8 @@ def install_job(job, host):
     if not Path("/etc/aliases").exists():
         atomic("/etc/aliases", "postmaster: root\n")
     job.log("Web adresi ve sertifika hazirlaniyor...")
+    with MAIL_LOCK:
+        park_vhosts(job, load(), host)
     render_vhost(host)
     _issue_cert(job, host)
     job.log("Ayarlar yaziliyor...")
@@ -1012,6 +1067,7 @@ def disable_job(job):
         with CONFIG_LOCK:
             (NGX_ENABLED / VHOST).unlink(missing_ok=True)
             (NGX_AVAIL / VHOST).unlink(missing_ok=True)
+            unpark_vhosts(s)
             run(["systemctl", "reload", "nginx"])
         for f in ("fail2ban/jail.d/hostpanel-mail.local", "fail2ban/filter.d/hostpanel-mail.conf",
                   "fail2ban/filter.d/hostpanel-webmail.conf",

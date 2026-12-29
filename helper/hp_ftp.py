@@ -17,7 +17,7 @@ import traceback
 from pathlib import Path
 
 from hp_core import (
-    CONFIG_LOCK, PANEL_DOMAIN, STATE_ROOT, WEB_ROOT, HelperError, all_states, atomic, check_bool, check_domain, load, must, run,
+    CONFIG_LOCK, PANEL_DOMAIN, STATE_ROOT, WEB_ROOT, HelperError, all_states, apt_update, atomic, check_bool, check_domain, load, must, run,
     save, start_job,
 )
 
@@ -301,7 +301,7 @@ def _enable(job, plain):
                            "[Unit]\nConditionPathExists=/etc/hostpanel/ftp/paket-servisi-acik\n")
             run(["systemctl", "daemon-reload"])
             env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
-            run(["apt-get", "update", "-q"], timeout=300, env=env)
+            apt_update(300)
             must(["apt-get", "install", "-y", "-q", "--no-install-recommends", "-o", "DPkg::Lock::Timeout=180", "proftpd-core", "proftpd-mod-crypto"],
                  "ProFTPD kurulamadi", timeout=900, env=env)
         job.log("Ayarlar yazılıyor")

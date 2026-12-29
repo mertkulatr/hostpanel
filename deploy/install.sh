@@ -70,7 +70,7 @@ if pgrep -x unattended-upgr >/dev/null || pgrep -f "^/usr/bin/python3 /usr/bin/u
 fi
 
 say "1/8 Sistem paketleri"
-apt-get $LOCK $APT_NET update -q >/dev/null || true
+apt-get $LOCK $APT_NET -o Acquire::AllowReleaseInfoChange::Label=true update -q >/dev/null || true
 $APT install --no-install-recommends \
   nginx mariadb-server mariadb-client certbot python3-certbot-nginx \
   python3 python3-venv python3-pip python3-systemd python3-cryptography sqlite3 rsync curl git zip unzip tar openssl \
@@ -100,7 +100,7 @@ for v in $PHPS; do [ "$v" = "$NATIVE" ] || need_repo=1; done
 if [ $need_repo = 1 ]; then
   echo "   Ek PHP sürümleri için depo ekleniyor..."
   add_php_repo || warn "PHP deposu eklenemedi"
-  apt-get $LOCK $APT_NET update -q >/dev/null 2>&1 || true
+  apt-get $LOCK $APT_NET -o Acquire::AllowReleaseInfoChange::Label=true update -q >/dev/null 2>&1 || true
 fi
 WANT=""
 for v in $PHPS; do

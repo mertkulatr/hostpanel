@@ -179,6 +179,12 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.25.1 (2026-12-30) — paket deposu ve posta adı
+- PHP deposu görünen adını değiştirdiğinde ("changed its 'Label' value") e-posta, FTP, Docker kurulumu ve güncellemeler durmuyor; imza ve
+  kaynak denetimi aynen sürüyor.
+- Durdurulmuş mailcow ile aynı ad (örn. `mail.ornek.com`) kendi e-posta sistemimizde kullanılabilir: o adı tutan eski nginx kaydı silinmeden
+  devreden çıkarılır, kendi sistemimiz durdurulunca geri gelir. Başka siteleri de içeren kayda dokunulmaz, kurulum açık bir uyarıyla durur.
+
 ### 2.25.0 (2026-12-29) — ücretli SSL sertifikası
 - Her sitede yeni **SSL** sekmesi: müşteri, başka firmadan aldığı sertifikayı kendisi kurar ve yeniler.
 - **CSR** panelde oluşturulur (tek ad, www, wildcard, çoklu ad; RSA 2048/4096, ECDSA). Özel anahtar sunucudan çıkmaz, sertifika gelince

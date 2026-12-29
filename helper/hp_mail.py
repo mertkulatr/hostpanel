@@ -70,7 +70,7 @@ def a_mail_options(p):
     with open("/proc/meminfo") as f:
         mem = {k: int(v.split()[0]) * 1024 for k, v in (x.split(":", 1) for x in f)}
     st = os.statvfs("/opt")
-    return {"backend": backend(), "suggest": own.suggest_host(), "busy": own.busy_ports(),
+    return {"backend": backend(), "suggest": cow.hostname() if MAILCOW_CONF.exists() else own.suggest_host(), "busy": own.busy_ports(),
             "ram": mem.get("MemTotal", 0), "ram_free": mem.get("MemAvailable", 0),
             "disk_free": st.f_bavail * st.f_frsize, "cow_ram": cow.MIN_RAM, "cow_disk": cow.MIN_DISK,
             "own_data": bool(own.load()["domains"]), "cow_present": MAILCOW_CONF.exists()}

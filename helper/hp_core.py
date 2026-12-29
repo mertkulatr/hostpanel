@@ -141,6 +141,13 @@ def run(cmd, timeout=120, env=None, input=None, cwd=None):
     return r.returncode, (r.stdout + r.stderr).strip()
 
 
+def apt_update(timeout=600):
+    """Paket listesini yeniler. Depo sahibi yalnızca görünen adını (Label) değiştirdiğinde apt onay bekleyip durur; bu kabul edilir.
+    İmza, kaynak (Origin) ve sürüm adı denetimleri aynen kalır."""
+    return run(["apt-get", "-o", "DPkg::Lock::Timeout=600", "-o", "Acquire::AllowReleaseInfoChange::Label=true", "update", "-q"],
+               timeout=timeout, env=APT_ENV)
+
+
 def must(cmd, msg, timeout=120, input=None, env=None, cwd=None):
     rc, out = run(cmd, timeout=timeout, input=input, env=env, cwd=cwd)
     if rc != 0:
