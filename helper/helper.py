@@ -26,14 +26,14 @@ from hp_core import (  # noqa: E402
     panel_uid,
 )
 import hp_sites, hp_files, hp_db, hp_backup, hp_cron, hp_system, hp_mail, hp_apps, hp_siteext, hp_clone  # noqa
-import hp_update, hp_notify, hp_remote, hp_metrics, hp_advisor, hp_quota, hp_firewall, hp_transfer, hp_logarc  # noqa: E402
+import hp_update, hp_notify, hp_remote, hp_metrics, hp_advisor, hp_quota, hp_firewall, hp_transfer, hp_logarc, hp_usage  # noqa: E402
 
 SOCK = os.environ.get("HP_SOCK", "/run/hostpanel/helper.sock")
 MAX_REQ = 8 * 1024 * 1024
 
 ACTIONS = {}
 for mod in (hp_core, hp_sites, hp_files, hp_db, hp_backup, hp_cron, hp_system, hp_mail, hp_apps,
-            hp_siteext, hp_clone, hp_update, hp_notify, hp_remote, hp_metrics, hp_advisor, hp_quota, hp_firewall, hp_transfer, hp_logarc):
+            hp_siteext, hp_clone, hp_update, hp_notify, hp_remote, hp_metrics, hp_advisor, hp_quota, hp_firewall, hp_transfer, hp_logarc, hp_usage):
     for name, spec in mod.ACTIONS.items():
         if name in ACTIONS:
             raise SystemExit(f"cift tanimli islem: {name}")
@@ -230,6 +230,8 @@ def main():
         threading.Thread(target=hp_mail.watch_loop, daemon=True, name="mail").start()
     if "HP_WEBMAIL_SOCK" in os.environ or os.environ.get("HP_MIGRATE", "1") == "1":
         serve_webmail()
+    if os.environ.get("HP_MIGRATE", "1") == "1" or hp_usage.TAG:
+        threading.Thread(target=hp_usage.loop, daemon=True, name="usage").start()
     if os.environ.get("HP_METRICS_LOOP", "1") == "1":
         threading.Thread(target=hp_metrics.loop, daemon=True, name="metrics").start()
     print(f"hostpanel-helper hazir, {len(ACTIONS)} islem", flush=True)

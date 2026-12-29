@@ -52,6 +52,11 @@ def dashboard(request: Request, range: str = "24h"):
                and x["name"] not in ("fail2ban", "ufw")]
         if bad:
             warn.append("Çalışmayan servisler: " + ", ".join(bad))
+        try:
+            over = call("usage_active")
+        except (RuntimeError, OSError):
+            over = []
+        warn += [f"{x}. Ayrıntı: Görev yöneticisi." for x in over[:5]]
         if sysst["disk_total"] and sysst["disk_free"] / sysst["disk_total"] < 0.1:
             warn.append("Disk alanı %10'un altında.")
     return render(request, "dashboard.html", u, s=sysst, sites=sites, jobs=jobs, info=info,

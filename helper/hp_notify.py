@@ -32,6 +32,7 @@ EVENTS = {
     "ssl": "SSL sertifikası 14 günden az kaldığında",
     "disk": "Disk alanı azaldığında",
     "service": "Bir servis durduğunda",
+    "usage": "Bir alan adı ya da sunucu CPU, bellek veya ağ sınırını aştığında (sınırlar Görev yöneticisi sayfasında)",
     "memory": "Ana makine (VMware) sunucunun belleğinin önemli bir kısmını geri aldığında",
     "backup": "Otomatik veya uzak yedek başarısız olduğunda",
     "quota": "Bir site disk kotasına yaklaştığında veya dolduğunda (site sahibine de gider)",

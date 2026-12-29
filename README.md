@@ -179,6 +179,15 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.22.0 (2026-12-29) — görev yöneticisi
+Yeni **Görev yöneticisi** sayfası; CPU, bellek, ağ ve diski 2 saniyede bir canlı gösterir.
+- **Alan adları**: her sitenin CPU, veritabanı, bellek, gelen/giden trafik, istek, dış bağlantı ve depolama kullanımı ayrı ayrı. CPU ve bellek
+  sitenin kendi PHP servisinden, trafik nginx'ten (statik dosyalar dahil) ölçülür. "Dış bağlantı" ele geçirilmiş siteyi fark ettirir.
+- **Uygulamalar ve süreçler**: MariaDB, nginx, e-posta, Docker ve en çok kaynak kullanan süreçler.
+- **Geçmiş**: alan adı başına 24 saat / 7 gün ortalama, en yüksek değer ve toplam trafik.
+- **Uyarı**: bir alan adı (veya sunucu) CPU, bellek ya da ağ sınırını belirlenen süre boyunca aşarsa panelde görünür ve e-posta gider.
+  Sınırlar sayfadan ayarlanır; kısa sıçramalar uyarı üretmez.
+
 ### 2.21.1 (2026-12-29) — VMware'in geri aldığı bellek
 - VMware ana makinesi bellek geri aldığında (balloon) Linux bunu kullanılıyor sayar ve sunucu dolu görünür. Genel bakış ve Sistem sayfası
   artık programların kullandığını ve VMware'in aldığını ayrı gösterir; dörtte biri aşarsa panelde uyarır ve e-posta bildirimi gönderir.

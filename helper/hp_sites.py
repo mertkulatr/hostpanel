@@ -250,7 +250,8 @@ def _site_body(st, https=False):
     d = st["domain"] if isinstance(st, dict) else st
     st = st if isinstance(st, dict) else {}
     import hp_logarc
-    archive = hp_logarc.site_line() if hp_logarc.for_site(d) else []
+    import hp_usage
+    archive = (hp_logarc.site_line() if hp_logarc.for_site(d) else []) + hp_usage.site_line(d)
     head = [
         f"    root {WEB_ROOT}/{d}/public_html;",
         SYMLINK_GUARD,

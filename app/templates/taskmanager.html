@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, csrf_input %}
+{% block title %}Görev yöneticisi{% endblock %}
+{% block crumb %}Görev yöneticisi{% endblock %}
+{% macro tile(key, ic, label) %}<div class="stat tm-tile"><div class="stat-h">{{ icon(ic) }} {{ label }}</div>
+  <div class="stat-v" data-tm="{{ key }}">…</div>
+  <svg viewBox="0 0 300 60" preserveAspectRatio="none" role="img" aria-label="{{ label }}, son 2 dakika"><path class="ln-area" data-area="{{ key }}"/><path class="ln" data-line="{{ key }}"/>{% if key == "net" %}<path class="ln alt" data-line="net2"/>{% endif %}</svg>
+  <div class="stat-f" data-tm="{{ key }}-f">&nbsp;</div></div>{% endmacro %}
+{% block body %}
+{% for e in (d.events if d else []) if not e.end %}{% if loop.index <= 5 %}<div class="alert warn">{{ icon("alert") }}<span><b>{{ e.d or "Sunucu" }}</b> sınırı aşıyor: {{ {"cpu": "CPU", "mem": "bellek", "mbit": "ağ"}[e.kind] }} {{ "%g Mbit/s"|format(e.value) if e.kind == "mbit" else "%%%g"|format(e.value) }}, {{ e.start|dt }} tarihinden beri</span></div>{% endif %}{% endfor %}
+<div data-taskman="/taskmanager/live.json">
+<div class="alert err" data-tm-err hidden></div>
+<div class="stats">{{ tile("cpu", "activity", "CPU") }}{{ tile("mem", "server", "Bellek") }}{{ tile("net", "globe", "Ağ") }}{{ tile("disk", "archive", "Disk") }}</div>
+<section class="card">
+  <div class="card-h"><nav class="seg" role="tablist"><button type="button" role="tab" data-tab="sites" aria-selected="true">Alan adları</button><button type="button" role="tab" data-tab="services" aria-selected="false">Uygulamalar</button><button type="button" role="tab" data-tab="procs" aria-selected="false">Süreçler</button></nav>
+    <span class="muted sm" data-tm-note>ölçülüyor…</span></div>
+  <div class="table-wrap" data-pane="sites"><table class="table compact stack tm"><thead><tr>
+    <th data-k="d">Alan adı</th><th class="r" data-k="cpu">CPU</th><th class="r" data-k="db">Veritabanı</th><th class="r" data-k="mem">Bellek</th><th class="r" data-k="tx">Giden</th><th class="r" data-k="rx">Gelen</th><th class="r" data-k="req">İstek/sn</th><th class="r" data-k="out">Dış bağlantı</th><th class="r" data-k="disk">Depolama</th></tr></thead><tbody></tbody></table></div>
+  <div class="table-wrap" data-pane="services" hidden><table class="table compact stack tm"><thead><tr><th data-k="n">Uygulama</th><th class="r" data-k="cpu">CPU</th><th class="r" data-k="mem">Bellek</th><th class="r" data-k="io">Disk</th></tr></thead><tbody></tbody></table></div>
+  <div class="table-wrap" data-pane="procs" hidden><table class="table compact stack tm"><thead><tr><th data-k="n">Süreç</th><th data-k="u">Sahibi</th><th class="r" data-k="pid">PID</th><th class="r" data-k="cpu">CPU</th><th class="r" data-k="mem">Bellek</th></tr></thead><tbody></tbody></table></div>
+  <p class="hint">Yüzdeler bütün sunucuya göredir. "Dış bağlantı" sitenin kendi açtığı bağlantılardır (API, SMTP); ziyaretçisi olmayan bir sitede yüksekse site ele geçirilmiş olabilir. Sıralamak için başlığa tıkla.</p>
+</section>
+</div>
+
+{% if d %}
+<section class="card">
+  <div class="card-h"><h3>{{ icon("clock") }} Geçmiş</h3><nav class="seg">{% for r, l in [("24h", "24 saat"), ("7d", "7 gün")] %}<a href="/taskmanager?range={{ r }}" class="{% if rng == r %}active{% endif %}">{{ l }}</a>{% endfor %}</nav></div>
+  {% if d.history %}<div class="table-wrap"><table class="table compact stack"><thead><tr><th>Alan adı</th><th class="r">CPU ort.</th><th class="r">CPU en yüksek</th><th class="r">Bellek ort.</th><th class="r">Bellek en yüksek</th><th class="r">Toplam trafik</th><th class="r">İstek</th></tr></thead><tbody>
+  {% for h in d.history %}<tr><td><a href="/sites/{{ h.d }}">{{ h.d }}</a></td><td class="r">%{{ "%.1f"|format(h.cpu) }}</td><td class="r">%{{ "%.1f"|format(h.cpu_max) }}</td><td class="r nowrap">{{ h.mem|size }}</td><td class="r nowrap">{{ h.mem_max|size }}</td><td class="r nowrap">{{ (h.rx + h.tx)|size }}</td><td class="r">{{ h.req }}</td></tr>{% endfor %}
+  </tbody></table></div>{% elif d.sites %}<p class="empty">İlk ölçüm birkaç dakika içinde burada görünür.</p>{% else %}<p class="empty">Bu sunucuda henüz site yok. <a href="/sites#yeni">İlk siteyi oluştur</a></p>{% endif %}
+</section>
+
+<div class="grid two">
+<section class="card">
+  <div class="card-h"><h3>{{ icon("alert") }} Uyarı sınırları</h3>{% if d.notify %}<span class="badge ok">e-posta açık</span>{% else %}<span class="badge warn">e-posta kapalı</span>{% endif %}</div>
+  <p class="muted">Bir alan adı sınırı belirlenen süre boyunca hiç inmeden aşarsa panelde görünür ve e-posta gider (aynı sorun için günde bir). 0 yazarsan o sınır kapanır.{% if not d.notify %} E-posta için <a href="/settings/notify">Ayarlar &gt; Bildirimler</a> bölümünü tamamla.{% endif %}</p>
+  <form method="post" action="/taskmanager/limits">{{ csrf_input(csrf) }}
+    <div class="form-grid two-col">
+      <label class="field"><span>Alan adı: CPU (%)</span><input type="number" name="cpu" min="0" max="100" value="{{ d.limits.cpu }}" required></label>
+      <label class="field"><span>Alan adı: bellek (%)</span><input type="number" name="mem" min="0" max="100" value="{{ d.limits.mem }}" required></label>
+      <label class="field"><span>Alan adı: ağ (Mbit/s)</span><input type="number" name="mbit" min="0" max="100000" value="{{ d.limits.mbit }}" required></label>
+      <label class="field"><span>Süre (dakika)</span><input type="number" name="minutes" min="5" max="240" value="{{ d.limits.minutes }}" required></label>
+      <label class="field"><span>Sunucu geneli: CPU (%)</span><input type="number" name="server_cpu" min="0" max="100" value="{{ d.limits.server_cpu }}" required></label>
+      <label class="field"><span>Sunucu geneli: bellek (%)</span><input type="number" name="server_mem" min="0" max="100" value="{{ d.limits.server_mem }}" required></label>
+    </div><div class="mt"><button class="btn primary">{{ icon("check") }} Kaydet</button></div></form>
+</section>
+<section class="card">
+  <div class="card-h"><h3>{{ icon("list") }} Son aşımlar</h3></div>
+  {% if d.events %}<ul class="plain">{% for e in d.events %}<li><b>{{ e.d or "Sunucu" }}</b> {{ {"cpu": "CPU", "mem": "bellek", "mbit": "ağ"}[e.kind] }} {{ "%g Mbit/s"|format(e.value) if e.kind == "mbit" else "%%%g"|format(e.value) }} <span class="muted sm">{{ e.start|dt }} - {{ e.end|dt if e.end else "sürüyor" }}</span></li>{% endfor %}</ul>{% else %}<p class="empty">Son 30 günde sınırı aşan olmadı.</p>{% endif %}
+</section>
+</div>
+{% endif %}
+<script src="/static/taskman.js?v={{ version }}" defer></script>
+{% endblock %}
