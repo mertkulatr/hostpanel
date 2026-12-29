@@ -676,8 +676,10 @@ def disk_usage(path, ttl=600):
         hit = _DU.get(str(path))
         if hit and now - hit[1] < ttl:
             return hit[0]
-    rc, out = run(["du", "-sb", "--", str(path)], timeout=60)
-    size = int(out.split()[0]) if rc == 0 and out else 0
+    _, out = run(["du", "-sb", "--", str(path)], timeout=60)
+    # okunurken silinen dosya du'yu hatayla bitirir ama toplam yine yazılır
+    got = [int(x.split("\t")[0]) for x in out.splitlines() if x.split("\t")[0].isdigit()]
+    size = got[-1] if got else (hit[0] if hit else 0)
     with _DU_LOCK:
         _DU[str(path)] = (size, now)
     return size

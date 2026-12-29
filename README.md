@@ -179,6 +179,13 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.24.5 (2026-12-29) — kota aşımı
+- Veritabanları kotayı aşamaz: kota dolunca (30 saniyede bir bakılır) sitenin veritabanı kullanıcılarının yazma yetkisi kapanır, okuma ve
+  silme sürer; yer açılınca kendiliğinden açılır. Silinen satırların diskte tuttuğu boşluk da sayılır, gerekirse tablo sıkıştırılır.
+- Dosya kullanımı diskte kapladığı yer olarak ölçülür; ölçüm tamamlanamazsa 0 sayılmaz, son değer korunur.
+- Posta kutusu kotasının %10 aşılmasına izin verilmez; müşteri sınırsız (0) kotalı posta kutusu açamaz.
+- Sert disk kotası (Ayarlar > Disk kotası) bir güncellemeden sonra kapanırsa yeniden açılır, açılamazsa bildirim gider.
+
 ### 2.24.4 (2026-12-29) — veritabanı hakkı
 - Pakete **veritabanı hakkı** eklendi (müşteri sayfası, API `max_dbs`, Paymenter ürün ayarı *MySQL veritabanı hakkı*; 0 = sınırsız). Önceden
   paket bazlı sınır yoktu. Elle açma, WordPress kurulumu ve yedekten geri yükleme aynı hakka tabidir; bayinin hakkı müşterileriyle ortaktır.

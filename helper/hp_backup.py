@@ -252,6 +252,8 @@ def _restore_job(job, d, name, files, dbs, limits=None):
                 du_forget(WEB_ROOT / d)
                 job.log("Dosyalar geri yuklendi.")
             if dbs:
+                import hp_quota
+                hp_quota.db_unlock(d)
                 dbdir = tmp / "databases"
                 current = {x["name"] for x in st["dbs"]}
                 for f in sorted(dbdir.glob("*.sql.gz")) if dbdir.is_dir() else []:

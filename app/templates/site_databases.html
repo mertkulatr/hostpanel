@@ -1,6 +1,7 @@
 {% extends "site_base.html" %}
 {% from "_macros.html" import icon, copy %}
 {% block site %}
+{% if s.over_quota and s.dbs %}<section class="card"><p class="hint"><b>Disk kotası dolu:</b> veritabanlarına yeni veri yazılamaz; okuma ve silme çalışır. Satır, tablo, dosya ya da eski yedek silerek yer açınca birkaç dakika içinde kendiliğinden açılır.</p></section>{% endif %}
 <section class="card">
   <div class="card-h"><h3>{{ icon("db") }} Veritabanları{% if hak %} <span class="count">{{ hak[0] }} / {{ hak[1] }}</span>{% endif %}</h3>{% if pma and "web" in services %}<a class="btn ghost sm" href="/veritabani/" target="_blank" rel="noopener">{{ icon("external") }} phpMyAdmin</a>{% endif %}</div>
   {% if dbs %}

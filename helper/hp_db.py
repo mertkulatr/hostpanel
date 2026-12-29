@@ -249,6 +249,8 @@ def a_db_create(p):
     if len(st["dbs"]) >= 50:
         raise HelperError("site basina en fazla 50 veritabani")
     room(p.get("limits"))
+    if st.get("over_quota"):
+        raise HelperError("disk kotası dolu; önce yer aç")
     pw = check_pw(p.get("password"))
     if db_exists(name):
         raise HelperError(f"{name} zaten var")
@@ -350,10 +352,10 @@ def a_db_import(p):
     token = p.get("token")
     fd = spool_open_read(token)
     return start_job("db_import", f"SQL içe aktarma: {db['name']}", _import_job,
-                     db["name"], db["user"], fd, token, str(p.get("filename", "")), domain=d)
+                     d, db["name"], db["user"], fd, token, str(p.get("filename", "")), domain=d)
 
 
-def _import_job(job, name, user, fd, token, filename):
+def _import_job(job, d, name, user, fd, token, filename):
     try:
         with os.fdopen(fd, "rb") as raw:
             head = raw.read(2)
@@ -364,6 +366,8 @@ def _import_job(job, name, user, fd, token, filename):
             try:
                 load_sql(name, user, src)
             except HelperError as e:
+                if name in (load(d).get("db_locked") or []):
+                    raise HelperError("disk kotası dolu: içe aktarma durduruldu. Yer aç ya da paketi yükselt")
                 raise HelperError(f"ice aktarma hatasi: {e}")
     finally:
         spool_unlink(token)

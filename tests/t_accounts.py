@@ -306,6 +306,31 @@ _, _, text = c1.get(f"/sites/{C1}/backups")
 check("yedek sayfasinda kota karti", "Yedekler ve disk kotası" in text and "/var/backups" not in text)
 for b in helper("backup_list", domain=C1):
     helper("backup_delete", domain=C1, name=b["name"])
+# veritabanı da kotaya tabidir: dolunca yazma kapanır, silme açık kalır, yer açılınca geri gelir
+db = helper("db_create", domain=C1, name="kota")
+def my(sql_):  # noqa: E302
+    return subprocess.run(["mariadb", "--no-defaults", "-u", db["user"], "-p" + db["password"], db["name"], "-Ne", sql_],
+                          capture_output=True, text=True)
+r = my("CREATE TABLE t(a INT AUTO_INCREMENT PRIMARY KEY, b LONGBLOB) ENGINE=InnoDB")
+for _ in range(14):
+    my("INSERT INTO t(b) SELECT REPEAT(MD5(RAND()), 262144)")
+r = helper("quota_check", domain=C1)
+check("veritabani kotayi doldurdu", r["over_quota"] and r["parts"]["dbs"] > 100 * 1024 * 1024, r)
+r = my("INSERT INTO t(b) VALUES('x')")
+check("kota dolunca veritabanina yazilamaz", r.returncode and "denied" in r.stderr, r.stderr)
+check("kota dolunca tablo acilamaz", my("CREATE TABLE u(a INT)").returncode != 0)
+check("kota doluyken okunur ve silinir", my("SELECT COUNT(*) FROM t").stdout.strip() == "14" and my("DELETE FROM t WHERE a>1").returncode == 0)
+r = my("DROP TABLE t")
+check("kota doluyken tablo silinir", r.returncode == 0, r.stderr)
+r = helper("quota_check", domain=C1)
+check("yer acilinca yazma geri gelir", not r["over_quota"] and my("CREATE TABLE u(a INT)").returncode == 0, r)
+helper("db_delete", domain=C1, name=db["name"])
+if helper("quota_status")["hard"]:
+    r = subprocess.run(["dd", "if=/dev/zero", f"of={big}", "bs=1M", "count=130", "status=none"], capture_output=True, text=True,
+                       user=pw.pw_uid, group=pw.pw_gid, extra_groups=[])
+    check("site kullanicisi kotadan fazla yazamaz (cekirdek)", r.returncode and os.path.getsize(big) <= 100 * 1048576, (r.stderr, os.path.getsize(big)))
+    os.unlink(big)
+helper("quota_check", domain=C1)
 st = helper("quota_status")
 check("kota durumu", st["mount"] and "hard" in st, st)
 code, _, text = admin.get("/settings/quota")

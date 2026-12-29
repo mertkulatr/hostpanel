@@ -276,13 +276,17 @@ def _mailbox_mb(v):
 
 def check_box_quota(acc, quota_mb):
     """Müşterinin posta kutusuna verdiği kota paketteki kişi başı kotayı aşamaz (0 = sınırsız da olamaz)."""
-    cap = box_cap(acc)
-    if not cap:
+    if acc is None:
         return
+    cap = box_cap(acc)
     try:
         v = int(quota_mb)
     except (TypeError, ValueError):
         raise AccountError("geçersiz kota")
+    if not cap:
+        if v <= 0:
+            raise AccountError("posta kutusu kotası en az 1 MB olmalı")
+        return
     if v <= 0 or v > cap:
         raise AccountError(f"posta kutusu kotası 1 - {cap} MB arasında olmalı (paketinizde posta kutusu başına {cap} MB)")
 

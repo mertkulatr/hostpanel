@@ -4,22 +4,30 @@ Her site kendi Linux kullanıcısıyla çalışır. Dosya sisteminde kullanıcı
 kota çekirdek tarafından sert biçimde uygulanır (setquota). Açık değilse kullanım saatlik ölçülür,
 kotayı aşan sitede panelden dosya yükleme / düzenleme / içe aktarma engellenir (yumuşak kota).
 Kullanım = site dizini + sitenin veritabanları + sitenin yedekleri (/var/backups/hostpanel/<site>).
+Veritabanlarını çekirdek saymaz (dosyaları mysql'indir): guard() 30 saniyede bir bakar, kotası dolan sitenin veritabanı
+kullanıcılarından yazma yetkisini alır (okuma, satır ve tablo silme açık kalır), yer açılınca geri verir.
 Kullanım %90'ı geçince ve kota dolunca yöneticiye ve site sahibine (quota_notify) e-posta gider.
 """
 import os
+import pwd
 import shutil
 import threading
 import time
 import traceback
 from pathlib import Path
 
-from hp_core import BACKUP_DIR, CONFIG_LOCK, HelperError, STATE_DIR, check_domain, check_int, load, must, run, save, sp, start_job
+from hp_core import (
+    BACKUP_DIR, CONFIG_LOCK, HelperError, STATE_DIR, check_domain, check_int, domain_lock, load, must, run, save, sp,
+    start_job,
+)
 
 WEB_ROOT = Path(os.environ.get("HP_WEB_ROOT", "/var/www"))
 MNT = os.environ.get("HP_QUOTA_MNT", "")
 FSTAB = Path(os.environ.get("HP_FSTAB", "/etc/fstab"))
 OPTS = "usrjquota=aquota.user,jqfmt=vfsv1"
 _LOCK = threading.Lock()
+MYSQL_DIR = Path("/var/lib/mysql")
+TICK = int(os.environ.get("HP_QUOTA_TICK", "30"))
 
 
 def mountpoint():
@@ -42,7 +50,25 @@ def hard_on(mnt=None):
     return "is on" in out
 
 
+def _tree(path):
+    n = 0
+    with os.scandir(path) as it:
+        for f in it:
+            try:
+                n += f.stat(follow_symlinks=False).st_blocks * 512
+            except OSError:
+                pass
+    return n
+
+
 def _db_sizes():
+    """Veritabanlarının diskte kapladığı yer. Silinen satırların boşluğu da sayılır; yoksa tabloları sırayla doldurup
+    boşaltarak kota aşılabilirdi (boşluğu compact() geri verir)."""
+    try:
+        with os.scandir(MYSQL_DIR) as it:
+            return {x.name: _tree(x.path) for x in it if x.is_dir(follow_symlinks=False)}
+    except OSError:
+        pass
     rc, out = run(["mariadb", "--batch", "--skip-column-names", "-e",
                    "SELECT table_schema, COALESCE(SUM(data_length+index_length),0) "
                    "FROM information_schema.tables GROUP BY table_schema"], timeout=60)
@@ -70,10 +96,20 @@ def backups_size(d):
     return total
 
 
-def parts(st, dbsizes=None):
+def _files(st):
+    """Site dosyalarının diskte kapladığı yer (çekirdek kotasıyla aynı ölçü). Ölçülemezse son bilinen değer; 0 sayılmaz."""
     import hp_sites
-    hp_sites.du_forget(WEB_ROOT / st["domain"])
-    files = hp_sites.disk_usage(WEB_ROOT / st["domain"])
+    path = WEB_ROOT / st["domain"]
+    hp_sites.du_forget(path)
+    _, out = run(["du", "-s", "-B1", "--", str(path)], timeout=900)
+    got = [int(x.split()[0]) for x in out.splitlines() if x.split("\t")[0].isdigit()]
+    if got:
+        return got[-1]
+    return int((st.get("usage_parts") or {}).get("files") or 0) if path.exists() else 0
+
+
+def parts(st, dbsizes=None):
+    files = _files(st)
     dbsizes = _db_sizes() if dbsizes is None else dbsizes
     dbs = sum(dbsizes.get(x["name"], 0) for x in st.get("dbs", []) if isinstance(x, dict))
     return {"files": files, "dbs": dbs, "backups": backups_size(st["domain"])}
@@ -102,7 +138,7 @@ def apply(st, mnt=None, pt=None):
     if q:
         pt = pt or parts(st)
         other = pt["dbs"] + pt["backups"]
-        kb = max(q * 1024 - other // 1024, 10 * 1024)
+        kb = max(q * 1024 - other // 1024, 1)   # 0 sınırsız demektir
     must(["setquota", "-u", st["user"], str(kb), str(kb), "0", "0", mnt], "kota uygulanamadi")
     return True
 
@@ -193,10 +229,157 @@ def check_one(st, dbsizes=None, hard_mnt=None):
             apply(st, hard_mnt, pt)
         except HelperError:
             traceback.print_exc()
+    db_guard(st)
     if level > was:
         notify_level(st, level, used, q, pt)
     return {"domain": st["domain"], "quota_mb": q, "usage": used, "over_quota": over, "level": level,
             "parts": pt}
+
+
+# ---------------- veritabanı yazma kilidi ----------------
+
+DB_WRITE = ("INSERT, UPDATE, CREATE, ALTER, INDEX, CREATE VIEW, CREATE ROUTINE, ALTER ROUTINE, TRIGGER, EVENT, "
+            "CREATE TEMPORARY TABLES, REFERENCES")
+
+
+def _db_set(name, user, locked):
+    import hp_db
+    grant = hp_db.grant_sql(name, user)
+    if not locked:
+        return hp_db.sql(grant)
+    # açık bağlantılar eski yetkiyle sürer; kapatılınca yarım kalan yazma da geri alınır
+    return hp_db.sql(grant.replace("GRANT ALL PRIVILEGES ON", f"REVOKE {DB_WRITE} ON").replace(" TO ", " FROM ")
+                     + f"\nKILL CONNECTION USER '{user}'@'localhost';")
+
+
+def db_guard(st):
+    """Kota dolu/açık durumunu veritabanı yetkilerine uygular. Geri yükleme gibi süren işlerin ortasında dokunmaz."""
+    want = {x["name"] for x in st.get("dbs", []) if isinstance(x, dict)} if st.get("over_quota") else set()
+    if want == set(st.get("db_locked") or []):
+        return
+    lock = domain_lock(st["domain"])
+    if not lock.acquire(blocking=False):
+        return
+    try:
+        with CONFIG_LOCK:
+            cur = load(st["domain"])
+            over, have = bool(cur.get("over_quota")), set(cur.get("db_locked") or [])
+            now = set()
+            for x in cur["dbs"]:
+                n = x["name"]
+                try:
+                    if over != (n in have):
+                        _db_set(n, x["user"], over)
+                    if over:
+                        now.add(n)
+                except HelperError as e:
+                    print(f"kota: {n} yetkisi degistirilemedi: {e}", flush=True)
+                    if n in have:
+                        now.add(n)
+            cur["db_locked"] = sorted(now)
+            if not now:
+                cur.pop("db_locked")
+            save(cur)
+            st["db_locked"] = sorted(now)
+    finally:
+        lock.release()
+
+
+def db_unlock(d):
+    """Geri yükleme ve aktarım veritabanını siteye ait kullanıcıyla yazar; önce kilit kalkar (iş bitince guard yeniden bakar)."""
+    with CONFIG_LOCK:
+        st = load(d)
+        for x in st["dbs"]:
+            if x["name"] in (st.get("db_locked") or []):
+                _db_set(x["name"], x["user"], False)
+        if st.pop("db_locked", None) is not None:
+            save(st)
+
+
+_COMPACT, _RECHECK, _APPLIED = {}, {}, {}
+
+
+def compact(st, excess):
+    """Silinen satırların boşluğu diske geri verilirse kota açılacaksa tabloları sıkıştırır."""
+    import hp_db
+    d = st["domain"]
+    if time.time() - _COMPACT.get(d, 0) < 600 or not st.get("dbs"):
+        return False
+    names = ",".join(f"'{x['name']}'" for x in st["dbs"] if hp_db.FULL_RE.fullmatch(x["name"]))
+    rows = hp_db.sql("SELECT table_schema, table_name, data_free, data_length+index_length FROM information_schema.tables "
+                     f"WHERE table_schema IN ({names}) AND engine IN ('InnoDB','Aria','MyISAM') AND data_free >= 8388608;")
+    if sum(int(r[2]) for r in rows) < excess:
+        return False
+    _COMPACT[d] = time.time()
+    free = shutil.disk_usage(MYSQL_DIR).free
+    for db, t, _, size in rows:
+        if int(size) + (1 << 30) < free:
+            hp_db.sql(f"OPTIMIZE TABLE `{db}`.`{t.replace('`', '``')}`;", timeout=3600)
+    return True
+
+
+def _kernel(mnt):
+    """Kullanıcı başına kullanılan bayt (çekirdeğin sayacı, disk taranmaz)."""
+    rc, out = run(["repquota", "-un", "-O", "csv", mnt], timeout=30)
+    rows = [x.split(",") for x in out.splitlines() if x.startswith("#")] if rc == 0 else []
+    return {int(r[0][1:]): int(r[3]) * 1024 for r in rows if len(r) > 3 and r[3].isdigit()}
+
+
+def tick():
+    """Hızlı denetim: veritabanı büyüdükçe dosya sınırını daraltır, kota dolunca/açılınca check_one ile durumu günceller."""
+    mnt = mountpoint()
+    hard = hard_on(mnt)
+    kern, dbsizes = _kernel(mnt) if hard else {}, _db_sizes()
+    for f in sorted(STATE_DIR.glob("*.json")):
+        try:
+            st = load(f.stem)
+            d, q = st["domain"], int(st.get("quota_mb") or 0) * 1024 * 1024
+            if not q and not st.get("db_locked"):
+                continue
+            files = (st.get("usage_parts") or {}).get("files") or 0
+            if hard:
+                files = kern.get(pwd.getpwnam(st["user"]).pw_uid, files)
+            pt = {"files": files, "dbs": sum(dbsizes.get(x["name"], 0) for x in st["dbs"]), "backups": backups_size(d)}
+            used, other = sum(pt.values()), pt["dbs"] + pt["backups"]
+            over = bool(q) and used >= q
+            if hard and q and abs(other - _APPLIED.get(d, 0)) >= 1024 * 1024:
+                apply(st, mnt, pt)
+                _APPLIED[d] = other
+            if over and compact(st, used - q):
+                _RECHECK.pop(d, None)
+                continue
+            locked = set(st.get("db_locked") or [])
+            if over and (not st.get("over_quota") or locked != {x["name"] for x in st["dbs"]}):
+                check_one(st, dbsizes, mnt if hard else False)
+            elif not over and (st.get("over_quota") or locked) and time.time() - _RECHECK.get(d, 0) > 300:
+                _RECHECK[d] = time.time()
+                check_one(st, dbsizes, mnt if hard else False)
+        except Exception:  # noqa: BLE001
+            if sp(f.stem).exists():
+                traceback.print_exc()
+
+
+def guard():
+    time.sleep(20)
+    while True:
+        try:
+            tick()
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+        time.sleep(TICK)
+
+
+def ensure_on():
+    """Sert kota açılmıştı ama (ör. çekirdek güncellemesinden sonra) çalışmıyorsa yeniden açar; olmazsa haber verir."""
+    mnt = mountpoint()
+    if OPTS.split(",")[0] not in _fstab_line(mnt)[1] or hard_on(mnt):
+        return
+    rc, out = run(["quotaon", "-u", mnt], timeout=120)
+    if rc or not hard_on(mnt):
+        import hp_notify
+        hp_notify.alert("quota", "quota:kapali", "Disk kotası çalışmıyor",
+                        f"{mnt} dosya sisteminde disk kotası ayarlı ama açılamadı; siteler kotasını aşabilir.\n{out[-300:]}\n\n"
+                        "Panelde Ayarlar > Disk kotası sayfasından yeniden etkinleştir.")
 
 
 def check_all():
@@ -219,6 +402,7 @@ def loop():
     time.sleep(int(os.environ.get("HP_QUOTA_DELAY", "120")))
     while True:
         try:
+            ensure_on()
             check_all()
         except Exception:  # noqa: BLE001
             traceback.print_exc()

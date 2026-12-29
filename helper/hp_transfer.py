@@ -749,6 +749,7 @@ def _databases(job, src, d, x):
                 shutil.copyfileobj(reader, dump, CHUNK)
             n, _ = _stream(job, src, name, use, kind="db", domain=d, name=name)
             dump.seek(0)
+            hp_quota.db_unlock(d)
             hp_db.sql(f"DROP DATABASE IF EXISTS `{dst}`; CREATE DATABASE `{dst}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;")
             with gzip.GzipFile(fileobj=dump) as g:
                 hp_db.load_sql(dst, dst, io.BufferedReader(g, CHUNK))

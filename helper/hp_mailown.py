@@ -509,7 +509,7 @@ service quota-status {{
 plugin {{
   quota = count:User quota
   quota_vsizes = yes
-  quota_grace = 10%%
+  quota_grace = 0%%
   quota_status_success = DUNNO
   quota_status_nouser = DUNNO
   quota_status_overquota = "552 5.2.2 Posta kutusu dolu"
