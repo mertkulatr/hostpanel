@@ -180,7 +180,7 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
 ### 2.24.5 (2026-12-29) — kota aşımı
-- Veritabanları kotayı aşamaz: kota dolunca (30 saniyede bir bakılır) sitenin veritabanı kullanıcılarının yazma yetkisi kapanır, okuma ve
+- Veritabanları kotayı aşamaz: kota dolunca (5 saniyede bir bakılır) sitenin veritabanı kullanıcılarının yazma yetkisi kapanır, okuma ve
   silme sürer; yer açılınca kendiliğinden açılır. Silinen satırların diskte tuttuğu boşluk da sayılır, gerekirse tablo sıkıştırılır.
 - Dosya kullanımı diskte kapladığı yer olarak ölçülür; ölçüm tamamlanamazsa 0 sayılmaz, son değer korunur.
 - Posta kutusu kotasının %10 aşılmasına izin verilmez; müşteri sınırsız (0) kotalı posta kutusu açamaz.

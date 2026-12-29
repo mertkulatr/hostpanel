@@ -4,7 +4,7 @@ Her site kendi Linux kullanıcısıyla çalışır. Dosya sisteminde kullanıcı
 kota çekirdek tarafından sert biçimde uygulanır (setquota). Açık değilse kullanım saatlik ölçülür,
 kotayı aşan sitede panelden dosya yükleme / düzenleme / içe aktarma engellenir (yumuşak kota).
 Kullanım = site dizini + sitenin veritabanları + sitenin yedekleri (/var/backups/hostpanel/<site>).
-Veritabanlarını çekirdek saymaz (dosyaları mysql'indir): guard() 30 saniyede bir bakar, kotası dolan sitenin veritabanı
+Veritabanlarını çekirdek saymaz (dosyaları mysql'indir): guard() 5 saniyede bir bakar, kotası dolan sitenin veritabanı
 kullanıcılarından yazma yetkisini alır (okuma, satır ve tablo silme açık kalır), yer açılınca geri verir.
 Kullanım %90'ı geçince ve kota dolunca yöneticiye ve site sahibine (quota_notify) e-posta gider.
 """
@@ -27,7 +27,7 @@ FSTAB = Path(os.environ.get("HP_FSTAB", "/etc/fstab"))
 OPTS = "usrjquota=aquota.user,jqfmt=vfsv1"
 _LOCK = threading.Lock()
 MYSQL_DIR = Path("/var/lib/mysql")
-TICK = int(os.environ.get("HP_QUOTA_TICK", "30"))
+TICK = int(os.environ.get("HP_QUOTA_TICK", "5"))
 
 
 def mountpoint():
