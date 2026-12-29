@@ -112,7 +112,7 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label class="field"><span>Onay için alan adını yaz</span><input name="confirm" autocomplete="off" placeholder="{{ d }}"></label>
     <div class="field checks span2">
-      <label class="check"><input type="checkbox" name="delete_files" value="1"> Dosyaları kalıcı olarak sil <span class="muted">(işaretlenmezse arşivlenir)</span></label>
+      <label class="check"><input type="checkbox" name="delete_files" value="1"> Dosyaları kalıcı olarak sil <span class="muted">(işaretlenmezse arşivlenir; süre: Yedekler sayfası)</span></label>
       <label class="check"><input type="checkbox" name="delete_dbs" value="1"> Veritabanlarını da sil ({{ s.dbs|length }})</label>
     </div>
     <div class="span3"><button class="btn danger">{{ icon("trash") }} Siteyi sil</button></div>

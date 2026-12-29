@@ -179,6 +179,13 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.24.1 (2026-12-29) — silinen sitelerin arşivi
+- Silinen sitelerin dosyaları, veritabanı dökümleri ve yedekleri 30 gün sonra gece çalışmasında kalıcı olarak silinir. Süre **Yedekler** sayfasından
+  değişir (0 = süresiz). Güncellemeden önce birikmiş arşivin süresi güncellemeden sonra başlar.
+- Silinen sitenin yedekleri artık arşive taşınır: aynı alan adını sonradan alan başka bir müşteri eski sahibin yedeklerini göremez. Yönetici
+  arşivdeki yedekleri yeniden açılan siteye tek tuşla bağlayabilir.
+- Uzak yedekteki kopyalar için Ayarlar > Uzak yedek'teki saklama süresi geçerlidir.
+
 ### 2.24.0 (2026-12-29) — tam denetim: hata, güvenlik, performans ve mevzuat
 Bütün proje modül modül incelendi, bulunan hatalar önce testle yeniden üretildi, sonra düzeltildi.
 - **Eşzamanlı değişiklik kaybı giderildi**: disk kotası ölçülürken, yedekten dönülürken veya uzak yedek sürerken yapılan değişiklik (veritabanı,

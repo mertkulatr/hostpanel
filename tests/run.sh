@@ -88,7 +88,7 @@ down() {
   if [ -e /etc/nginx/conf.d/hostpanel-log-$I.conf ]; then flock /run/hostpanel/config.lock rm -f /etc/nginx/conf.d/hostpanel-log-$I.conf; nginx -t 2>/dev/null && systemctl reload nginx; fi
   rm -rf /var/lib/hostpanel-log-$I /var/log/hostpanel-5651-$I
   for d in $DOMS; do
-    rm -rf /var/backups/hostpanel/$d.invalid /var/backups/hostpanel/_deleted/$d.invalid-*
+    rm -rf /var/backups/hostpanel/$d.invalid /var/backups/hostpanel/_deleted/*$d.invalid-*
     rm -f /var/log/nginx/$d.invalid.*
   done
   if [ -e /etc/nginx/conf.d/hostpanel-trafik-$I.conf ]; then flock /run/hostpanel/config.lock rm -f /etc/nginx/conf.d/hostpanel-trafik-$I.conf; nginx -t 2>/dev/null && systemctl reload nginx; fi

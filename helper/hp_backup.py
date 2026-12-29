@@ -10,8 +10,8 @@ import time
 from pathlib import Path
 
 from hp_core import (
-    BACKUP_DIR, CONFIG_LOCK, WEB_ROOT, HelperError, all_states, check_bool, check_domain,
-    check_int, domain_lock, load, must, run, save, site_ids, spool_create, spool_unlink, start_job, web_dir_perms,
+    BACKUP_DIR, CONFIG_LOCK, DOMAIN_RE, STATE_ROOT, WEB_ROOT, HelperError, all_states, atomic, check_bool, check_domain,
+    check_int, domain_lock, load, must, run, save, site_ids, sp, spool_create, spool_unlink, start_job, web_dir_perms,
 )
 import hp_db
 from hp_sites import du_forget
@@ -295,6 +295,108 @@ def as_user(st, cmd, msg, timeout=7200):
         raise HelperError(f"{msg}: {(r.stderr or r.stdout)[-400:]}")
 
 
+# ---------------- silinen sitelerin arşivi ----------------
+# _deleted/<alan>-<zaman>                 dosyalar
+# _deleted/<alan>-<zaman>-veritabanlari   veritabanı dökümleri
+# _deleted/<alan>-<zaman>-yedekler        sitenin eski yedekleri
+RETENTION_CONF = Path(os.environ.get("HP_CONF_DIR", str(STATE_ROOT))) / "retention.json"
+DELETED_RE = re.compile(r"(?P<domain>[a-z0-9.-]+)-(?P<ts>\d{8}-\d{6})(?:-(?P<kind>veritabanlari|yedekler))?")
+DAY = 86400
+
+
+def retention():
+    """days: 0 = süresiz. since: süre en erken bu andan işler; güncellemeden önce birikmiş arşiv ilk gece silinmesin."""
+    try:
+        c = json.loads(RETENTION_CONF.read_text())
+        return {"days": int(c["days"]), "since": int(c["since"])}
+    except FileNotFoundError:
+        c = {"days": 30, "since": int(time.time())}
+        atomic(RETENTION_CONF, json.dumps(c), 0o600)
+        return c
+    except (ValueError, KeyError, TypeError):
+        return {"days": 0, "since": int(time.time())}   # bozuk ayarla hiçbir şey silinmez
+
+
+def deleted_items():
+    c, out = retention(), []
+    root = BACKUP_DIR / "_deleted"
+    for p in root.iterdir() if root.is_dir() else []:
+        m = DELETED_RE.fullmatch(p.name)
+        if not m or not DOMAIN_RE.fullmatch(m["domain"]) or p.is_symlink() or not p.is_dir():
+            continue   # adı tanınmayan (elle konmuş) bir şeye dokunulmaz
+        try:
+            ts = int(time.mktime(time.strptime(m["ts"], "%Y%m%d-%H%M%S")))
+        except (ValueError, OverflowError):
+            continue
+        out.append({"name": p.name, "domain": m["domain"], "kind": m["kind"] or "dosyalar", "time": ts,
+                    "expires": max(ts, c["since"]) + c["days"] * DAY if c["days"] else None})
+    return sorted(out, key=lambda x: x["time"], reverse=True)
+
+
+def retire(d, stamp=None):
+    """Silinen sitenin yedekleri arşive taşınır: aynı alan adını sonra alan başka biri eskisinin yedeklerini görmesin."""
+    src = BACKUP_DIR / d
+    if src.is_symlink() or not src.is_dir():
+        return None
+    if not any(src.iterdir()):
+        src.rmdir()
+        return None
+    arch = BACKUP_DIR / "_deleted"
+    arch.mkdir(parents=True, exist_ok=True)
+    dst = arch / f"{d}-{stamp or time.strftime('%Y%m%d-%H%M%S')}-yedekler"
+    os.chmod(src, 0o700)
+    src.rename(dst)
+    return dst.name
+
+
+def prune_deleted(job):
+    """Süresi dolan arşivi siler; kaydı kalmamış sitelerin yedeklerini arşive alır (süreleri o anda başlar)."""
+    root, n = BACKUP_DIR / "_deleted", 0
+    with CONFIG_LOCK:
+        for p in list(BACKUP_DIR.iterdir()) if BACKUP_DIR.is_dir() else []:
+            # yeni indirilmiş uzak yedek, site yeniden açılana kadar bir hafta yerinde bekler
+            if (DOMAIN_RE.fullmatch(p.name) and not p.is_symlink() and p.is_dir() and not sp(p.name).exists()
+                    and not (WEB_ROOT / p.name).exists() and time.time() - p.stat().st_mtime > 7 * DAY and retire(p.name)):
+                job.log(f"Silinmiş sitenin yedekleri arşive alındı: {p.name}")
+    for x in deleted_items():
+        if x["expires"] and x["expires"] <= time.time():
+            shutil.rmtree(root / x["name"])
+            job.log(f"Silinen sitenin arşivi süresi dolduğu için silindi: {x['name']}")
+            n += 1
+    return n
+
+
+def a_deleted_list(p):
+    out = deleted_items()
+    for x in out:
+        rc, du = run(["du", "-sb", str(BACKUP_DIR / "_deleted" / x["name"])], timeout=300)
+        x["size"] = int(du.split()[0]) if rc == 0 and du else 0
+        x["attachable"] = x["kind"] == "yedekler" and sp(x["domain"]).exists()
+    return {"days": retention()["days"], "items": out}
+
+
+def a_deleted_settings(p):
+    c = {"days": check_int(p.get("days"), 0, 3650, "saklama süresi"), "since": retention()["since"]}
+    atomic(RETENTION_CONF, json.dumps(c), 0o600)
+    return {"days": c["days"]}
+
+
+def a_deleted_attach(p):
+    """Arşivdeki yedekleri, aynı alan adıyla yeniden açılmış siteye geri bağlar."""
+    x = next((i for i in deleted_items() if i["name"] == p.get("name") and i["kind"] == "yedekler"), None)
+    if not x:
+        raise HelperError("arşiv bulunamadı")
+    load(x["domain"])
+    src, dst, n = BACKUP_DIR / "_deleted" / x["name"], site_dir(x["domain"]), 0
+    for f in list(src.iterdir()):
+        if f.is_file() and not f.is_symlink() and not (dst / f.name).exists():
+            f.rename(dst / f.name)
+            n += f.name.endswith(".tar.gz")
+    if not any(src.iterdir()):
+        src.rmdir()
+    return {"domain": x["domain"], "count": n}
+
+
 # ---------------- zamanlanmış yedekler ----------------
 
 def _scheduled(job):
@@ -308,6 +410,11 @@ def _scheduled(job):
             failed.append(st["domain"])
             job.log(f"{st['domain']}: HATA {e}")
     panel_backup(job)
+    try:
+        prune_deleted(job)
+    except Exception as e:  # noqa: BLE001 - arşiv temizliği yedeklemeyi durdurmasın
+        failed.append("silinen site arşivi")
+        job.log(f"Silinen sitelerin arşivi temizlenemedi: {e}")
     try:
         import hp_mail
         hp_mail.nightly_backup(job, BACKUP_DIR)
@@ -367,4 +474,7 @@ ACTIONS = {
     "backup_download": (a_backup_download, "free"),
     "backup_restore": (a_backup_restore, "free"),
     "backup_scheduled": (a_backup_scheduled, "free"),
+    "deleted_list": (a_deleted_list, "free"),
+    "deleted_settings": (a_deleted_settings, "lock"),
+    "deleted_attach": (a_deleted_attach, "lock"),
 }

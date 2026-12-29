@@ -862,6 +862,11 @@ def a_site_delete(p):
             shutil.move(str(base), str(moved))
             run(["chown", "-R", "root:root", str(moved)])
     sp(d).unlink(missing_ok=True)
+    import hp_backup
+    try:
+        hp_backup.retire(d, stamp)
+    except OSError as e:   # site silindi sayılır; yedekler gece temizliğinde arşive alınır
+        print(f"{d}: yedekler arsive tasinamadi: {e}", flush=True)
     import hp_ftp
     hp_ftp.rebuild()
     du_forget(base)

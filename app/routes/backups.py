@@ -13,8 +13,24 @@ def backups_page(request: Request):
     try:
         data = call("backup_list")
     except (RuntimeError, OSError) as e:
-        return render(request, "backups.html", u, data={"sites": [], "free": 0}, err=str(e))
-    return render(request, "backups.html", u, data=data)
+        return render(request, "backups.html", u, data={"sites": [], "free": 0}, deleted=None, err=str(e))
+    try:
+        deleted = call("deleted_list", _timeout=310)
+    except (RuntimeError, OSError):
+        deleted = None
+    return render(request, "backups.html", u, data=data, deleted=deleted)
+
+
+@router.post("/backups/deleted/settings")
+def deleted_settings(request: Request, csrf: str = Form(""), days: str = Form("")):
+    u = need(request, csrf)
+    return act(request, u, "deleted_settings", f"{days} gün", "Saklama süresi kaydedildi", "/backups", days=days)
+
+
+@router.post("/backups/deleted/attach")
+def deleted_attach(request: Request, csrf: str = Form(""), name: str = Form("")):
+    u = need(request, csrf)
+    return act(request, u, "deleted_attach", name, "Yedekler siteye geri bağlandı", "/backups", name=name)
 
 
 @router.post("/backups/run-scheduled")

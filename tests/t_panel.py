@@ -218,6 +218,10 @@ check("yedek indirme", code == 200 and c[:2] == b"\x1f\x8b")
 post(f"/sites/{D}/backups/settings", {"auto": "1", "keep": "5"})
 loc = req("POST", f"/sites/{D}/backups/{names[0]}/restore", {"csrf": CSRF, "files": "1", "dbs": "1", "confirm": D})[1].get("location", "")
 wait_job(loc)
+if not EDGE:   # canlıda kullanıcının saklama süresine dokunulmaz
+    post("/backups/deleted/settings", {"days": "45"})
+    check("silinen site saklama suresi", 'value="45"' in get("/backups")[2])
+    check("gecersiz sure hata verir", "err=" in (req("POST", "/backups/deleted/settings", {"csrf": CSRF, "days": "x"})[1].get("location") or ""))
 get("/backups")
 get("/jobs")
 

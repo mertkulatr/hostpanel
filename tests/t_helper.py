@@ -738,6 +738,7 @@ if step in ("all", "delete", "wp"):
     left = os.popen("mariadb -N -e \"SHOW DATABASES LIKE 'hptest\\\\_%'\"").read().strip()
     assert left == "", left
     assert not os.path.exists(f"/var/www/{D}")
+    assert not os.path.exists(f"/var/backups/hostpanel/{D}"), "silinen sitenin yedekleri yerinde kaldi"
     import glob
     left_ht = glob.glob(f"/etc/nginx/hostpanel/htpasswd/{D}-*")
     if left_ht:

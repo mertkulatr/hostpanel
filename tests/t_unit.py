@@ -104,6 +104,66 @@ def helper_tests():
     t.join(10)
     check("olcum sirasinda silinen site geri gelmez", not hp_core.sp(D).exists())
 
+    # ---- silinen sitelerin arşivi ----
+    bk = TMP / "yedek"
+    arch = bk / "_deleted"
+    arch.mkdir(parents=True)
+    web = TMP / "www"
+    web.mkdir()
+    keep = {n: getattr(hp_backup, n) for n in ("BACKUP_DIR", "RETENTION_CONF", "WEB_ROOT")}
+    hp_backup.BACKUP_DIR, hp_backup.RETENTION_CONF, hp_backup.WEB_ROOT = bk, TMP / "retention.json", web
+
+    class Job:
+        def log(self, m):
+            pass
+    now = int(time.time())
+
+    def stamp(days):
+        return time.strftime("%Y%m%d-%H%M%S", time.localtime(now - days * 86400))
+
+    def put(name):
+        (arch / name).mkdir()
+        (arch / name / "a.tar.gz").write_text("x")
+        return arch / name
+    old = [put(f"eski.example-{stamp(31)}{k}") for k in ("", "-veritabanlari", "-yedekler")]
+    new = put(f"yeni.example-{stamp(29)}")
+    foreign = put("elle-konmus-klasor")
+    outside = TMP / "disari"
+    outside.mkdir()
+    link = arch / f"bag.example-{stamp(90)}"
+    link.symlink_to(outside)
+    hp_backup.prune_deleted(Job())
+    check("guncelleme gecesi birikmis arsiv silinmez, varsayilan 30 gun", all(p.exists() for p in old) and hp_backup.retention()["days"] == 30)
+    hp_backup.RETENTION_CONF.write_text('{"days": 0, "since": 0}')
+    hp_backup.prune_deleted(Job())
+    check("0 = suresiz", all(p.exists() for p in old))
+    hp_backup.RETENTION_CONF.write_text("{bozuk")
+    hp_backup.prune_deleted(Job())
+    check("bozuk ayarla silinmez", all(p.exists() for p in old))
+    hp_backup.RETENTION_CONF.write_text('{"days": 30, "since": 0}')
+    check("suresi dolan 3 arsiv silinir", hp_backup.prune_deleted(Job()) == 3 and not any(p.exists() for p in old))
+    check("29 gunluk, elle konmus ve bagli klasor durur", new.exists() and foreign.exists() and link.is_symlink() and outside.exists())
+    check("gecersiz sure reddedilir", all(raises(hp_core.HelperError, hp_backup.a_deleted_settings, {"days": v}) for v in (-1, "abc", 99999, None)))
+    hp_backup.a_deleted_settings({"days": "45"})
+    check("sure kaydedilir, baslangic korunur", hp_backup.retention() == {"days": 45, "since": 0}, hp_backup.retention())
+    fresh()
+    for d, age in ((D, 90), ("sahipsiz.example", 90), ("indirilen.example", 1), ("_panel", 90)):
+        (bk / d).mkdir()
+        (bk / d / "manual-20260101-000000.tar.gz").write_text(d)
+        os.utime(bk / d, (now - age * 86400,) * 2)
+    hp_backup.prune_deleted(Job())
+    check("yasayan site, yeni indirilen ve _panel yerinde", all((bk / d).exists() for d in (D, "indirilen.example", "_panel")))
+    moved = list(arch.glob("sahipsiz.example-*-yedekler"))
+    check("sahipsiz yedek arsive alinir, hemen silinmez", len(moved) == 1 and not (bk / "sahipsiz.example").exists())
+    name = hp_backup.retire(D, stamp(0))
+    check("silinen sitenin yedegi yeni sahibe gorunmez", hp_backup.list_backups(D) == [] and (arch / name).is_dir())
+    hp_backup.a_deleted_attach({"name": name})
+    check("yedekler yeniden acilan siteye baglanir", len(hp_backup.list_backups(D)) == 1 and not (arch / name).exists())
+    check("sitesi olmayan veya uydurma arsiv baglanmaz", raises(hp_core.HelperError, hp_backup.a_deleted_attach, {"name": moved[0].name})
+          and raises(hp_core.HelperError, hp_backup.a_deleted_attach, {"name": "../_panel"}))
+    for n, v in keep.items():
+        setattr(hp_backup, n, v)
+
     # ---- yedekten dönen veritabanı kaydı ----
     fresh()
     stale = hp_core.load(D)
