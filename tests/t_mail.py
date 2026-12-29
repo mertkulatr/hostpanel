@@ -307,6 +307,8 @@ check("guvenlik hatirlatmasi: 3 gun sonra, sonra ayda bir; kapatana gitmez", got
 sys.path[:0] = [str(T)]
 os.environ["HP_MAIL_ROOT"] = str(ROOT)
 import hp_mailown as O  # noqa: E402
+cmd = hp_mailsec._send_cmd(AL, "yedek@example.com")
+check("teslim edilemeyen kod no-reply kutusuna donmez", cmd[cmd.index("-f") + 1] == AL and cmd[cmd.index("-N") + 1] == "never" and cmd[-2:] == ["--", "yedek@example.com"], cmd)
 Q = "4abcDEF12xyz"
 recs = [(1, "postfix/submission/smtpd", f"{Q}: client=x.y[1.2.3.4], sasl_method=PLAIN, sasl_username=ali@{D}"),
         (2, "postfix/qmgr", f"{Q}: from=<ali@{D}>, size=512, nrcpt=2 (queue active)"),

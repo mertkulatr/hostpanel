@@ -180,6 +180,10 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.26.2 (2026-12-30) — sistem iletilerinin geri dönüşü
+- Yedek adrese ulaşmayan doğrulama ve şifre sıfırlama iletileri artık aynı alan adındaki `no-reply@` kutusuna ya da tüm adresleri toplayan
+  yönlendirmeye geri dönmez. Görünen gönderen yine `no-reply@alanadı`.
+
 ### 2.26.1 (2026-12-30) — müşteriye giden DNS kayıtları
 - Hizmet açılınca müşteriye iletilen DNS listesinde (`/accounts/{u}/dns`) artık sunucunun kendi A ve PTR kaydı yok; yalnızca müşterinin kendi
   alan adına ekleyeceği kayıtlar gider. Kendi e-posta sistemimizle açılan hizmetlerde görülüyordu.

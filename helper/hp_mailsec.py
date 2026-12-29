@@ -441,6 +441,12 @@ def dkim_sign(raw, domain, key):
     return b"DKIM-Signature: " + val.encode() + sig.encode() + b"\r\n" + raw
 
 
+def _send_cmd(u, to):
+    """Teslim edilemeyen ileti (içinde kod olabilir) no-reply@ ya da tüm adresleri toplayan kutunun sahibine düşmesin:
+    geri dönüş bildirimi istenmez, uzak sunucu yine de geri çevirirse yalnızca kutunun kendisine gelir."""
+    return ["/usr/sbin/sendmail", "-i", "-N", "never", "-f", u, "--", to]
+
+
 def outside(u, to, subject, body):
     """Kutunun alan adından, imzalı olarak başka bir adrese."""
     d = u.partition("@")[2]
@@ -452,7 +458,7 @@ def outside(u, to, subject, body):
         f = own.ROOT / "giden.eml"
         f.write_bytes(raw)
         return
-    rc, out = run(["/usr/sbin/sendmail", "-i", "-f", f"no-reply@{d}", "--", to], input=raw.decode("ascii").replace("\r\n", "\n"), timeout=30)
+    rc, out = run(_send_cmd(u, to), input=raw.decode("ascii").replace("\r\n", "\n"), timeout=30)
     if rc:
         print(f"sistem iletisi verilemedi: {out[-300:]}", flush=True)
         raise HelperError("Doğrulama iletisi gönderilemedi, biraz sonra tekrar dene.")
