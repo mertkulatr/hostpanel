@@ -53,11 +53,18 @@ case "${ID}-${VERSION_ID}" in ubuntu-22.04|ubuntu-24.04) ;; *) hata "Yalnızca U
 if [ -n "$DOMAIN" ] && ! [[ $DOMAIN =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]]; then hata "Geçersiz alan adı: $DOMAIN"; fi
 [ -n "$HP_URL" ] && [ -z "$HP_KEY" ] && hata "--hostpanel-url ile birlikte --hostpanel-anahtar da verilmeli."
 
+# www-data /var/www altına yazamaz: tinker ayar klasörünü orada açamayınca hiç çalışmadan hata veriyor, geçici klasör verilir
+tinker() {
+  local d s=0; d=$(mktemp -d); chown www-data "$d"
+  sudo -u www-data env HOME="$d" XDG_CONFIG_HOME="$d" XDG_DATA_HOME="$d" php "$P/artisan" tinker --execute="$1" 2>/dev/null || s=$?
+  rm -rf "$d"; return $s
+}
+
 # 0 = yeni kurulum, 1 = tamamlanmış kurulumu güncelle, 2 = yarıda kalmış kurulumu sürdür
 GUNCELLE=0
 if [ -f "$P/.env" ] && [ -f "$P/artisan" ]; then
   # .kurulum-tamam yoksa (bu betikten önceki elle kurulumlar) yönetici hesabı olup olmadığına bakılır
-  if [ -f "$P/.kurulum-tamam" ] || (cd "$P" && sudo -u www-data php artisan tinker --execute="echo App\Models\User::whereNotNull('role_id')->exists() ? 'VAR' : 'YOK';" 2>/dev/null | grep -q VAR); then
+  if [ -f "$P/.kurulum-tamam" ] || tinker "echo App\Models\User::whereNotNull('role_id')->exists() ? 'VAR' : 'YOK';" | grep -q VAR; then
     GUNCELLE=1
   else
     GUNCELLE=2
@@ -108,8 +115,8 @@ yedekle() {
   local db f; db=$(grep '^DB_DATABASE=' "$P/.env" | cut -d= -f2- | tr -d "\"' \r"); f=/root/paymenter-db-$(date +%Y%m%d-%H%M%S).sql.gz
   adim "Veritabanı yedeği: $f"
   (umask 077; mysqldump --single-transaction --quick --routines "${db:-paymenter}" | gzip > "$f") || { rm -f "$f"; hata "Yedek alınamadı, güncelleme başlamadı."; }
-  # son 5 yedek kalır (müşteri verisi içerir)
-  ls -1t /root/paymenter-db-*.sql.gz | tail -n +6 | xargs -r rm -f
+  # bu betiğin aldığı son 5 yedek kalır (müşteri verisi içerir); adı farklı biçimdeki elle alınmış yedeklere dokunulmaz
+  ls -1t /root/paymenter-db-????????-??????.sql.gz | tail -n +6 | xargs -r rm -f
 }
 
 # ---------------------------------------------------------------- Paymenter
@@ -258,13 +265,13 @@ eklentiler() {
 
 yonetici() {
   [ $GUNCELLE != 1 ] || return 0
-  if sudo -u www-data php "$P/artisan" tinker --execute="echo App\Models\User::where('email', '$EMAIL')->exists() ? 'VAR' : 'YOK';" 2>/dev/null | grep -q VAR; then
+  if tinker "echo App\Models\User::where('email', '$EMAIL')->exists() ? 'VAR' : 'YOK';" | grep -q VAR; then
     ADMIN_PW="(önceki çalıştırmada belirlendi, bkz. $INFO)"; return 0
   fi
   adim "Yönetici hesabı"
   [ -n "$ADMIN_PW" ] || ADMIN_PW=$(openssl rand -base64 18 | tr -d '/+=' | cut -c1-16)
   sudo -u www-data php "$P/artisan" app:user:create "Site" "Yöneticisi" "$EMAIL" "$ADMIN_PW" 1 -q
-  sudo -u www-data php "$P/artisan" tinker --execute="App\Models\User::where('email', '$EMAIL')->update(['email_verified_at' => now()]);" >/dev/null 2>&1 || true
+  tinker "App\Models\User::where('email', '$EMAIL')->update(['email_verified_at' => now()]);" >/dev/null 2>&1 || true
 }
 
 # ---------------------------------------------------------------- akış
