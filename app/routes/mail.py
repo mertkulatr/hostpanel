@@ -104,6 +104,19 @@ def domain_detail_csv(request: Request, domain: str, csrf: str = Form(""), view:
     return events_download(request, u, {"view": view, "ip": ip, "text": text, "result": result, "from": start, "to": to}, MAIL_VIEWS, f"/mail/{d}/detail", fixed=d)
 
 
+@router.get("/mail/{domain}/problems")
+def domain_problems(request: Request, domain: str):
+    """Alan adının giriş ve teslim sorunları, nedenleriyle; müşteri yalnızca kendi alan adını görür (core.authorize)."""
+    from routes.mailsrv import problem_args
+    u, a = need(request), problem_args(request)
+    d = mdom(domain)
+    try:
+        pr = call("mail_problems", _timeout=300, domain=d, **a)
+    except (RuntimeError, OSError) as e:
+        return redirect(f"/mail/{d}", err=str(e))
+    return render(request, "mail_problems.html", u, d=d, pr=pr, bx=a["box"], base=f"/mail/{d}/problems")
+
+
 @router.get("/mail/{domain}/log")
 def domain_log(request: Request, domain: str):
     """Alan adının posta kayıtları; müşteri yalnızca kendi alan adını görür (core.authorize)."""

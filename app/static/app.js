@@ -235,6 +235,12 @@
     rtypes.forEach((r) => r.addEventListener("change", upd)); upd();
   }
 
+  // Bildirimler: gönderen türüne göre alanları göster
+  $$("[data-sender]").forEach((box) => {
+    const m = $("[data-sender-mode]", box);
+    m.addEventListener("change", () => $$("[data-sender-for]", box).forEach((el) => { el.hidden = el.dataset.senderFor !== m.value; }));
+  });
+
   // Panel güncellemesi: kaydı canlı izle, bitince sayfayı yenile
   const ul = $("[data-update-log]");
   if (ul) {

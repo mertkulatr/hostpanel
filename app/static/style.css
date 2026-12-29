@@ -516,3 +516,9 @@ ul.plain{margin:0;padding-left:20px;line-height:1.65}ul.plain li+li{margin-top:6
 .hint+.field,.hint+.btn{margin-top:14px}
 .ftp-pw{display:inline-block;text-align:left}
 .ftp-pw[open] form{display:flex;gap:6px;align-items:center;margin-top:6px}
+
+/* posta sorunları ve kutu incelemesi */
+.prob{border:1px solid var(--border);border-radius:10px;margin-bottom:8px}.prob summary{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;cursor:pointer}
+.prob-t{flex:1;min-width:200px}.prob-t .addr{display:block;font-size:13px}.prob-b{padding:0 14px 12px;border-top:1px solid var(--border)}.prob-b p{margin:10px 0}
+.bars{width:100%;height:80px;display:block}.bars rect{fill:var(--primary)}.bars .nil{fill:var(--border)}.bars .bad{fill:var(--danger)}
+@media (max-width:640px){.box-head{flex-wrap:wrap}.prob-b td{display:block;width:auto;border:0;padding:2px 0}.prob-b tr{display:block;padding:6px 0;border-bottom:1px solid var(--border)}}

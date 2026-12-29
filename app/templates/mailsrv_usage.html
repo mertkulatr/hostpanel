@@ -1,13 +1,15 @@
 {% extends "mailsrv_base.html" %}
 {% from "_macros.html" import icon, meter %}
-{% macro level(r) %}{% if r.level == 2 %}<span class="badge danger">sınırda</span>{% elif r.level == 1 %}<span class="badge warn">yaklaşıyor</span>{% elif r.today %}<span class="badge ok">normal</span>{% else %}<span class="badge muted">göndermedi</span>{% endif %}{% endmacro %}
+{% macro level(r) %}{% if r.hold %}<span class="badge danger">durduruldu</span>{% elif r.level == 2 %}<span class="badge danger">sınırda</span>{% elif r.level == 1 %}<span class="badge warn">yaklaşıyor</span>{% elif r.today %}<span class="badge ok">normal</span>{% else %}<span class="badge muted">göndermedi</span>{% endif %}{% endmacro %}
 {% macro usage_table(rows, key, head) %}
 <div class="table-wrap"><table class="table"><thead><tr><th>{{ head }}</th><th>Bugün (alıcı)</th><th>Durum</th><th>Bu saat</th><th>İleti</th><th>Engellenen</th><th>Son 7 gün</th></tr></thead><tbody>
-{% for r in rows %}<tr><td class="addr">{% if key == "domain" %}<a class="strong" href="/mail/{{ r.domain }}">{{ r.domain }}</a>{% else %}<a class="strong" href="/mailsrv/logs?q={{ r.box|urlencode }}">{{ r.box }}</a>{% endif %}</td>
+{% for r in rows %}<tr><td class="addr">{% if key == "domain" %}<a class="strong" href="/mail/{{ r.domain }}">{{ r.domain }}</a>{% else %}<a class="strong" href="/mailsrv/box?u={{ r.box|urlencode }}">{{ r.box }}</a>{% endif %}</td>
   <td>{{ meter(r.today, r.limit, "alıcı") }}</td><td>{{ level(r) }}</td><td>{{ r.hour }}</td><td>{{ r.msgs }}</td>
   <td>{% if r.blocked %}<span class="badge danger">{{ r.blocked }}</span>{% else %}0{% endif %}</td><td class="muted nowrap">{{ r.week|join(" · ") }}</td></tr>{% endfor %}
 </tbody></table></div>{% endmacro %}
 {% block mail %}
+{% set held = us.boxes|selectattr("hold")|list %}
+{% if held %}<div class="alert err">{{ icon("alert") }}<span><b>Gönderimi durdurulan kutular:</b> {% for r in held %}<a href="/mailsrv/box?u={{ r.box|urlencode }}">{{ r.box }}</a>{% if not loop.last %}, {% endif %}{% endfor %}. İletilerini incelemek ve açmak için adrese tıkla.</span></div>{% endif %}
 {% set near = us.boxes|selectattr("level")|list + us.domains|selectattr("level")|list %}
 {% if near %}<div class="alert warn">{{ icon("alert") }}<span>{{ near|length }} kayıt günlük sınırına yaklaştı veya ulaştı: {% for r in near[:6] %}<b>{{ r.box or r.domain }}</b> (%{{ r.pct }}){% if not loop.last %}, {% endif %}{% endfor %}. Beklenmedikse kutunun şifresini değiştir ve kayıtlarına bak.</span></div>
 {% else %}<div class="alert info">{{ icon("check") }}<span>Günlük sınırına yaklaşan kutu yok.</span></div>{% endif %}
@@ -21,5 +23,9 @@
     <label class="field"><span>Kutu başına saatlik alıcı</span><input type="number" name="box_hourly" min="0" max="1000000" value="{{ us.limits.box_hourly }}"></label>
     <label class="field"><span>Alan adı başına günlük alıcı</span><input type="number" name="domain_daily" min="0" max="10000000" value="{{ us.limits.domain_daily }}"></label>
     <label class="field"><span>Uyarı eşiği (%)</span><input type="number" name="warn_pct" min="10" max="99" value="{{ us.limits.warn_pct }}"></label>
+    <div class="span3"><h4>{{ icon("shield") }} Ani gönderim (spam) koruması</h4><p class="muted">Kutu kısa sürede bu kadar alıcıya yazarsa gönderimi durdurulur, sana ve kutu sahibine hemen bildirilir. Bir gün içinde yinelenirse sen açana kadar kapalı kalır.</p></div>
+    <label class="field"><span>Alıcı sayısı (0 = kapalı)</span><input type="number" name="burst_rcpt" min="0" max="100000" value="{{ us.limits.burst_rcpt }}"></label>
+    <label class="field"><span>Kaç dakikada</span><input type="number" name="burst_min" min="1" max="60" value="{{ us.limits.burst_min }}"></label>
+    <label class="field"><span>Ne yapılsın?</span><select name="burst_hold">{% for v, l in [(0, "Yalnızca bildir"), (60, "1 saat durdur"), (360, "6 saat durdur"), (1440, "24 saat durdur"), (-1, "Ben açana kadar durdur")] %}<option value="{{ v }}" {% if us.limits.burst_hold == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
     <div class="span3"><button class="btn primary">Kaydet</button><p class="hint">0 = sınırsız. Tek bir kutuya özel sınırı alan adı sayfasındaki <b>Düzenle</b> bölümünden verebilirsin. Sınırlar gece yarısı sıfırlanır.</p></div></form></section>
 {% endblock %}

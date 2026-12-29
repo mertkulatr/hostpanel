@@ -105,10 +105,16 @@ async def no_session(request, e):
     return JSONResponse({"error": "Oturum kapandı, yeniden giriş yap.", "login": True}, 401)
 
 
+# Yöneticinin destek oturumu: bakar, düzenler, klasör ve kural düzeltir; kutu sahibinin adına yazamaz, kalıcı silemez, güvenliğine dokunamaz
+SUPPORT_POST = {"/api/action", "/api/folders", "/api/settings", "/api/rules", "/api/sender"}
+
+
 def sess(request):
     s = store.get_session(request.cookies.get(COOKIE))
     if not s:
         raise NoSession()
+    if s["support"] and (request.method != "GET" and request.url.path not in SUPPORT_POST or request.url.path == "/api/export"):
+        raise MailError("Yönetici oturumunda bu işlem yapılamaz; kutu sahibinin kendisi yapmalı.")
     s["ip"] = request.client.host if request.client else "-"
     return s
 
@@ -231,6 +237,30 @@ def _login(request, d):
     return r
 
 
+@app.post("/destek")
+async def support(request: Request):
+    d = await body(request)
+    return await run_in_threadpool(_support, request, d)
+
+
+def _support(request, d):
+    """Panelden gelen tek kullanımlık bağlantı: yönetici kutuyu şifresini görmeden, kısıtlı ve kısa süreli açar."""
+    ip = request.client.host if request.client else "-"
+    key = [("ds:" + ip, 20)]
+    if throttled(key):
+        return JSONResponse({"error": "Çok fazla deneme. 15 dakika sonra tekrar dene."}, 429)
+    throttled(key, add=True)
+    r = helper("webmail_support", token=str(d.get("token") or "")[:200])
+    old = store.get_session(request.cookies.get(COOKIE))
+    if old:
+        store.drop(old["id"])
+    _settle(r["username"], r["key"])
+    tok = store.new_session(r["username"], r["key"], False, ip, request.headers.get("user-agent", ""), r["by"])
+    res = JSONResponse({"ok": True})
+    res.set_cookie(COOKIE, tok, max_age=store.SUPPORT_AGE, path="/", secure=True, httponly=True, samesite="strict")
+    return res
+
+
 @app.post("/forgot")
 async def forgot(request: Request):
     d = await body(request)
@@ -270,6 +300,11 @@ def logout(request: Request):
     s = store.get_session(request.cookies.get(COOKIE))
     if s:
         store.drop(s["id"])
+        if s["support"]:
+            try:
+                helper("webmail_support_end", username=s["user"])
+            except MailError:
+                pass        # anahtar zaten 30 dakikada geçersiz kalır
     r = JSONResponse({"ok": True})
     r.delete_cookie(COOKIE, path="/", secure=True, httponly=True, samesite="strict")
     return r
@@ -309,7 +344,8 @@ def me(request: Request):
     p = prefs(s["user"])
     p["name"] = p["name"] or info["name"]
     return {"user": s["user"], "from": info["from"], "sent_today": info["sent_today"], "limit": info["limit"],
-            "quota": qt, "settings": p, "max_attach": MAX_ATTACH, "sec": info["sec"], "setup": not store.settings(s["user"]).get("setup")}
+            "quota": qt, "settings": p, "max_attach": MAX_ATTACH, "sec": info["sec"], "setup": not s["support"] and not store.settings(s["user"]).get("setup"),
+            "support": {"by": s["support"], "until": s["created"] + store.SUPPORT_AGE} if s["support"] else None}
 
 
 def zone(name):
@@ -409,6 +445,8 @@ async def folder_op(request: Request):
 
 def _folder_op(s, d):
     op, name = d.get("op"), imapx.check_folder(d.get("name"))
+    if s["support"] and op in ("empty", "delete"):
+        raise MailError("Yönetici oturumunda klasör silinemez ya da boşaltılamaz.")
     with imap(s) as c:
         every = imapx.folders(c)
         special = {f["name"]: f["role"] for f in every if f["role"]}
@@ -472,7 +510,7 @@ def _raw(s, folder, uid, seen=False):
 @app.get("/api/message")
 def message(request: Request, folder: str, uid: int):
     s = sess(request)
-    raw, flags = _raw(s, folder, uid, True)
+    raw, flags = _raw(s, folder, uid, not s["support"])     # yönetici bakınca okundu olmaz
     msg, html, text, files, _ = imapx.split(raw)
     blocked = clean.message_html(html, {}, False)[1] if html else 0
     res = auth_of(msg)
@@ -580,6 +618,8 @@ def _action(s, d):
             sign, fl = flags[op]
             imapx.ok(c.uid("STORE", ids, sign + "FLAGS.SILENT", f"({fl})"), "İşlem yapılamadı.")
         elif target is None:
+            if s["support"]:
+                raise MailError("Yönetici oturumunda ileti kalıcı olarak silinemez.")
             imapx.ok(c.uid("STORE", ids, "+FLAGS.SILENT", "(\\Deleted)"), "Silinemedi.")
             imapx.ok(c.uid("EXPUNGE", ids), "Silinemedi.")
         elif target != folder:
@@ -745,6 +785,8 @@ async def send(request: Request):
 def _smtp_error(code, text):
     t = (text or b"").decode("utf-8", "replace") if isinstance(text, bytes) else str(text)
     low = t.lower()
+    if "gonderim kisitlandi" in low:
+        return "Kısa sürede çok sayıda ileti gönderildiği için gönderimin geçici olarak durduruldu. Yöneticinle iletişime geç; bu iletileri sen göndermediysen şifreni hemen değiştir."
     if "sinirina ulasildi" in low:
         which = "saatlik" if "saatlik" in low else "günlük"
         n = re.search(r"\((\d+) alici\)", low)
@@ -1140,6 +1182,8 @@ def _rules_save(s, d):
         raise MailError("Kutu kendisine yönlendirilemez.")
     old_f = sieve.normalize({"forward": old.get("forward")})["forward"]
     if r["forward"]["on"] and not (old_f["on"] and set(r["forward"]["to"]) <= set(old_f["to"])):
+        if s["support"]:
+            raise MailError("Yönetici oturumunda yönlendirme eklenemez.")
         helper("webmail_forward", username=s["user"], password=proof(s, d), to=r["forward"]["to"])
     info = helper("webmail_info", username=s["user"])
     c = sieve.Client(s["user"], s["password"])

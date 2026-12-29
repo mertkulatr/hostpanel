@@ -1,13 +1,41 @@
 {% extends "settings_base.html" %}
 {% from "_macros.html" import icon %}
+{% macro sender(c, pre, modes, boxes, was) %}
+<div data-sender>
+  <h4>{{ icon("mail") }} Hangi adresten gitsin?</h4>
+  <label class="field"><span>Gönderen</span><select name="{{ pre }}mode" data-sender-mode>{% for v, l in modes %}<option value="{{ v }}" {% if c.mode == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
+  <div data-sender-for="box" {% if c.mode != "box" %}hidden{% endif %}>
+    <label class="field"><span>Adres</span><select name="{{ pre }}box"><option value="">Seç…</option>{% for b in boxes %}<option {% if c.box == b %}selected{% endif %}>{{ b }}</option>{% endfor %}{% if c.box and c.box not in boxes %}<option selected>{{ c.box }}</option>{% endif %}</select></label>
+    <p class="hint">{% if boxes %}Şifre gerekmez; ileti bu sunucudan, alan adının DKIM imzasıyla çıkar.{% else %}Bu sunucuda henüz etkin bir posta kutusu yok. Önce E-posta bölümünden bir kutu aç.{% endif %}</p>
+  </div>
+  <div data-sender-for="smtp" {% if c.mode != "smtp" %}hidden{% endif %}>
+    <div class="form-grid two-col">
+      <label class="field span2"><span>SMTP sunucusu</span><input name="{{ pre }}host" value="{{ c.smtp.host }}" placeholder="mail.ornek.com" autocomplete="off"></label>
+      <label class="field"><span>Port</span><input name="{{ pre }}port" type="number" min="1" max="65535" value="{{ c.smtp.port }}"></label>
+      <label class="field"><span>Güvenlik</span><select name="{{ pre }}security">
+        {% for v, l in [("starttls", "STARTTLS (587)"), ("ssl", "SSL/TLS (465)"), ("none", "Yok (25)")] %}<option value="{{ v }}" {% if c.smtp.security == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
+      <label class="field"><span>Kullanıcı adı</span><input name="{{ pre }}user" value="{{ c.smtp.user }}" autocomplete="off"></label>
+      <label class="field"><span>Şifre</span><input name="{{ pre }}password" type="password" autocomplete="new-password" placeholder="{{ '•••••• kayıtlı (değiştirmek için yaz)' if c.smtp.has_password else '' }}"></label>
+      <label class="field span2"><span>Gönderen adresi</span><input name="{{ pre }}from" value="{{ c.smtp['from'] }}" placeholder="panel@ornek.com"></label>
+    </div>
+    <label class="check sm"><input type="checkbox" name="{{ pre }}verify" value="1" {% if c.smtp.verify %}checked{% endif %}> Sunucu sertifikasını doğrula</label>
+    {% if c.smtp.has_password %}<label class="check sm"><input type="checkbox" name="{{ pre }}clear_password" value="1" {% if c.smtp.clear_password %}checked{% endif %}> Kayıtlı şifreyi sil</label>{% endif %}
+    <p class="hint">Gmail için uygulama şifresi gerekir.</p>
+  </div>
+  <label class="field mt"><span>Gönderen adı (isteğe bağlı)</span><input name="{{ pre }}name" maxlength="60" value="{{ c.name }}" placeholder="Firma adın"></label>
+  <p class="sm muted">Şu an: {% if was.mode == "domain" %}<b>no-reply@</b> kutunun kendi alan adı{% elif was.mode %}<b>{{ was.addr }}</b>{% else %}<b>ayarlanmamış</b>{% endif %}</p>
+</div>
+{% endmacro %}
 {% block settings %}
 {% if n %}
 {% set c = n.conf %}
+{% set same = ("same", "Yönetici bildirimleriyle aynı adres") %}{% set box = ("box", "Bu sunucudaki bir posta kutusu") %}{% set smtp = ("smtp", "Ayrı bir SMTP sunucusu") %}
 <form method="post" action="/settings/notify"><input type="hidden" name="csrf" value="{{ csrf }}">
 <div class="grid two">
 <section class="card">
-  <div class="card-h"><h3>{{ icon("mail") }} E-posta bildirimleri</h3>
+  <div class="card-h"><h3>{{ icon("shield") }} Bize gelen bildirimler</h3>
     {% if n.get("saved_enabled", c.enabled) %}<span class="badge ok">açık</span>{% else %}<span class="badge">kapalı</span>{% endif %}</div>
+  <p class="muted">Yalnızca aşağıdaki adreslere gider, müşterilere gitmez.</p>
   <label class="check"><input type="checkbox" name="enabled" value="1" {% if c.enabled %}checked{% endif %}> Bildirimleri gönder</label>
   <label class="field"><span>Alıcılar (virgülle, en fazla 5)</span><input name="to" value="{{ c.to|join(', ') }}" placeholder="sen@ornek.com"></label>
   <h4>Ne zaman?</h4>
@@ -15,38 +43,46 @@
     <label class="check line"><input type="checkbox" name="ev_{{ k }}" value="1" {% if c.events[k] %}checked{% endif %}> {{ label }}</label>
   {% endfor %}
   <label class="field mt"><span>Disk uyarı eşiği (% boş alanın altında)</span><input class="num" name="disk_pct" type="number" min="1" max="50" value="{{ c.disk_pct }}"></label>
-  <p class="hint">Kontroller saatte bir yapılır. Aynı sorun için en fazla günde bir e-posta gönderilir.</p>
+  <p class="hint">Kontroller saatte bir yapılır, ani gönderim ise bir dakika içinde bildirilir. Aynı sorun için en fazla günde bir e-posta gönderilir.</p>
+  {{ sender(c, "", [smtp, box], n.boxes, n.senders.admin) }}
+</section>
+<div>
+<section class="card">
+  <div class="card-h"><h3>{{ icon("user") }} Müşteriye giden bildirimler</h3>
+    {% if n.get("saved_customer", c.customer.enabled) %}<span class="badge ok">açık</span>{% else %}<span class="badge">kapalı</span>{% endif %}</div>
+  <p class="muted">Hizmetin sahibine, müşteri hesabında yazan e-posta adresine gider. Müşterinin bayisi varsa ona da gider.</p>
+  <label class="check"><input type="checkbox" name="c_enabled" value="1" {% if c.customer.enabled %}checked{% endif %}> Bildirimleri gönder</label>
+  <h4>Ne zaman?</h4>
+  {% for k, label in n.customer_events.items() %}
+    <label class="check line"><input type="checkbox" name="c_ev_{{ k }}" value="1" {% if c.customer.events[k] %}checked{% endif %}> {{ label }}</label>
+  {% endfor %}
+  {{ sender(c.customer, "c_", [same, box, smtp], n.boxes, n.senders.customer) }}
 </section>
 <section class="card">
-  <div class="card-h"><h3>{{ icon("server") }} SMTP sunucusu</h3></div>
-  <div class="form-grid two-col">
-    <label class="field span2"><span>Sunucu</span><input name="host" value="{{ c.smtp.host }}" placeholder="mail.ornek.com" autocomplete="off"></label>
-    <label class="field"><span>Port</span><input name="port" type="number" min="1" max="65535" value="{{ c.smtp.port }}"></label>
-    <label class="field"><span>Güvenlik</span><select name="security">
-      {% for v, l in [("starttls", "STARTTLS (587)"), ("ssl", "SSL/TLS (465)"), ("none", "Yok (25)")] %}<option value="{{ v }}" {% if c.smtp.security == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
-    <label class="field"><span>Kullanıcı adı</span><input name="user" value="{{ c.smtp.user }}" autocomplete="off"></label>
-    <label class="field"><span>Şifre</span><input name="password" type="password" autocomplete="new-password" placeholder="{{ '•••••• kayıtlı (değiştirmek için yaz)' if c.smtp.has_password else '' }}"></label>
-    <label class="field span2"><span>Gönderen adresi</span><input name="from" value="{{ c.smtp['from'] }}" placeholder="panel@ornek.com"></label>
-  </div>
-  <label class="check sm"><input type="checkbox" name="verify" value="1" {% if c.smtp.verify %}checked{% endif %}> Sunucu sertifikasını doğrula</label>
-  {% if c.smtp.has_password %}<label class="check sm"><input type="checkbox" name="clear_password" value="1" {% if c.smtp.clear_password %}checked{% endif %}> Kayıtlı şifreyi sil</label>{% endif %}
-  <p class="hint">Bu sunucuda mailcow varsa bir posta kutusu açıp onun adresini ve şifresini kullanabilirsin
-    (sunucu: posta sunucusunun adı, port 587, STARTTLS). Gmail için uygulama şifresi gerekir.</p>
+  <div class="card-h"><h3>{{ icon("key") }} Şifre sıfırlama ve doğrulama</h3><span class="badge ok">hep açık</span></div>
+  <p class="muted">Webmail'de "Şifremi unuttum" bağlantısı, yedek adres doğrulama kodu ve hesap güvenliği uyarıları.</p>
+  {{ sender(c.security, "s_", [same, box, smtp, ("domain", "Kutunun kendi alan adından (no-reply@)")], n.boxes, n.senders.security) }}
+  <p class="hint">Seçilen adres gönderemezse ileti kaybolmaz, kutunun kendi alan adından yeniden gönderilir.</p>
 </section>
+</div>
 </div>
 <div class="row wrap mb"><button class="btn primary">{{ icon("check") }} Kaydet</button></div>
 </form>
 <div class="row wrap mb">
-  <form method="post" action="/settings/notify/test"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">{{ icon("mail") }} Test e-postası gönder</button></form>
+  {% for k, l in [("admin", "Yönetici göndereni"), ("customer", "Müşteri göndereni"), ("security", "Şifre göndereni")] %}
+  <form method="post" action="/settings/notify/test"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="channel" value="{{ k }}"><button class="btn">{{ icon("mail") }} {{ l }}: dene</button></form>{% endfor %}
   <form method="post" action="/settings/notify/check"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">{{ icon("activity") }} Şimdi kontrol et</button></form>
 </div>
+<p class="hint mb">Deneme iletileri "Alıcılar" kutusundaki adreslere gider. Önce kaydet, sonra dene.</p>
 <section class="card">
-  <div class="card-h"><h3>{{ icon("clock") }} Son bildirimler</h3></div>
+  <div class="card-h"><h3>{{ icon("clock") }} Son gönderilen iletiler</h3><a class="btn sm push" href="/logarchive/detail?view=sistem">{{ icon("list") }} Hepsi (1 yıl)</a></div>
   {% if n.log %}
-  <div class="table-wrap"><table class="table compact"><tbody>
+  <div class="table-wrap"><table class="table compact"><thead><tr><th>Zaman</th><th>Kime</th><th>Konu</th><th>Gönderen</th><th>Sonuç</th></tr></thead><tbody>
   {% for l in n.log %}<tr><td class="nowrap muted sm w1">{{ l.ts|dt }}</td>
-    <td>{% if l.ok %}<span class="badge ok">gönderildi</span>{% else %}<span class="badge danger">hata</span>{% endif %}</td>
-    <td>{{ l.subject }}{% if l.error %}<div class="sm text-danger">{{ l.error }}</div>{% endif %}</td></tr>{% endfor %}
+    <td class="ev-d"><div>{{ {"admin": "Yönetici", "customer": "Müşteri", "security": "Kutu sahibi (dış adres)", "box": "Kutunun içine"}.get(l.ch, "") }}{% if l.to %}<br><small class="muted">{{ l.to|join(", ") }}</small>{% endif %}</div></td>
+    <td class="ev-d"><div>{{ l.subject }}{% if l.error %}<div class="sm text-danger">{{ l.error }}</div>{% endif %}</div></td>
+    <td class="sm muted ev-d"><div>{{ l["from"] or "—" }}</div></td>
+    <td>{% if l.ok %}<span class="badge ok">gönderildi</span>{% else %}<span class="badge danger">hata</span>{% endif %}</td></tr>{% endfor %}
   </tbody></table></div>
   {% else %}<p class="empty">Henüz bildirim gönderilmedi.</p>{% endif %}
 </section>

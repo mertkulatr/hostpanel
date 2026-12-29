@@ -412,15 +412,22 @@ def a_ssl_info(p):
 # ---------------- süre bitiş hatırlatması ----------------
 
 def remind():
-    """Ücretli sertifika kendiliğinden yenilenmez: 30, 14, 7, 3 ve 1 gün kala site sahibine e-posta gider."""
+    """Ücretli sertifika kendiliğinden yenilenmez: 30, 14, 7, 3 ve 1 gün kala site sahibine e-posta gider. Ücretsiz olan
+    bitişe 30 gün kala yenilenir; 7 günün altına düştüyse yenileme başarısızdır, o zaman haber verilir."""
     import hp_notify
     for st in all_states():
-        if not (st.get("ssl") or {}).get("custom") or not st.get("quota_notify"):
+        if not st.get("ssl") or not st.get("quota_notify"):
             continue
-        d, end = st["domain"], hp_sites.ssl_expiry(st["domain"], st)
+        d, end, custom = st["domain"], hp_sites.ssl_expiry(st["domain"], st), bool(st["ssl"].get("custom"))
         left = int((end - time.time()) // 86400) if end else None
-        step = next((x for x in (1, 3, 7, 14, 30) if left is not None and left <= x), None)
+        step = next((x for x in ((1, 3, 7, 14, 30) if custom else (1, 7)) if left is not None and left <= x), None)
         if step is None:
+            continue
+        if not custom:
+            hp_notify.send_once("ssl", f"ssl-sahip:{d}:{end}:{step}", st["quota_notify"], f"{d} SSL sertifikası yenilenemedi",
+                                f"{d} sitesinin ücretsiz SSL sertifikası " + ("doldu" if left < 0 else f"{left} gün sonra doluyor" if left else "bugün doluyor")
+                                + " ve kendiliğinden yenilenemedi.\n\nEn sık nedeni alan adının DNS kaydının artık bu sunucuyu göstermemesidir. Kaydı kontrol edin, sonra panelde sitenin "
+                                "Genel sekmesinden sertifikayı yeniden alın. Sertifika dolunca ziyaretçiler güvenlik uyarısı görür.")
             continue
         hp_notify.send_once("ssl", f"ssl-sahip:{d}:{end}:{step}", st["quota_notify"],
                             f"{d} SSL sertifikanın süresi " + ("doldu" if left < 0 else f"{left} gün sonra doluyor" if left else "bugün doluyor"),

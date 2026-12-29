@@ -17,7 +17,7 @@ from fastapi.templating import Jinja2Templates
 
 import helper_client as helper
 
-VERSION = "2.26.2"
+VERSION = "2.27.0"
 BASE = Path(__file__).resolve().parent
 DB = os.environ.get("HP_DB", "/opt/hostpanel/data/panel.db")
 SPOOL = Path(os.environ.get("HP_SPOOL", "/opt/hostpanel/data/spool"))
@@ -394,7 +394,7 @@ def take_secret(u, sid):
 
 def redirect(_to, **params):
     params = {k: v for k, v in params.items() if v not in (None, "")}
-    return RedirectResponse(_to + ("?" + urlencode(params) if params else ""), status_code=303)
+    return RedirectResponse(_to + (("&" if "?" in _to else "?") + urlencode(params) if params else ""), status_code=303)
 
 
 def back(request, fallback="/"):

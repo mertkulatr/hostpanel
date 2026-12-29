@@ -8,6 +8,8 @@ kod ya da yedek adrese giden tek kullanımlık bağlantıyla doğrulanır.
 127.0.0.1'den geçerli olan ayrı bir anahtarla; telefon ve masaüstü programları uygulama şifresiyle bağlanır.
 """
 import base64
+import email
+import email.utils
 import hashlib
 import hmac
 import json
@@ -18,7 +20,7 @@ import threading
 import time
 from email.message import EmailMessage
 from email.policy import SMTP
-from email.utils import formatdate, make_msgid
+from email.utils import formataddr, formatdate, make_msgid
 from urllib.parse import quote
 
 import hp_mailown as own
@@ -289,7 +291,8 @@ def recovery_send(p):
         _PEND[("rec", u)] = (to, _sha(code), time.time() + CODE_TTL, 0)
     outside(u, to, "Yedek adres doğrulama kodu: " + code,
             f"{u} kutusu bu adresi yedek e-posta adresi olarak eklemek istiyor.\n\nDoğrulama kodu: {code}\n\n"
-            "Kod 30 dakika geçerlidir. Bu isteği sen yapmadıysan iletiyi yok say; kod girilmeden hiçbir şey değişmez.")
+            "Kod 30 dakika geçerlidir. Bu isteği sen yapmadıysan iletiyi yok say; kod girilmeden hiçbir şey değişmez.",
+            "dogrulama", "Yedek adres doğrulama kodu")
     return {}
 
 
@@ -372,7 +375,7 @@ def _forgot(u):
             _RESET[_sha(tok)] = (u, b.get("created", 0), time.time() + TOKEN_TTL)
         outside(u, to, f"{u} için şifre sıfırlama",
                 f"{u} kutusu için şifre sıfırlama istendi. Yeni şifre belirlemek için 30 dakika içinde bu bağlantıyı aç:\n\n"
-                f"https://{s['host']}/#reset/{tok}\n\nBunu sen istemediysen iletiyi yok say; şifren değişmez.")
+                f"https://{s['host']}/#reset/{tok}\n\nBunu sen istemediysen iletiyi yok say; şifren değişmez.", "sifirlama")
         print(f"sifre sifirlama baglantisi gonderildi: {u}", flush=True)
     except HelperError as e:
         print(f"sifre sifirlama gonderilemedi: {u}: {e}", flush=True)
@@ -405,18 +408,20 @@ def password(p):
 
 # ---------------- ileti gönderme ----------------
 
-def _message(u, to, subject, body):
+FOOT = "\n\n--\nBu ileti posta sistemi tarafından otomatik gönderildi. Senden asla şifreni yanıt olarak yazman istenmez.\n"
+
+
+def _message(u, to, subject, body, name=""):
     d = u.partition("@")[2]
     m = EmailMessage(policy=SMTP.clone(max_line_length=900))
-    m["From"] = f'"Webmail Sistem" <no-reply@{d}>'
+    m["From"] = formataddr((name or "Webmail Sistem", f"no-reply@{d}"))
     m["To"] = to
     m["Subject"] = subject
     m["Date"] = formatdate(localtime=True)
     m["Message-ID"] = make_msgid(domain=d)
     m["Auto-Submitted"] = "auto-generated"
     m["X-Auto-Response-Suppress"] = "All"
-    m.set_content(body + "\n\n--\nBu ileti posta sistemi tarafından otomatik gönderildi. Senden asla şifreni yanıt olarak yazman istenmez.\n",
-                  cte="base64")
+    m.set_content(body + FOOT, cte="base64")
     return m
 
 
@@ -447,34 +452,60 @@ def _send_cmd(u, to):
     return ["/usr/sbin/sendmail", "-i", "-N", "never", "-f", u, "--", to]
 
 
-def outside(u, to, subject, body):
-    """Kutunun alan adından, imzalı olarak başka bir adrese."""
-    d = u.partition("@")[2]
-    raw = _message(u, to, subject, body).as_bytes()
+def inject(env, to, raw):
+    """Hazır iletiyi, From alanındaki alan adının anahtarıyla imzalayıp yerel posta sunucusuna verir. env: zarf göndereni."""
+    d = email.utils.parseaddr(email.message_from_bytes(raw)["From"])[1].rpartition("@")[2]
     key = own.DKIM_DIR / f"{d}.{own.SELECTOR}.key"
     if key.exists():
         raw = dkim_sign(raw, d, key)
     if not own.LIVE:
-        f = own.ROOT / "giden.eml"
-        f.write_bytes(raw)
+        (own.ROOT / "giden.eml").write_bytes(raw)
         return
-    rc, out = run(_send_cmd(u, to), input=raw.decode("ascii").replace("\r\n", "\n"), timeout=30)
-    if rc:
-        print(f"sistem iletisi verilemedi: {out[-300:]}", flush=True)
-        raise HelperError("Doğrulama iletisi gönderilemedi, biraz sonra tekrar dene.")
+    for x in to:
+        rc, out = run(_send_cmd(env, x), input=raw.decode("ascii").replace("\r\n", "\n"), timeout=30)
+        if rc:
+            print(f"sistem iletisi verilemedi: {out[-300:]}", flush=True)
+            raise HelperError("Doğrulama iletisi gönderilemedi, biraz sonra tekrar dene.")
+
+
+def outside(u, to, subject, body, kind="guvenlik", log=""):
+    """Kutu sahibine başka bir adresten ileti: Ayarlar > Bildirimler'de seçilen gönderenle, o yoksa ya da gönderemezse kutunun
+    kendi alan adından. log: kayda yazılacak konu (kod içeren konu yazılmaz)."""
+    import hp_notify as N
+    cfg, log = N.load_conf(), f"{log or subject} ({u})" if u not in (log or subject) else log or subject
+    frm = N.sender(cfg, "security")
+    if frm["mode"] != "domain":
+        try:
+            mid = N.deliver(frm, [to], subject, body + FOOT, auto=True)
+            N._record(kind, log, True, "", "security", [to], frm["addr"], mid)
+            return
+        except HelperError as e:
+            N._record(kind, log, False, f"{e}. Kutunun kendi alan adından gönderilecek.", "security", [to], frm["addr"])
+    m = _message(u, to, subject, body, frm["name"])
+    addr = "no-reply@" + u.partition("@")[2]
+    try:
+        inject(u, [to], m.as_bytes())
+    except HelperError as e:
+        N._record(kind, log, False, str(e), "security", [to], addr)
+        raise
+    N._record(kind, log, True, "", "security", [to], addr, m["Message-ID"])
 
 
 def notice(u, subject, body, link="#settings/security", also=""):
     """Sistem bildirimi: doğrudan gelen kutusuna yazılır; süzgeç, yönlendirme ve kota onu durduramaz."""
+    import hp_notify as N
     text = f"Merhaba,\n\n{body}\n\nhttps://{own.hostname()}/{link}"
-    raw = _message(u, u, subject, text).as_bytes().decode("ascii")
+    m, err = _message(u, u, subject, text), ""
+    raw = m.as_bytes().decode("ascii")
     if own.LIVE:
         rc, out = run(["doveadm", "-o", "plugin/quota=", "save", "-u", u, "-m", "INBOX"], input=raw, timeout=30)
         if rc:
-            print(f"bildirim yazilamadi: {u}: {out[-300:]}", flush=True)
+            err = out[-300:]
+            print(f"bildirim yazilamadi: {u}: {err}", flush=True)
     else:
         with (own.ROOT / "bildirim.txt").open("a") as f:
             f.write(f"{u}|{subject}\n")
+    N._record("kutu", subject, not err, err, "box", [u], "no-reply@" + u.partition("@")[2])
     if also:
         try:
             if can_mail(own.load(), u):
@@ -487,6 +518,13 @@ def notice(u, subject, body, link="#settings/security", also=""):
 
 def level(pct, levels):
     return max([x for x in levels if pct >= x] or [0])
+
+
+def _owner(kind, box, subject, body):
+    """Kutunun bağlı olduğu hizmetin sahibine, panelde yazan e-posta adresine."""
+    import hp_notify as N
+    to = [x for x in N.owner_emails("maildomain", box.partition("@")[2]) if x.lower() != box]
+    N.send_to(kind, to, subject, body, footer="Bu e-posta barındırma panelinizin posta kutusu uyarısıdır.")
 
 
 def _tr(n):
@@ -520,6 +558,9 @@ def watch(quotas=None, now=None):
                    f"Bugün {_tr(r['today'])} alıcıya gönderim yaptın, günlük sınırın {_tr(r['limit'])} alıcı. "
                    + ("Gece yarısına kadar yeni iletiler reddedilecek." if lv == 100 else "Sınıra ulaşınca yeni iletiler gece yarısına kadar reddedilir.")
                    + " Bu kadar ileti göndermediysen şifreni hemen değiştir.", "#settings/account")
+            if lv == 100:
+                _owner("maillimit", r["box"], f"{r['box']} günlük gönderim sınırına ulaştı", f"{r['box']} bugün {_tr(r['today'])} alıcıya ileti gönderdi, günlük sınır {_tr(r['limit'])} alıcı. "
+                       "Yeni iletiler gece yarısına kadar reddedilir; gelen iletiler etkilenmez.\n\nBu kadar ileti gönderilmediyse kutunun şifresi çalınmış olabilir: panelden şifreyi değiştirin.")
         if r["blocked"] and lv < 100 and x.get("blocked") != day:
             x["blocked"] = day
             notice(r["box"], "Bazı iletilerin gönderim sınırına takıldı",
@@ -539,6 +580,10 @@ def watch(quotas=None, now=None):
                    f"{used / own.MB:.0f} MB / {total / own.MB:.0f} MB kullanılıyor. "
                    + ("Yeni iletiler artık kabul edilmiyor. " if lv == 100 else "Kutu tamamen dolunca yeni ileti alamazsın. ")
                    + "Büyük iletileri silip çöp kutusunu boşaltarak yer açabilir ya da yöneticinden kotanı artırmasını isteyebilirsin.", "")
+            if lv in (90, 100):
+                _owner("mailbox", a, f"{a} posta kutusu doldu" if lv == 100 else f"{a} posta kutusunun %{int(pct)} kadarı doldu", f"{a}: {used / own.MB:.0f} MB / {total / own.MB:.0f} MB kullanılıyor. "
+                       + ("Kutuya yeni ileti gelmiyor; gönderenlere \"kutu dolu\" yanıtı dönüyor." if lv == 100 else "Kutu tamamen dolunca yeni ileti alamaz.")
+                       + "\n\nBüyük iletileri silip çöp kutusunu boşaltarak yer açabilir ya da panelden kutunun kotasını artırabilirsiniz.")
         elif lv < last and pct < last - 3:  # eşiğin çevresinde gidip gelince yeniden bildirme
             x["quota"] = lv
     for a, b in live.items():

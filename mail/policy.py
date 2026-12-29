@@ -2,7 +2,8 @@
 """Hostpanel gönderim sınırı servisi (postfix policy protokolü, unix soketi).
 
 Postfix, kimliği doğrulanmış her ileti için (DATA bitiminde) sorar; kutunun saatlik / günlük ve alan adının
-günlük alıcı sayısı sınırı aşmıyorsa sayılıp izin verilir, aşıyorsa reddedilir. Yetkisiz `hpmail`
+günlük alıcı sayısı sınırı aşmıyorsa sayılıp izin verilir, aşıyorsa reddedilir. Birkaç dakikada olağan dışı sayıda alıcıya
+yazan kutunun gönderimi bir süre durdurulur (held tablosu); helper bunu görüp bildirir, yönetici erken açabilir. Yetkisiz `hpmail`
 kullanıcısıyla çalışır; sınırları /etc/hostpanel/mail/limits.json'dan okur (helper yazar).
 """
 import json
@@ -17,7 +18,9 @@ SOCK = os.environ.get("HP_POLICY_SOCK", "/run/hostpanel-mail/policy.sock")
 DB = os.environ.get("HP_POLICY_DB", "/var/lib/hostpanel-mail/policy.db")
 LIMITS = os.environ.get("HP_POLICY_LIMITS", "/etc/hostpanel/mail/limits.json")
 KEEP_DAYS = 90
-DEFAULTS = {"box_daily": 300, "box_hourly": 100, "domain_daily": 2000, "boxes": {}, "domains": {}}
+DEFAULTS = {"box_daily": 300, "box_hourly": 100, "domain_daily": 2000, "boxes": {}, "domains": {},
+            "burst_rcpt": 60, "burst_min": 10, "burst_hold": 60, "trusted": [], "held": [], "released": {}}
+FOREVER = 9999999999
 
 _LOCK = threading.Lock()
 _LIM = {"mtime": None, "data": DEFAULTS}
@@ -40,6 +43,9 @@ def connect():
     c.execute("CREATE TABLE IF NOT EXISTS sent(day TEXT, hour INTEGER, box TEXT, domain TEXT, msgs INTEGER, "
               "rcpts INTEGER, bytes INTEGER, blocked INTEGER, PRIMARY KEY(day, hour, box))")
     c.execute("CREATE INDEX IF NOT EXISTS sent_dom ON sent(domain, day)")
+    # until=since: yalnızca uyarı, kısıtlama yok
+    c.execute("CREATE TABLE IF NOT EXISTS held(id INTEGER PRIMARY KEY, box TEXT, since INTEGER, until INTEGER, rcpts INTEGER, minutes INTEGER)")
+    c.execute("CREATE INDEX IF NOT EXISTS held_box ON held(box, since)")
     return c
 
 
@@ -47,6 +53,34 @@ class Counter:
     def __init__(self):
         self.db = connect()
         self.day = ""
+        self.recent = {}      # kutu -> [(zaman, alıcı)]: son birkaç dakika
+
+    def _burst(self, box, rcpts, now, lim):
+        """Kısıtlı mı ya da bu iletiyle kısıtlanacak mı; değilse iletiyi pencereye ekler."""
+        if box in lim["held"]:
+            return True
+        if box in lim["trusted"]:
+            self.recent.pop(box, None)
+            return False
+        free = int(lim["released"].get(box) or 0)
+        r = self.db.execute("SELECT since, until FROM held WHERE box=? AND until>? ORDER BY id DESC LIMIT 1", (box, now)).fetchone()
+        if r and r[0] >= free:
+            return True
+        top, mins = int(lim["burst_rcpt"] or 0), int(lim["burst_min"] or 10)
+        if not top:
+            return False
+        seen = [x for x in self.recent.get(box, []) if x[0] > now - mins * 60 and x[0] >= free]
+        total = sum(n for _, n in seen) + rcpts
+        if total <= top or not seen:        # çok alıcılı tek bir duyuru geçer, ardından gelen denetlenir
+            self.recent[box] = seen + [(now, rcpts)]
+            return False
+        self.recent.pop(box, None)
+        hold = int(lim["burst_hold"])       # dakika; 0: yalnızca uyar, -1: yönetici açana kadar
+        again = hold > 0 and self.db.execute("SELECT 1 FROM held WHERE box=? AND since>? AND since>=? AND until>since", (box, now - 86400, free)).fetchone()
+        until = now if hold == 0 else FOREVER if hold < 0 or again else now + hold * 60     # bir günde ikinci kez: kendiliğinden açılmaz
+        self.db.execute("INSERT INTO held(box, since, until, rcpts, minutes) VALUES(?,?,?,?,?)", (box, now, until, total, mins))
+        print(f"ani gonderim kutu={box} alici={total} dakika={mins} kisitlama={'yok' if until == now else 'suresiz' if until == FOREVER else hold}", flush=True)
+        return until > now
 
     def _add(self, day, hour, box, dom, msgs, rcpts, size, blocked):
         self.db.execute(
@@ -69,6 +103,8 @@ class Counter:
                 self.day = day
                 old = time.strftime("%Y-%m-%d", time.localtime(time.time() - KEEP_DAYS * 86400))
                 self.db.execute("DELETE FROM sent WHERE day < ?", (old,))
+                self.db.execute("DELETE FROM held WHERE since < ?", (int(time.time()) - 366 * 86400,))
+                self.recent = {b: v for b, v in self.recent.items() if v and v[-1][0] > time.time() - 7200}
             one = lambda s, a: self.db.execute(s, a).fetchone()[0] or 0  # noqa: E731
             why = ""
             if b_day and one("SELECT SUM(rcpts) FROM sent WHERE box=? AND day=?", (box, day)) + rcpts > b_day:
@@ -78,6 +114,8 @@ class Counter:
                 why = f"saatlik gonderim sinirina ulasildi ({b_hour} alici)"
             elif d_day and one("SELECT SUM(rcpts) FROM sent WHERE domain=? AND day=?", (dom, day)) + rcpts > d_day:
                 why = f"alan adinin gunluk gonderim sinirina ulasildi ({d_day} alici)"
+            elif self._burst(box, rcpts, int(now or time.time()), lim):
+                why = "gonderim kisitlandi: kisa surede cok sayida ileti gonderildi, yoneticine basvur"
             self._add(day, hour, box, dom, 0 if why else 1, 0 if why else rcpts, 0 if why else size, 1 if why else 0)
         return not why, why
 

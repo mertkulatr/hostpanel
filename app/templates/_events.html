@@ -9,8 +9,8 @@
     <label class="field"><span>Bitiş</span><input type="date" name="to" value="{{ f.to }}"></label>
     <label class="field"><span>Sonuç</span><select name="result"><option value="">Hepsi</option><option value="ok"{% if f.result == "ok" %} selected{% endif %}>Başarılı</option><option value="hata"{% if f.result == "hata" %} selected{% endif %}>Başarısız</option></select></label>
     <label class="field"><span>IP adresi</span><input name="ip" value="{{ f.ip }}" placeholder="203.0.113.5"></label>
-    {% if not fixed and v not in ("oturum",) %}<label class="field"><span>Alan adı</span><input name="domain" value="{{ f.domain }}" placeholder="ornek.com"></label>{% endif %}
-    <label class="field"><span>Ara</span><input name="text" value="{{ f.text }}" placeholder="{{ {'oturum': 'hesap adı', 'dosya': 'hesap, dosya adı', 'mesaj': 'adres, Message-ID, kuyruk no'}.get(v, 'hesap, adres') }}"></label>
+    {% if not fixed and v not in ("oturum", "sistem") %}<label class="field"><span>Alan adı</span><input name="domain" value="{{ f.domain }}" placeholder="ornek.com"></label>{% endif %}
+    <label class="field"><span>Ara</span><input name="text" value="{{ f.text }}" placeholder="{{ {'oturum': 'hesap adı', 'dosya': 'hesap, dosya adı', 'mesaj': 'adres, Message-ID, kuyruk no', 'sistem': 'alıcı, konu'}.get(v, 'hesap, adres') }}"></label>
     <div class="span3 row wrap"><button class="btn primary">{{ icon("search") }} Göster</button>{% if qs != "view=" ~ v %}<a class="btn ghost" href="{{ base }}?view={{ v }}">Temizle</a>{% endif %}</div></form>
 </section>
 <section class="card">
@@ -29,17 +29,24 @@
   {% for r in ev.rows %}<tr><td class="nowrap"><div>{{ r.ts|dt("%d.%m.%Y %H:%M:%S") }}{% if r.end %}<br><small class="muted">{{ r.end|dt("%d.%m.%Y %H:%M:%S") }}</small>{% elif r.ok %}<br><small class="muted">sürüyor</small>{% endif %}</div></td>
     <td class="ev-d"><div>{% if r.user %}<b>{{ r.user }}</b>{% else %}<span class="muted">{{ "dış sunucu" if r.action == "teslim" else "bilinmiyor" }}</span>{% endif %}</div></td><td class="ev-ip"><div><code>{{ r.ip }}</code>{% if r.lip %}<br><small class="muted">hedef {{ r.lip }}</small>{% endif %}</div></td><td class="nowrap">{{ r.proto }}</td>
     <td class="nowrap sm">{% if r.bin is not none or r.bout is not none %}↑ {{ (r.bin or 0)|size }} ↓ {{ (r.bout or 0)|size }}{% elif r.proto.startswith(("SMTP", "Submission")) and r.ok %}{{ r.detail }}{% else %}{{ yok() }}{% endif %}</td>
-    <td><div>{{ res(r) }}{% if not r.ok %}<br><small class="muted">{{ r.detail }}</small>{% endif %}</div></td></tr>{% endfor %}
+    <td><div>{{ res(r) }}{% if not r.ok %}<br><small title="{{ r.why.tip }}">{{ r.why.title }}</small>{% elif r.detail.startswith("yönetici ") %}<br><small class="muted">{{ r.detail.split(",")[0] }}</small>{% endif %}</div></td></tr>{% endfor %}
   </tbody></table></div>
   {% elif v == "mesaj" %}
   <div class="table-wrap"><table class="table"><thead><tr><th>Zaman</th><th>Gönderen</th><th>Alıcı</th><th>Kaynak IP</th><th>Boyut</th><th>Kuyruk no ve Message-ID</th></tr></thead><tbody>
   {% for r in ev.rows %}<tr><td class="nowrap"><div>{{ r.ts|dt("%d.%m.%Y %H:%M:%S") }}<br><small class="muted">{{ r.proto }}</small></div></td>
     <td class="ev-d"><div>{{ r.mfrom or "<>" }}{% if r.user %}<br><small class="muted">giriş: {{ r.user }}</small>{% endif %}</div></td>
-    <td class="ev-d"><div>{% for x in r.rcpt[:20] %}<div title="{{ x.detail }}">{{ x.addr or "—" }} <span class="badge {{ {'sent':'ok','deferred':'warn'}.get(x.status, 'danger') }}">{{ {"sent": "teslim", "deferred": "bekliyor", "bounced": "döndü", "rejected": "reddedildi", "expired": "süresi doldu"}.get(x.status, x.status) }}</span></div>{% else %}{{ yok() }}{% endfor %}{% if r.rcpt|length > 20 %}<small class="muted">ve {{ r.rcpt|length - 20 }} alıcı daha (CSV'de)</small>{% endif %}</div></td>
+    <td class="ev-d"><div>{% for x in r.rcpt[:20] %}<div title="{{ x.detail }}">{{ x.addr or "—" }} <span class="badge {{ {'sent':'ok','deferred':'warn'}.get(x.status, 'danger') }}">{{ {"sent": "teslim", "deferred": "bekliyor", "bounced": "döndü", "rejected": "reddedildi", "expired": "süresi doldu"}.get(x.status, x.status) }}</span>{% if x.why %}<br><small class="muted" title="{{ x.why.tip }}">{{ x.why.title }}</small>{% endif %}</div>{% else %}{{ yok() }}{% endfor %}{% if r.rcpt|length > 20 %}<small class="muted">ve {{ r.rcpt|length - 20 }} alıcı daha (CSV'de)</small>{% endif %}</div></td>
     <td class="ev-ip"><div>{% if r.ip %}<code>{{ r.ip }}</code>{% else %}{{ yok() }}{% endif %}</div></td><td class="nowrap">{% if r.size %}{{ r.size|size }}{% else %}{{ yok() }}{% endif %}</td>
     <td class="sm ev-d"><div>{% if r.qid %}<span class="nowrap">{{ r.qid }}</span><br>{% endif %}<span class="muted">{{ r.msgid }}</span></div></td></tr>{% endfor %}
   </tbody></table></div>
   <p class="hint">Yalnızca trafik bilgisi tutulur; konu ve içerik kaydedilmez.</p>
+  {% elif v == "sistem" %}
+  <div class="table-wrap"><table class="table"><thead><tr><th>Zaman</th><th>Tür</th><th>Alıcı</th><th>Konu</th><th>Gönderen</th><th>Sonuç</th></tr></thead><tbody>
+  {% for r in ev.rows %}<tr><td class="nowrap">{{ r.ts|dt("%d.%m.%Y %H:%M:%S") }}</td><td><div>{{ KINDS.get(r.action, r.action) }}<br><small class="muted">{{ {"admin": "yöneticiye", "customer": "müşteriye", "security": "kutu sahibine", "box": "kutunun içine"}.get(r.proto, r.proto) }}</small></div></td>
+    <td class="ev-d"><div>{{ r.user or "—" }}</div></td><td class="ev-d"><div>{{ r.subject }}</div></td><td class="sm muted ev-d"><div>{{ r.lip or "—" }}</div></td>
+    <td class="ev-d"><div>{% if not r.ok %}<span class="badge danger">gönderilemedi</span><br><small class="muted">{{ r.error }}</small>{% elif r.teslim %}<span class="badge {{ {'sent':'ok','deferred':'warn'}.get(r.teslim.status, 'danger') }}">{{ {"sent": "teslim edildi", "deferred": "bekliyor"}.get(r.teslim.status, "geri döndü") }}</span>{% if r.teslim.why %}<br><small class="muted" title="{{ r.teslim.why.tip }}">{{ r.teslim.why.title }}</small>{% endif %}{% else %}<span class="badge ok">{{ "kutuya yazıldı" if r.proto == "box" else "gönderildi" }}</span>{% endif %}</div></td></tr>{% endfor %}
+  </tbody></table></div>
+  <p class="hint">Doğrulama kodları ve sıfırlama bağlantıları kayda yazılmaz.</p>
   {% else %}
   <div class="table-wrap"><table class="table"><thead><tr><th>Zaman</th><th>Hesap</th><th>IP adresi</th><th>Yol</th>{% if not fixed %}<th>Alan adı</th>{% endif %}<th>İşlem</th><th>Ayrıntı</th></tr></thead><tbody>
   {% for r in ev.rows %}<tr><td class="nowrap"><div>{{ r.ts|dt("%d.%m.%Y %H:%M:%S") }}{% if r.end %}<br><small class="muted">çıkış {{ r.end|dt("%H:%M:%S") }}</small>{% endif %}</div></td><td><b>{{ r.user or "—" }}</b></td><td><code>{{ r.ip }}</code></td>

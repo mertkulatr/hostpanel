@@ -254,7 +254,9 @@ check("yedek adres kaldirildi", not state().get("recovery") and "Yedek e-posta a
 # ---- gönderim sınırı servisi ----
 sys.path[:0] = [str(T / "mail"), str(T)]
 os.environ["HP_MAIL_ROOT"] = str(ROOT)
-os.environ.update(HP_POLICY_DB=str(ROOT / "policy.db"), HP_POLICY_LIMITS=str(ROOT / "etc/hostpanel/mail/limits.json"),
+PDB = ROOT / "var/lib/hostpanel-mail/policy.db"      # helper de buradan okur
+PDB.parent.mkdir(parents=True, exist_ok=True)
+os.environ.update(HP_POLICY_DB=str(PDB), HP_POLICY_LIMITS=str(ROOT / "etc/hostpanel/mail/limits.json"),
                   HP_POLICY_SOCK=str(ROOT / "policy.sock"))
 import policy  # noqa: E402
 policy.COUNTER = policy.Counter()
@@ -302,6 +304,167 @@ check("doluluk esikleri", got == [["Posta kutunun %76 kadarı doldu"], [], [], [
 t0 = time.time()
 got = [[x for x in fresh(quotas={}, now=t0 + d * 86400) if "güvenli" in x[1]] for d in (2, 4, 5, 33, 35)]
 check("guvenlik hatirlatmasi: 3 gun sonra, sonra ayda bir; kapatana gitmez", got == [[], [[VE, "Hesabını daha güvenli hale getir"]], [], [], [[VE, "Hesabını daha güvenli hale getir"]]], got)
+
+# ---- ani gönderim (spam) kısıtlaması ----
+sys.path[:0] = [str(T)]
+import hp_mailguard as G, hp_events as E, hp_notify as NT, hp_mailwhy as Y  # noqa: E402,E401
+lim_f = Path(os.environ["HP_POLICY_LIMITS"])
+c, loc, b = post("/mailsrv/limits", box_daily=1000, box_hourly=1000, domain_daily=5000, warn_pct=80, burst_rcpt=20, burst_min=10, burst_hold=60)
+lim = json.loads(lim_f.read_text())
+check("ani gonderim ayari policy'ye gecti", "ok=" in loc and (lim["burst_rcpt"], lim["burst_min"], lim["burst_hold"]) == (20, 10, 60) and lim["trusted"] == lim["held"] == [], (loc, lim))
+helper("mail_mailbox_edit", username=VE, active=True, daily_limit=500)
+now = int(time.time())
+C2 = policy.Counter()
+one = lambda n, at=0: C2.check(VE, n, 10, now + at)  # noqa: E731
+check("tek seferde cok alicili duyuru gecer, normal hiz gecer", one(50, -7200)[0] and all(one(5, -900 + i)[0] for i in range(4)))
+r = [one(5) for i in range(5)]
+check("20 aliciyi asan kutu durdurulur, neden acik", [x[0] for x in r] == [True] * 4 + [False] and "gonderim kisitlandi" in r[-1][1] and not one(1, 60)[0], r)
+check("baska kutu etkilenmez", C2.check(AL, 1, 10, now + 5)[0])
+h = {x["box"]: x["hold"] for x in helper("mail_usage")["boxes"]}[VE]
+check("kisitlama panelde gorunur", h and h["by"] == "sistem" and h["rcpts"] == 25 and h["until"] == now + 3600, h)
+GL = []
+real_send, NT.send = NT.send, lambda *a, **k: GL.append(a) or True
+real_to, NT.send_to = NT.send_to, lambda *a, **k: GL.append(("musteri", *a)) or True
+real_own, NT.owner_emails = NT.owner_emails, lambda k, n: ["sahip@example.com"]
+N.write_text("")
+G.check_holds()
+check("yoneticiye, kutuya ve musteriye aninda bildirildi", [x[0] for x in GL] == ["spam", "musteri"] and VE in GL[0][1] and "gönderim durduruldu" in GL[0][1] and "25 alıcı" in GL[0][2]
+      and GL[1][2] == ["sahip@example.com"] and "Gönderimin geçici olarak durduruldu" in N.read_text(), (GL, N.read_text()))
+GL.clear()
+G.check_holds()
+check("ayni olay ikinci kez bildirilmez", not GL)
+NT.send, NT.send_to, NT.owner_emails = real_send, real_to, real_own
+check("yonetici acar", "ok=" in post("/mailsrv/box", u=VE, op="release")[1] and not helper("mail_usage")["boxes"][0]["hold"])
+now = int(time.time()) + 2
+check("acilinca gonderir", one(5)[0] and [one(8, 1 + i)[0] for i in range(2)] == [True, False])
+h = {x["box"]: x["hold"] for x in helper("mail_usage")["boxes"]}[VE]
+check("ayni gun yeniden olursa yine durdurulur", h and h["by"] == "sistem" and h["since"] >= now, h)
+C2.check(VE, 5, 1, now + 3700), C2.check(VE, 5, 1, now + 3701)
+again = [C2.check(VE, 20, 1, now + 3702 + i)[0] for i in range(2)]
+h = {x["box"]: x["hold"] for x in helper("mail_usage")["boxes"]}[VE]
+check("yonetici acmadan bir gunde ikinci kez: suresiz", again == [False, False] and h["until"] == 0, (again, h))
+check("denetim disi birakilan kutu durdurulmaz", "ok=" in post("/mailsrv/box", u=VE, op="trust")[1] and all(C2.check(VE, 15, 1, now + 10 + i)[0] for i in range(5)))
+check("elle durdurma ve geri alma", "ok=" in post("/mailsrv/box", u=VE, op="hold")[1] and not C2.check(VE, 1, 1, now + 30)[0]
+      and "ok=" in post("/mailsrv/box", u=VE, op="release")[1] and C2.check(VE, 1, 1, now + 40)[0])
+check("gecersiz islem ve kutu reddedilir", "err=" in post("/mailsrv/box", u=VE, op="yok")[1] and "err=" in post("/mailsrv/box", u="yok@yok.com", op="hold")[1])
+
+# ---- hata nedenleri ----
+for st, txt, dsn, code in [
+        ("rejected", "554 5.7.1 <END-OF-MESSAGE>: End-of-data rejected: gunluk gonderim sinirina ulasildi (300 alici)", "", "sinir-gun"),
+        ("rejected", "554 5.7.1 <END-OF-MESSAGE>: End-of-data rejected: saatlik gonderim sinirina ulasildi (100 alici)", "", "sinir-saat"),
+        ("rejected", "554 5.7.1 x: alan adinin gunluk gonderim sinirina ulasildi (5 alici)", "", "sinir-alan"),
+        ("rejected", "554 5.7.1 x: gonderim kisitlandi: kisa surede", "", "kisitli"),
+        ("rejected", "552 5.2.2 <a@b.c>: Recipient address rejected: Posta kutusu dolu", "", "kutu-dolu"),
+        ("rejected", "553 5.7.1 <a@b.c>: Sender address rejected: not owned by user x@b.c", "", "adres-izni"),
+        ("rejected", "554 5.7.1 <a@b.c>: Relay access denied", "", "giris-yok"),
+        ("rejected", "550 5.1.1 <a@b.c>: Recipient address rejected: User unknown in virtual mailbox table", "", "alici-yok-yerel"),
+        ("bounced", "Host or domain name not found. Name service error for name=x.y type=MX", "5.4.4", "alici-dns"),
+        ("bounced", "host mx.outlook.com said: 550 5.7.1 Unfortunately, messages from [1.2.3.4] weren't sent. part of their network is on our block list (S3140)", "5.7.1", "kara-liste"),
+        ("bounced", "host g said: 550-5.7.26 Your email has been blocked because the sender is unauthenticated", "5.7.26", "dogrulama"),
+        ("bounced", "host x said: 552 5.2.2 The email account that you tried to reach is over quota", "5.2.2", "karsi-dolu"),
+        ("bounced", "host x said: 550 5.1.1 The email account that you tried to reach does not exist", "5.1.1", "alici-yok"),
+        ("deferred", "host x said: 450 4.7.1 Greylisted, please try again later", "4.7.1", "bekletme"),
+        ("deferred", "connect to x[1.2.3.4]:25: Connection timed out", "4.4.1", "ulasilamadi"),
+        ("bounced", "message size 60000000 exceeds size limit 52428800 of server x", "5.3.4", "buyuk"),
+        ("bounced", "host x said: 554 baska bir sey", "5.0.0", "dondu")]:
+    w = Y.why(st, txt, dsn)
+    check(f"neden: {code}", w["code"] == code and w["tip"], w)
+check("teslim edilen iletide neden yok", Y.why("sent", "250 ok") is None)
+
+# ---- kayıtlardan sorun listesi (testin kendi olay veritabanı) ----
+db = E._db()
+t = int(time.time()) - 600
+helper("mail_mailbox_edit", username=AL, active=True)
+Z = "4sorunQ001x"
+recs = [(t, "dovecot", "1", f"imap-login: Login: user=<{AL}>, method=PLAIN, rip=203.0.113.20, lip=192.0.2.1, mpid=1, TLS, session=<ok1>"),
+        (t + 1, "dovecot", "1", f"imap-login: Disconnected: Connection closed (auth failed, 1 attempts in 2 secs): user=<{AL}>, method=PLAIN, rip=203.0.113.20, lip=192.0.2.1, TLS, session=<s1>"),
+        (t + 2, "dovecot", "1", f"imap-login: Disconnected: Connection closed (auth failed, 1 attempts in 2 secs): user=<yok@{D}>, method=PLAIN, rip=198.51.100.7, lip=192.0.2.1, TLS, session=<s2>"),
+        (t + 3, "dovecot", "1", "imap-login: Disconnected: Connection closed: SSL_accept() failed: error:0A000102:SSL routines::unsupported protocol (no auth attempts in 0 secs): user=<>, rip=203.0.113.20, lip=192.0.2.1, TLS handshaking, session=<s3>"),
+        (t + 3, "dovecot", "1", "imap-login: Disconnected: Connection closed: SSL_accept() failed: error:0A000102:SSL routines::unsupported protocol (no auth attempts in 0 secs): user=<>, rip=198.51.100.99, lip=192.0.2.1, TLS handshaking, session=<s4>"),
+        (t + 4, "postfix/submission/smtpd", "9", "connect from x.y[203.0.113.20]"),
+        (t + 4, "postfix/submission/smtpd", "9", f"{Z}: client=x.y[203.0.113.20], sasl_method=PLAIN, sasl_username={AL}"),
+        (t + 5, "postfix/submission/smtpd", "9", f"{Z}: reject: END-OF-MESSAGE from x.y[203.0.113.20]: 554 5.7.1 <END-OF-MESSAGE>: End-of-data rejected: gunluk gonderim sinirina ulasildi (2 alici); from=<{AL}> to=<x@example.com> proto=ESMTP helo=<z>"),
+        (t + 6, "postfix/submission/smtpd", "9", f"NOQUEUE: reject: RCPT from x.y[203.0.113.20]: 553 5.7.1 <sahte@{D}>: Sender address rejected: not owned by user {AL}; from=<sahte@{D}> to=<x@example.com> proto=ESMTP helo=<z>"),
+        (t + 7, "postfix/smtpd", "10", "NOQUEUE: reject: RCPT from z[9.9.9.9]: 554 5.7.1 <q@w.com>: Relay access denied; from=<s@s.com> to=<q@w.com> proto=ESMTP helo=<z>")]
+with db:
+    E.feed(db, recs)
+db.close()
+pr = helper("mail_problems", domain=D, days=1)
+got = {(x["box"], x["code"]) for x in pr["rows"]}
+check("sorunlar: sifre, olmayan kutu, eski TLS, sinir, izinsiz adres", {(AL, "giris-sifre"), (f"yok@{D}", "giris-yok"), (AL, "giris-tls"), (AL, "sinir-gun"), (AL, "adres-izni")} <= got, got)
+check("tarayici robotun TLS hatasi ve gecis denemesi listelenmez", not any("198.51.100.99" in json.dumps(x) or "q@w.com" in json.dumps(x) for x in helper("mail_problems", days=1)["rows"]))
+check("bilinen ve yeni adres ayrilir", [x["samples"][0]["known"] for x in pr["rows"] if x["code"] == "giris-sifre" and x["box"] == AL] == [True], pr["rows"])
+check("baska alan adinin sorunu gorunmez", not any(x["box"].endswith("@" + D) for x in helper("mail_problems", domain="baska.invalid", days=1)["rows"]))
+rp = helper("mail_box_report", box=AL)
+check("kutu incelemesi: kaynak, sonuc, neden", any(x["ip"] == "203.0.113.20" for x in rp["ips"]) and rp["status"].get("rejected") == 2 and len(rp["hours"]) == 48 and rp["rows"][0]["rcpt"][0]["why"], rp)
+for path, want in ((f"/mail/{D}/problems", "Şifre yanlış"), ("/mailsrv/problems", "Bu adresten gönderme izni yok"), (f"/mailsrv/box?u={AL}", "Gönderimi durdur"), ("/mailsrv/usage", "Ani gönderim"),
+                   ("/mailsrv/detail?view=eposta", "Bu adreste kutu yok"), ("/mailsrv/detail?view=mesaj", "Günlük gönderim sınırı doldu"), ("/mailsrv/queue", "Kuyruk")):
+    c, h, b = req("GET", path)
+    check(f"sayfa: {path}", c == 200 and want in b.decode(), (c, h.get("location"), want))
+
+# ---- üç gönderen ve sistem iletilerinin kaydı ----
+sysrows = lambda **k: helper("events_query", view="sistem", **k)["rows"]  # noqa: E731
+rows = sysrows()
+check("sistem iletileri kaydedildi: kod, sifirlama, kutu bildirimi", {"dogrulama", "sifirlama", "kutu"} <= {x["action"] for x in rows}, [x["action"] for x in rows])
+raw_log = json.dumps(rows) + (CONF / "notify-log.json").read_text()
+check("kayitta kod ve baglanti yok", not re.search(r"kodu: ?\d{6}|#reset", raw_log))
+base = dict(csrf="", enabled="1", to="admin@example.com", host="smtp.hptest.invalid", port="587", security="starttls", user="yonetici@example.com", password="AdminSmtp1", verify="1", ev_ssl="1")
+base["from"] = "yonetici@example.com"
+full = {**base, "mode": "smtp", "c_mode": "box", "c_box": AL, "c_enabled": "1", "c_ev_mailbox": "1", "c_name": "Örnek Firma", "s_mode": "box", "s_box": f"satis@{D}", "s_name": "Örnek Destek"}
+c, loc, b = post("/settings/notify", **full)
+nt = helper("notify_get")
+check("uc gonderen kaydedildi", "ok=" in loc and nt["senders"] == {"admin": {"mode": "smtp", "addr": "yonetici@example.com"}, "customer": {"mode": "box", "addr": AL}, "security": {"mode": "box", "addr": f"satis@{D}"}}, (loc, nt["senders"]))
+sv = json.loads((CONF / "notify.json").read_text())
+c, loc, b = post("/settings/notify", **{**full, "password": "", "s_box": "yok@yok.com"})
+check("bilinmeyen kutu gonderen olamaz, yazilanlar kalir, kayit bozulmaz", c == 400 and "etkin bir adres değil" in b.decode() and "Örnek Firma" in b.decode() and json.loads((CONF / "notify.json").read_text()) == sv, (c, loc))
+c, loc, b = post("/settings/notify", **{**full, "password": ""})
+check("bos sifre kayitli olani silmez", json.loads((CONF / "notify.json").read_text())["smtp"]["password"] == "AdminSmtp1")
+c, loc, b = post("/settings/notify", **base)
+check("eski alanlarla kayit oteki gonderenleri degistirmez", helper("notify_get")["senders"]["security"]["addr"] == f"satis@{D}")
+F.unlink(missing_ok=True)
+wm("rec_send", password="YepyeniSifre1", address="dis@example.com")
+m, txt = out_mail()
+check("dogrulama kodu secilen adresten cikar, imzali", m["To"] == "dis@example.com" and f"<satis@{D}>" in m["From"] and "rnek Destek" in str(__import__("email.header").header.make_header(__import__("email.header").header.decode_header(m["From"])))
+      and dkim_ok(F.read_bytes()), m["From"])
+x = sysrows()[0]
+check("kanal, alici ve gonderen kayitta", (x["proto"], x["user"], x["lip"], x["ok"]) == ("security", "dis@example.com", f"satis@{D}", 1), x)
+F.unlink()
+c, loc, b = post("/settings/notify", **{**full, "password": "", "host": "127.0.0.1", "port": "1", "s_mode": "same", "s_box": ""})
+wm("rec_send", password="YepyeniSifre1", address="dis2@example.com")
+m, txt = out_mail()
+rows = sysrows()[:2]
+check("secilen adres gonderemezse kutunun alan adindan gider, ikisi de kayitta", m["To"] == "dis2@example.com" and f"no-reply@{D}" in m["From"] and [r["ok"] for r in rows] == [1, 0], (m["From"], rows))
+F.unlink()
+NT.CONF_FILE = CONF / "notify.json"
+check("musteri bildirimi musteri gonderenden cikar", NT.send_to("mailbox", ["sahip@example.com"], "Kutu doldu", "x") and f"<{AL}>" in out_mail()[0]["From"] and "Hostpanel" not in out_mail()[0]["Subject"])
+check("kapali olay gonderilmez", not NT.send_to("ssl", ["sahip@example.com"], "x", "x"))
+c, h, b = req("GET", "/settings/notify")
+check("bildirim sayfasi uc bolum, sifre yok", c == 200 and all(k in b.decode() for k in ("Bize gelen bildirimler", "Müşteriye giden bildirimler", "Şifre sıfırlama ve doğrulama")) and b"AdminSmtp1" not in b)
+c, h, b = req("GET", "/logarchive/detail?view=sistem")
+check("sistem iletileri sayfasi", c == 200 and "dis@example.com" in b.decode())
+old = {"enabled": True, "to": ["a@example.com"], "events": {"ssl": True, "quota": False}, "disk_pct": 12, "smtp": {"host": "h.example.com", "port": 465, "security": "ssl", "user": "u@example.com", "password": "Eski1", "from": "", "verify": True}}
+(CONF / "notify.json").write_text(json.dumps(old))
+cf = NT.load_conf()
+check("2.26 ayarlari korunur: musteri kanali ayni adresten surer", cf["smtp"] == old["smtp"] and cf["customer"]["enabled"] and cf["customer"]["events"]["ssl"] and not cf["customer"]["events"]["quota"]
+      and NT.sender(cf, "customer")["addr"] == NT.sender(cf, "security")["addr"] == "u@example.com", cf)
+(CONF / "notify.json").unlink()
+check("hic ayar yokken sifre sifirlama kendi alan adindan surer", NT.sender(NT.load_conf(), "security")["mode"] == "domain")
+
+# ---- yöneticinin kutuyu açması ----
+N.write_text("")
+c, h, b = P.req("POST", "/mailsrv/open", {"csrf": re.search(rb'name="csrf" value="([^"]+)"', req("GET", "/mail")[2]).group(1).decode(), "u": AL})
+tok = re.search(rb"#destek/([\w-]+)", b)
+check("tek kullanimlik baglanti", c == 200 and tok, (c, b[-300:]))
+tok = tok[1].decode()
+sp = helper("webmail_support", sock=WS, token=tok)
+dl = (ROOT / "etc/dovecot/hostpanel/destek").read_text().splitlines()
+hx = hashlib.sha256(sp["key"].encode()).hexdigest()
+check("anahtar yalnizca imap ve sieve, yalnizca yerelden", dl == [f"{x}/{AL}:{{SHA256.HEX}}{hx}::::::allow_nets=127.0.0.1" for x in ("imap", "sieve")] and sp["by"] == "tester", dl)
+check("baglanti bir kez gecer; panel disindan alinamaz", fails(helper, "webmail_support", sock=WS, token=tok, text="süresi") and fails(helper, "mail_support", sock=WS, box=AL, by="x", text="bilinmeyen"))
+check("anahtar sifre yerine gecmez", fails(wm, "rec_del", password=sp["key"], text="Şifre yanlış"))
+check("kutu sahibine haber verildi, sifre dosyasi degismedi", "Kutun destek için açıldı" in N.read_text() and sp["key"] not in (CONF / "mail-own.json").read_text())
+helper("webmail_support_end", sock=WS, username=AL)
+check("oturum kapaninca anahtar silinir", not (ROOT / "etc/dovecot/hostpanel/destek").read_text().strip())
 
 # ---- kayıt çözümleme ----
 sys.path[:0] = [str(T)]

@@ -180,6 +180,21 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.27.0 (2026-12-30) — üç ayrı gönderen, hata nedenleri, ani gönderim koruması, kutuyu açma
+- **Ayarlar > Bildirimler üç bölüm:** bize gelen bildirimler, müşteriye giden bildirimler (SSL, disk kotası, posta kutusu
+  doluluğu, gönderim sınırı) ve şifre sıfırlama/doğrulama iletileri. Her birinin göndereni ayrı seçilir: bu sunucudaki bir posta
+  kutusu (şifre gerekmez), ayrı bir SMTP sunucusu ya da yöneticiyle aynı adres. Kayıtlı ayarlar korunur; doğrulama ve sıfırlama
+  iletileri artık müşterinin alan adındaki `no-reply@` yerine yönetici göndereninden çıkar. O gönderemezse eski yola dönülür.
+- **Sistem iletileri kaydı:** panelin gönderdiği her ileti bir yıl saklanır, aranır, CSV alınır; teslim sonucu da görünür. Kod ve
+  bağlantılar kayda yazılmaz.
+- **E-posta > Sorunlar:** hatalı Outlook/telefon girişleri ve gidemeyen iletiler nedeni ve çözümüyle (şifre yanlış, 2FA için uygulama
+  şifresi, eski TLS, kota dolu, gönderim sınırı, izinsiz gönderen, kara liste, SPF/DKIM...). Müşteri kendi alan adınınkini görür.
+- **Ani gönderim koruması:** kutu 10 dakikada 60 alıcıyı aşarsa gönderimi 1 saat durur; yöneticiye, kutuya ve müşteriye haber
+  gider. Bir günde yinelenirse yönetici açana kadar kapalı kalır. Kutu inceleme sayfasında çıkan iletiler, IP'ler, alıcı alan
+  adları ve kuyruk görünür; gönderim oradan açılıp durdurulur. Eşikler ayarlanabilir.
+- **Yönetici müşteri kutusunu açabilir:** şifre görülmez ve değişmez. Oturum 30 dakika sürer; ileti gönderemez, kalıcı silemez,
+  güvenlik ayarlarına dokunamaz, açılan iletiyi okundu yapmaz. Kutu sahibine bildirilir ve kayda geçer.
+
 ### 2.26.2 (2026-12-30) — sistem iletilerinin geri dönüşü
 - Yedek adrese ulaşmayan doğrulama ve şifre sıfırlama iletileri artık aynı alan adındaki `no-reply@` kutusuna ya da tüm adresleri toplayan
   yönlendirmeye geri dönmez. Görünen gönderen yine `no-reply@alanadı`.

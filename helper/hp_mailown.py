@@ -44,7 +44,7 @@ SERVICES = ("postfix", "dovecot", "rspamd", "hostpanel-mailpolicy", "hostpanel-w
 PORTS = {25: "SMTP", 465: "SMTPS", 587: "Submission", 993: "IMAPS", 995: "POP3S"}
 PACKAGES = ["postfix", "dovecot-core", "dovecot-imapd", "dovecot-pop3d", "dovecot-lmtpd", "dovecot-managesieved",
             "dovecot-sieve", "rspamd", "dnsutils"]
-DEFAULT_LIMITS = {"box_daily": 300, "box_hourly": 100, "domain_daily": 2000, "warn_pct": 80}
+DEFAULT_LIMITS = {"box_daily": 300, "box_hourly": 100, "domain_daily": 2000, "warn_pct": 80, "burst_rcpt": 60, "burst_min": 10, "burst_hold": 60}
 APP_SLOTS = 5  # kutu başına uygulama şifresi (2FA açıkken); her biri ayrı Dovecot şifre dosyasındadır
 MB = 1024 * 1024
 MAIL_LOCK = threading.RLock()
@@ -256,6 +256,8 @@ def render_maps(s):
     for i in range(APP_SLOTS):
         files[f"apps{i + 1}"] = [f"{a}:{{SHA256.HEX}}{b['apps'][i]['hash']}::::::" for a, b in sorted(logins.items())
                                  if b.get("totp") and len(b.get("apps", [])) > i]
+    import hp_mailguard
+    files["destek"] = hp_mailguard.support_lines(logins)
     for name, rows in files.items():
         old = _mtime(DCH / name)
         atomic(DCH / name, "\n".join(rows) + "\n", 0o640)
@@ -264,6 +266,7 @@ def render_maps(s):
     lim = {k: s["limits"][k] for k in ("box_daily", "box_hourly", "domain_daily")}
     lim["boxes"] = {a: b["daily_limit"] for a, b in s["boxes"].items() if b.get("daily_limit")}
     lim["domains"] = {d: x["daily_limit"] for d, x in s["domains"].items() if x.get("daily_limit")}
+    lim.update(hp_mailguard.limits_extra(s))
     atomic(LIMITS, json.dumps(lim), 0o640)
     _own(LIMITS, "hpmail", 0o640)
 
@@ -428,7 +431,12 @@ passdb {{
   driver = passwd-file
   args = scheme=SHA256.HEX username_format=%u /etc/dovecot/hostpanel/apps{i + 1}
 }}}}
-""" for i in range(APP_SLOTS)) + """userdb {{
+""" for i in range(APP_SLOTS)) + """# yoneticinin destek girisi (hp_mailguard): kisa sureli, yalnizca imap ve sieve, yalnizca 127.0.0.1
+passdb {{
+  driver = passwd-file
+  args = scheme=SHA256.HEX username_format=%s/%u /etc/dovecot/hostpanel/destek
+}}
+userdb {{
   driver = passwd-file
   args = username_format=%u /etc/dovecot/hostpanel/users
 }}
@@ -688,7 +696,7 @@ server {{
     proxy_set_header Host $host;
     proxy_set_header X-Forwarded-For $remote_addr;
     proxy_set_header X-Forwarded-Proto https;
-    location ~ ^/(login|forgot|reset)$ {{
+    location ~ ^/(login|forgot|reset|destek)$ {{
         limit_req zone=hp_webmail burst=15 nodelay;
         limit_req_status 429;
         client_max_body_size 64k;
@@ -1284,11 +1292,13 @@ def mailboxes(p):
     get_domain(s, d)
     qa = _quota_all()
     us = {r["box"]: r for r in usage(s, d)["boxes"]}
+    import hp_mailguard
+    held = hp_mailguard.holds(s)
     return [{"username": a, "name": b.get("name", ""), "active": b.get("active", True),
              "quota": (b.get("quota_mb") or 0) * MB, "quota_used": qa.get(a, (0, 0))[0],
              "messages": qa.get(a, (0, 0))[1], "last_login": _last_login(a),
              "daily_limit": b.get("daily_limit") or 0, "sent_today": us.get(a, {}).get("today", 0),
-             "limit": us.get(a, {}).get("limit", 0), "twofa": bool(b.get("totp")), "recovery": bool(b.get("recovery"))}
+             "limit": us.get(a, {}).get("limit", 0), "held": a in held, "twofa": bool(b.get("totp")), "recovery": bool(b.get("recovery"))}
             for a, b in sorted(boxes_of(s, d).items())]
 
 
@@ -1533,7 +1543,11 @@ def usage(s=None, only=None):
                 tot["week"] = [x1 + x2 for x1, x2 in zip(tot["week"], c["week"])]
         doms.append(row("domain", d, tot, x.get("daily_limit") or lim["domain_daily"]))
     key = lambda r: (-r["pct"], -r["today"], r.get("box") or r.get("domain"))  # noqa: E731
-    return {"boxes": sorted(boxes, key=key), "domains": sorted(doms, key=key), "limits": lim}
+    import hp_mailguard
+    held = hp_mailguard.holds(s)
+    for r in boxes:
+        r["hold"], r["trusted"] = held.get(r["box"]), bool(s["boxes"][r["box"]].get("trusted"))
+    return {"boxes": sorted(boxes, key=lambda r: (not r["hold"], *key(r))), "domains": sorted(doms, key=key), "limits": lim}
 
 
 def limits_set(p):
@@ -1541,6 +1555,10 @@ def limits_set(p):
            "box_hourly": check_int(p.get("box_hourly"), 0, 1000000, "kutu saatlik siniri"),
            "domain_daily": check_int(p.get("domain_daily"), 0, 10000000, "alan adi gunluk siniri"),
            "warn_pct": check_int(p.get("warn_pct", 80), 10, 99, "uyari esigi")}
+    old = load()["limits"]
+    new["burst_rcpt"] = check_int(p.get("burst_rcpt", old["burst_rcpt"]), 0, 100000, "ani gonderim siniri")
+    new["burst_min"] = check_int(p.get("burst_min", old["burst_min"]), 1, 60, "ani gonderim suresi")
+    new["burst_hold"] = check_int(p.get("burst_hold", old["burst_hold"]), -1, 10080, "kisitlama suresi")
     with change() as s:
         s["limits"] = new
     return new
@@ -1650,6 +1668,9 @@ def log(p):
     if needle:
         rows = [r for r in rows if any(needle in str(r[k]).lower()
                                        for k in ("from", "to", "orig", "user", "client", "detail", "qid"))]
+    import hp_mailwhy
+    for r in rows[:limit]:
+        r["why"] = hp_mailwhy.why(r["status"], r["detail"], r["dsn"])
     return {"rows": rows[:limit], "total": len(rows), "counts": counts, "hours": hours}
 
 
@@ -1666,7 +1687,11 @@ def queue(p):
                      "size": int(j.get("message_size") or 0), "from": j.get("sender") or "",
                      "to": [r.get("address") for r in rcp][:20], "n": len(rcp),
                      "reason": next((r.get("delay_reason") for r in rcp if r.get("delay_reason")), "") or ""})
-    return {"rows": sorted(rows, key=lambda r: r["ts"])[:500], "total": len(rows)}
+    import hp_mailwhy
+    rows.sort(key=lambda r: r["ts"])
+    for r in rows if p.get("all") else rows[:500]:
+        r["why"] = hp_mailwhy.why("deferred", r["reason"]) if r["reason"] else None
+    return {"rows": rows if p.get("all") else rows[:500], "total": len(rows)}
 
 
 def queue_action(p):

@@ -12,12 +12,15 @@ from core import act, audit, call, clean_spool, need, redirect, render, spool_pa
 router = APIRouter()
 DEST = "/logarchive"
 VIEWS = {"oturum": ("Panel girişleri", "user"), "dosya": ("Dosya işlemleri", "folder"), "ftp": ("FTP", "upload"), "eposta": ("E-posta oturumları", "mail"),
-         "mesaj": ("E-posta iletileri", "file"), "islem": ("Panel işlemleri", "list")}
+         "mesaj": ("E-posta iletileri", "file"), "sistem": ("Sistem iletileri", "settings"), "islem": ("Panel işlemleri", "list")}
 ACTION_NAMES = {
     "file_create": "Dosya oluşturdu", "file_touch": "Dosya oluşturdu", "file_write": "Dosyayı değiştirdi", "file_upload": "Yeni dosya yükledi",
     "file_overwrite": "Dosyanın üzerine yükledi", "file_download": "Dosya indirdi", "file_delete": "Sildi", "file_rmdir": "Klasör sildi", "file_mkdir": "Klasör oluşturdu",
     "file_rename": "Adını değiştirdi", "file_move": "Taşıdı", "file_copy": "Kopyaladı", "file_chmod": "İzin değiştirdi", "file_extract": "Arşiv açtı",
     "file_compress": "Arşiv oluşturdu", "login": "Giriş", "teslim": "Teslim"}
+SYS_KINDS = {"kutu": "Kutuya bildirim", "dogrulama": "Doğrulama kodu", "sifirlama": "Şifre sıfırlama", "guvenlik": "Güvenlik uyarısı", "test": "Deneme", "ssl": "SSL", "disk": "Disk",
+             "service": "Servis", "usage": "Kaynak kullanımı", "memory": "Bellek", "backup": "Yedek", "quota": "Disk kotası", "mail": "Gönderim sınırı", "spam": "Ani gönderim",
+             "attack": "Saldırı", "logarc": "Log arşivi", "update": "Güncelleme", "login": "Panel girişi", "mailbox": "Kutu doluluğu", "maillimit": "Gönderim kısıtı"}
 
 
 def event_args(request, views, default):
@@ -39,7 +42,7 @@ def events_page(request, u, tmpl, views, base, fixed=None, **ctx):
     except (RuntimeError, OSError) as e:
         err = str(e)
     qs = urlencode({k: v for k, v in f.items() if v and not (fixed and k == "domain")})
-    return render(request, tmpl, u, f=f, ev=r, qs=qs, views=views, base=base, fixed=fixed, NAMES=ACTION_NAMES, err=err, **ctx)
+    return render(request, tmpl, u, f=f, ev=r, qs=qs, views=views, base=base, fixed=fixed, NAMES=ACTION_NAMES, KINDS=SYS_KINDS, err=err, **ctx)
 
 
 def events_download(request, u, form, views, base, fixed=None):

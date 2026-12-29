@@ -1,0 +1,4 @@
+{% extends "base.html" %}
+{% block title %}{{ d }} · Posta sorunları{% endblock %}
+{% block crumb %}<a href="/mail">E-posta</a> <span class="sep">/</span> <a href="/mail/{{ d }}">{{ d }}</a> <span class="sep">/</span> <b>Sorunlar</b>{% endblock %}
+{% block body %}<nav class="tabs"><a href="/mail/{{ d }}/problems" class="active">Sorunlar</a><a href="/mail/{{ d }}/log">Teslim kayıtları</a><a href="/mail/{{ d }}/detail">Detaylı log</a></nav>{% include "_problems_page.html" %}{% endblock %}

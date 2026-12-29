@@ -3,7 +3,7 @@
 {% set own = ms.backend == "own" %}
 {% block title %}{{ d }} · E-posta{% endblock %}
 {% block crumb %}<a href="/mail">E-posta</a> <span class="sep">/</span> <b>{{ d }}</b>{% endblock %}
-{% block actions %}{% if own %}<a class="btn ghost sm" href="/mail/{{ d }}/log">{{ icon("file") }} Kayıtlar</a>{% endif %}<a class="btn ghost sm" href="{{ ms.webmail }}" target="_blank" rel="noopener">{{ icon("mail") }} Webmail</a>{% endblock %}
+{% block actions %}{% if own %}<a class="btn ghost sm" href="/mail/{{ d }}/problems">{{ icon("alert") }} Sorunlar</a><a class="btn ghost sm" href="/mail/{{ d }}/log">{{ icon("file") }} Kayıtlar</a>{% endif %}<a class="btn ghost sm" href="{{ ms.webmail }}" target="_blank" rel="noopener">{{ icon("mail") }} Webmail</a>{% endblock %}
 {% block body %}
 {% if dom.pending %}<div class="alert warn">{{ icon("alert") }}<span><b>DNS bekleniyor.</b> Bu alan adının MX kaydı henüz bu sunucuyu göstermiyor. Kutuları şimdiden açabilirsin; posta alıp gönderme, aşağıdaki MX kaydı eklenince birkaç dakika içinde kendiliğinden başlar.</span>
 {% if role == "admin" %}<form method="post" action="/mail/{{ d }}/approve" data-confirm="Alan adının sahibini tanıyorsan onayla. DNS beklenmeden posta akışı açılsın mı?"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm">Beklemeden aç</button></form>{% endif %}</div>{% endif %}
@@ -27,8 +27,8 @@
     <td><progress class="mini" value="{{ b.quota_used|pct(b.quota) }}" max="100"></progress> <span class="muted nowrap">{{ b.quota_used|size }} / {{ b.quota|size if b.quota else "sınırsız" }}</span></td>
     <td>{{ b.messages }}</td>
     {% if own %}<td>{{ meter(b.sent_today, b.limit, "alıcı") }}</td>{% endif %}
-    <td>{% if b.active %}<span class="badge ok">etkin</span>{% else %}<span class="badge muted">pasif</span>{% endif %}{% if b.twofa %} <span class="badge info" title="İki adımlı doğrulama açık">2FA</span>{% endif %}</td>
-    <td class="r nowrap"><details class="pop right" data-title="{{ b.username }}"><summary class="btn sm">{{ icon("edit") }} Düzenle</summary><div class="pop-body col">
+    <td>{% if b.active %}<span class="badge ok">etkin</span>{% else %}<span class="badge muted">pasif</span>{% endif %}{% if b.held %} <span class="badge danger" title="Kısa sürede çok ileti gönderdiği için ya da yönetici kararıyla gönderimi durduruldu">gönderim durduruldu</span>{% endif %}{% if b.twofa %} <span class="badge info" title="İki adımlı doğrulama açık">2FA</span>{% endif %}</td>
+    <td class="r nowrap">{% if own and role == "admin" %}<a class="btn ghost sm" href="/mailsrv/box?u={{ b.username|urlencode }}" title="Gönderimleri, sorunları ve kutuyu açma">{{ icon("search") }} İncele</a> {% endif %}<details class="pop right" data-title="{{ b.username }}"><summary class="btn sm">{{ icon("edit") }} Düzenle</summary><div class="pop-body col">
       <form method="post" action="/mail/{{ d }}/mailboxes/edit"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="username" value="{{ b.username }}">
         <label class="field"><span>Ad</span><input name="name" value="{{ b.name }}"></label>
         <label class="field"><span>Yeni şifre (boş = değişmez)</span><input name="password" type="text" minlength="{{ ms.min_pw or 8 }}" autocomplete="new-password"></label>

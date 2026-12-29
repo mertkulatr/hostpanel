@@ -8,6 +8,7 @@ from pathlib import Path
 
 import hp_cowimport
 import hp_mailcow as cow
+import hp_mailguard as guard
 import hp_mailown as own
 import hp_mailsec as sec
 from hp_core import (
@@ -219,6 +220,8 @@ ACTIONS = {
     "mail_log": (only_own("log"), "free"),
     "mail_queue": (only_own("queue"), "free"),
     "mail_queue_action": (only_own("queue_action"), "free"),
+    "mail_hold": (lambda p: need_own() and guard.hold_action(p), "free"),
+    "mail_support": (lambda p: need_own() and guard.support_open(p), "free"),
 }
 for _a, _fn in {"mail_domains": "domains", "mail_domain_add": "domain_add", "mail_domain_edit": "domain_edit",
                 "mail_domain_delete": "domain_delete", "mail_mailboxes": "mailboxes",

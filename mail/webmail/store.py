@@ -14,6 +14,7 @@ DATA = Path(os.environ.get("HP_WM_DATA", "/var/lib/hostpanel-webmail"))
 UPLOADS = DATA / "uploads"
 IDLE, MAX_AGE = 12 * 3600, 7 * 86400
 LONG_IDLE, LONG_AGE = 14 * 86400, 60 * 86400
+SUPPORT_AGE = 1800     # yöneticinin destek için açtığı oturum
 _LOCK = threading.Lock()
 _DB = None
 
@@ -45,6 +46,8 @@ def db():
         _DB.executescript(SCHEMA)
         if "data" not in [r["name"] for r in _DB.execute("PRAGMA table_info(contacts)")]:
             _DB.execute("ALTER TABLE contacts ADD COLUMN data TEXT DEFAULT '{}'")
+        if "support" not in [r["name"] for r in _DB.execute("PRAGMA table_info(sessions)")]:
+            _DB.execute("ALTER TABLE sessions ADD COLUMN support TEXT DEFAULT ''")
     return _DB
 
 
@@ -67,11 +70,11 @@ def olay(e, **k):
     print("hostpanel webmail olay " + json.dumps({"e": e, **k}, ensure_ascii=True), flush=True)
 
 
-def new_session(user, password, long, ip, agent):
+def new_session(user, password, long, ip, agent, support=""):
     sid, key, now = secrets.token_urlsafe(32), secrets.token_urlsafe(32), int(time.time())
-    q("INSERT INTO sessions VALUES(?,?,?,?,?,?,?,?)", _hid(sid), user, _fernet(key).encrypt(password.encode()), now, now,
-      int(long), ip, agent[:200])
-    olay("giris", s=_hid(sid)[:16], user=user, ip=ip, ua=agent[:200])
+    q("INSERT INTO sessions(id,user,secret,created,seen,long,ip,agent,support) VALUES(?,?,?,?,?,?,?,?,?)", _hid(sid), user,
+      _fernet(key).encrypt(password.encode()), now, now, int(long), ip, agent[:200], support)
+    olay("giris", s=_hid(sid)[:16], user=user, ip=ip, ua=agent[:200], **({"yonetici": support} if support else {}))
     return f"{sid}.{key}"
 
 
@@ -84,7 +87,7 @@ def get_session(cookie):
     if not rows:
         return None
     r, now = rows[0], int(time.time())
-    idle, age = (LONG_IDLE, LONG_AGE) if r["long"] else (IDLE, MAX_AGE)
+    idle, age = (SUPPORT_AGE, SUPPORT_AGE) if r["support"] else (LONG_IDLE, LONG_AGE) if r["long"] else (IDLE, MAX_AGE)
     if now - r["seen"] > idle or now - r["created"] > age:
         drop(hid)
         return None
@@ -95,7 +98,7 @@ def get_session(cookie):
         return None
     if now - r["seen"] > 60:
         q("UPDATE sessions SET seen=? WHERE id=?", now, hid)
-    return {"id": hid, "user": r["user"], "password": pw, "key": key, "created": r["created"]}
+    return {"id": hid, "user": r["user"], "password": pw, "key": key, "created": r["created"], "support": r["support"] or ""}
 
 
 def drop(hid):
@@ -319,8 +322,8 @@ def janitor():
     while True:
         try:
             now = int(time.time())
-            for r in q("SELECT id FROM sessions WHERE seen < ? OR created < ? OR (long=0 AND (seen < ? OR created < ?))",
-                       now - LONG_IDLE, now - LONG_AGE, now - IDLE, now - MAX_AGE):
+            for r in q("SELECT id FROM sessions WHERE seen < ? OR created < ? OR (long=0 AND (seen < ? OR created < ?)) OR (support<>'' AND created < ?)",
+                       now - LONG_IDLE, now - LONG_AGE, now - IDLE, now - MAX_AGE, now - SUPPORT_AGE):
                 drop(r["id"])
             for d in UPLOADS.iterdir():
                 for f in d.iterdir():

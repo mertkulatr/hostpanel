@@ -116,9 +116,11 @@ def clean_up():
             helper("mail_domain_delete", domain=d)
         except RuntimeError:
             pass
-    subprocess.run(["sqlite3", "/var/lib/hostpanel-mail/policy.db", "DELETE FROM sent WHERE domain LIKE 'hpcanli%'"])
+    # yalnızca bu dosyanın alan adları: iki canlı test aynı anda koşabilir
+    subprocess.run(["sqlite3", "/var/lib/hostpanel-mail/policy.db", f"DELETE FROM sent WHERE domain IN ('{D}','{D2}'); "
+                    f"DELETE FROM held WHERE box LIKE '%@{D}' OR box LIKE '%@{D2}'"])
     subprocess.run(["sqlite3", "/var/lib/hostpanel-webmail/webmail.db", " ".join(
-        f"DELETE FROM {t} WHERE user LIKE '%@hpcanli%';" for t in ("sessions", "settings", "contacts", "items", "scheduled", "owners", "imports"))])
+        f"DELETE FROM {t} WHERE user LIKE '%@{D}' OR user LIKE '%@{D2}';" for t in ("sessions", "settings", "contacts", "items", "scheduled", "owners", "imports"))])
 
 
 clean_up()

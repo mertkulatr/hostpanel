@@ -1,4 +1,10 @@
-"""E-posta bildirimleri: SMTP ayarları, test, olay bildirimleri ve saatlik sağlık kontrolleri.
+"""E-posta bildirimleri: gönderen adresleri, test, olay bildirimleri ve saatlik sağlık kontrolleri.
+
+Üç kanal vardır, her birinin göndereni ayrı seçilir:
+  admin     sunucu yöneticisine giden uyarılar (yalnızca "Alıcılar" listesine)
+  customer  hizmet sahibine giden uyarılar: SSL, disk, posta kutusu doluluğu, gönderim sınırı
+  security  posta kutusu sahibine giden doğrulama kodları ve şifre sıfırlama bağlantıları
+Gönderilen (ya da gönderilemeyen) her ileti hp_events'teki "sistem" kaydına yazılır; kod ve bağlantı hiçbir kayda girmez.
 
 Ayarlar /var/lib/hostpanel-helper/notify.json (600) içinde; SMTP şifresi panele hiç geri gönderilmez.
 Aynı sorun için en fazla günde bir e-posta gönderilir (notify-state.json).
@@ -13,7 +19,8 @@ import threading
 import time
 import traceback
 from email.message import EmailMessage
-from email.utils import formatdate, make_msgid
+from email.policy import SMTP as SMTP_POLICY
+from email.utils import formataddr, formatdate, make_msgid
 
 from pathlib import Path as _P
 
@@ -35,16 +42,29 @@ EVENTS = {
     "usage": "Bir alan adı ya da sunucu CPU, bellek veya ağ sınırını aştığında (sınırlar Görev yöneticisi sayfasında)",
     "memory": "Ana makine (VMware) sunucunun belleğinin önemli bir kısmını geri aldığında",
     "backup": "Otomatik veya uzak yedek başarısız olduğunda",
-    "quota": "Bir site disk kotasına yaklaştığında veya dolduğunda (site sahibine de gider)",
+    "quota": "Bir site disk kotasına yaklaştığında veya dolduğunda",
     "mail": "Bir posta kutusu veya alan adı günlük gönderim sınırına yaklaştığında",
+    "spam": "Bir posta kutusundan kısa sürede çok sayıda ileti çıktığında (spam şüphesi) ya da iletileri art arda geri döndüğünde",
     "attack": "Bir site saldırı altındayken",
     "logarc": "İmzalı log arşivi paketlenemediğinde, damgalanamadığında veya bozulduğunda",
     "update": "Yeni Hostpanel sürümü çıktığında",
     "login": "Panele her giriş yapıldığında",
 }
+CUSTOMER_EVENTS = {
+    "ssl": "SSL sertifikasının süresi dolmak üzereyken",
+    "quota": "Sitenin disk kotası dolmak üzereyken veya dolduğunda",
+    "mailbox": "Bir posta kutusu %90 ve %100 dolduğunda",
+    "maillimit": "Bir posta kutusu günlük gönderim sınırına ulaştığında ya da gönderimi kısıtlandığında",
+}
+CHANNELS = {"admin": "Yönetici", "customer": "Müşteri", "security": "Şifre ve doğrulama"}
+# same: yönetici bildirimlerinin göndereni, box: bu sunucudaki bir posta kutusu (şifre gerekmez), smtp: ayrı sunucu,
+# domain: her kutunun kendi alan adından no-reply@ (yalnızca güvenlik iletileri)
+MODES = {"admin": ("smtp", "box"), "customer": ("same", "box", "smtp"), "security": ("same", "box", "smtp", "domain")}
+SMTP0 = {"host": "", "port": 587, "security": "starttls", "user": "", "password": "", "from": "", "verify": True}
 DEFAULTS = {"enabled": False, "to": [], "events": {k: k != "login" for k in EVENTS}, "disk_pct": 10,
-            "smtp": {"host": "", "port": 587, "security": "starttls", "user": "", "password": "",
-                     "from": "", "verify": True}}
+            "mode": "smtp", "box": "", "name": "", "smtp": SMTP0,
+            "customer": {"enabled": False, "events": {k: True for k in CUSTOMER_EVENTS}, "mode": "same", "box": "", "name": "", "smtp": SMTP0},
+            "security": {"mode": "same", "box": "", "name": "", "smtp": SMTP0}}
 _LOCK = threading.Lock()
 
 
@@ -54,9 +74,18 @@ def load_conf():
     except (OSError, ValueError):
         c = {}
     out = json.loads(json.dumps(DEFAULTS))
-    out.update({k: v for k, v in c.items() if k in out and k not in ("smtp", "events")})
+    out.update({k: v for k, v in c.items() if k in out and k not in ("smtp", "events", "customer", "security")})
     out["smtp"].update(c.get("smtp") or {})
-    out["events"].update(c.get("events") or {})
+    out["events"].update({k: v for k, v in (c.get("events") or {}).items() if k in EVENTS})
+    for ch in ("customer", "security"):
+        x = c.get(ch) or {}
+        out[ch].update({k: v for k, v in x.items() if k in out[ch] and k not in ("smtp", "events")})
+        out[ch]["smtp"].update(x.get("smtp") or {})
+    if "customer" in c:
+        out["customer"]["events"].update(c["customer"].get("events") or {})
+    else:   # 2.26 ve öncesi: müşteriye giden uyarılar yönetici ayarlarına bağlıydı, seçim olduğu gibi sürer
+        out["customer"]["enabled"] = out["enabled"]
+        out["customer"]["events"].update({k: out["events"][k] for k in ("ssl", "quota")})
     return out
 
 
@@ -73,38 +102,78 @@ def _host():
 
 # ---------------- gönderim ----------------
 
-def _send(cfg, subject, body, to=None, footer=None):
-    s = cfg["smtp"]
-    to = to or cfg.get("to")
-    if not s.get("host") or not to:
+def sender(cfg, ch):
+    """Kanalın göndereni: {mode: smtp|box|domain|"", addr, name, smtp}. Ayarlanmamışsa mode boştur."""
+    own = cfg if ch == "admin" else cfg[ch]
+    name = own.get("name") or ""
+    if own["mode"] == "same":
+        r = sender(cfg, "admin")
+        if not r["mode"] and ch == "security":     # hiç gönderen ayarlanmamış: şifre sıfırlama yine de çalışsın
+            return {"mode": "domain", "addr": "", "name": name, "smtp": None}
+        return {**r, "name": name or r["name"]}
+    if own["mode"] == "domain":
+        return {"mode": "domain", "addr": "", "name": name, "smtp": None}
+    if own["mode"] == "box":
+        return {"mode": "box" if own["box"] else "", "addr": own["box"], "name": name, "smtp": None}
+    m = own["smtp"]
+    addr = m.get("from") or m.get("user") or ""
+    return {"mode": "smtp" if m.get("host") and addr else "", "addr": addr, "name": name, "smtp": m}
+
+
+def boxes():
+    """Gönderen olarak seçilebilecek, bu sunucudaki etkin adresler."""
+    import hp_mailown as own
+    try:
+        s = own.load()
+    except HelperError:
+        return []
+    if not s["active"]:
+        return []
+    ok = {d for d, x in s["domains"].items() if x.get("active", True) and not x.get("pending")}
+    live = {a for a, b in s["boxes"].items() if b.get("active", True) and a.partition("@")[2] in ok}
+    live |= {a["address"] for a in s["aliases"] if a.get("active", True) and not a["address"].startswith("@") and a["address"].partition("@")[2] in ok}
+    return sorted(live)
+
+
+def deliver(frm, to, subject, text, auto=False):
+    """İletiyi verilen gönderenle yollar, Message-ID döner. Teslim edilemezse geri dönüş bildirimi istenmez: içinde kod
+    olabilen ileti başka bir kutuya düşmemeli."""
+    if not frm["mode"] or not to:
         raise HelperError("SMTP sunucusu veya alıcı tanımlı değil")
+    msg = EmailMessage(policy=SMTP_POLICY.clone(max_line_length=900))
+    msg["From"] = formataddr((frm["name"], frm["addr"])) if frm["name"] else frm["addr"]
+    msg["To"] = ", ".join(to)
+    msg["Subject"] = subject
+    msg["Date"] = formatdate(localtime=True)
+    mid = msg["Message-ID"] = make_msgid(domain=(frm["addr"] or "hostpanel@localhost").split("@")[-1])
+    msg["Auto-Submitted"] = "auto-generated"
+    if auto:
+        msg["X-Auto-Response-Suppress"] = "All"
+    msg.set_content(text, cte="base64")
+    if frm["mode"] == "box":
+        import hp_mailsec
+        if frm["addr"] not in boxes():
+            raise HelperError(f"gönderen adresi bu sunucuda yok ya da kapalı: {frm['addr']}")
+        hp_mailsec.inject(frm["addr"], to, msg.as_bytes())
+        return mid
+    s = frm["smtp"]
     ctx = ssl.create_default_context()
     if not s.get("verify", True):
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
-    msg = EmailMessage()
-    msg["Subject"] = f"[Hostpanel {_host()}] {subject}"
-    msg["From"] = s.get("from") or s.get("user")
-    msg["To"] = ", ".join(to)
-    msg["Date"] = formatdate(localtime=True)
-    msg["Message-ID"] = make_msgid(domain=(s.get("from") or "hostpanel@localhost").split("@")[-1])
-    url = f"https://{PANEL_DOMAIN}/" if PANEL_DOMAIN else ""
-    if footer is None:
-        footer = "Bu bildirimleri panelde Ayarlar > Bildirimler bölümünden değiştirebilirsin.\n"
-    msg.set_content(f"{body}\n\n--\nHostpanel · {_host()}\n{url}\n{footer}")
     try:
         if s.get("security") == "ssl":
             cli = smtplib.SMTP_SSL(s["host"], int(s["port"]), timeout=20, context=ctx)
         else:
             cli = smtplib.SMTP(s["host"], int(s["port"]), timeout=20)
+        try:
             cli.ehlo()
             if s.get("security") == "starttls":
                 cli.starttls(context=ctx)
                 cli.ehlo()
-        try:
             if s.get("user"):
                 cli.login(s["user"], s.get("password", ""))
-            cli.send_message(msg)
+            bad = cli.sendmail(frm["addr"], to, msg.as_bytes(), rcpt_options=["NOTIFY=NEVER"] if auto and cli.has_extn("dsn") else [])
         finally:
             try:
                 cli.quit()
@@ -112,15 +181,51 @@ def _send(cfg, subject, body, to=None, footer=None):
                 pass
     except smtplib.SMTPAuthenticationError:
         raise HelperError("SMTP kullanıcı adı veya şifresi hatalı")
+    except smtplib.SMTPRecipientsRefused as e:
+        code, why = next(iter(e.recipients.values()))
+        raise HelperError(f"alıcı kabul edilmedi: {code} {why.decode('utf-8', 'replace') if isinstance(why, bytes) else why}"[:300])
     except (smtplib.SMTPException, ssl.SSLError, OSError) as e:
         raise HelperError(f"SMTP hatası: {type(e).__name__}: {e}"[:300])
+    if bad:
+        raise HelperError("şu alıcılar kabul edilmedi: " + ", ".join(bad)[:250])
+    return mid
 
 
-def _record(kind, subject, ok, error=""):
+def _send(cfg, subject, body, to=None, footer=None, ch="admin"):
+    """(Message-ID, gönderen adresi)"""
+    frm = sender(cfg, ch)
+    url = f"https://{PANEL_DOMAIN}/" if PANEL_DOMAIN else ""
+    if ch == "admin":
+        subject = f"[Hostpanel {_host()}] {subject}"
+        footer = footer or "Bu bildirimleri panelde Ayarlar > Bildirimler bölümünden değiştirebilirsin."
+        tail = f"Hostpanel · {_host()}\n{url}\n{footer}"
+    else:
+        tail = "\n".join(x for x in ((footer or "").strip(), f"Barındırma paneli: {url}" if url else "", "Bu ileti otomatik gönderildi.") if x)
+    return deliver(frm, to or cfg.get("to"), subject, f"{body}\n\n--\n{tail}\n"), frm["addr"]
+
+
+def _record(kind, subject, ok, error="", ch="admin", to=(), frm="", msgid=""):
+    """Son bildirimler listesi ve bir yıl saklanan arama kaydı. `subject` kod ya da bağlantı içermez."""
+    row = {"ts": int(time.time()), "kind": kind, "subject": subject, "ok": ok, "error": error, "ch": ch, "to": list(to)[:5], "from": frm}
     with _LOCK:
         log = _jload(LOG_FILE, [])
-        log.append({"ts": int(time.time()), "kind": kind, "subject": subject, "ok": ok, "error": error})
-        atomic(LOG_FILE, json.dumps(log[-50:]), 0o600)
+        log.append(row)
+        atomic(LOG_FILE, json.dumps(log[-100:]), 0o600)
+    try:
+        import hp_events
+        hp_events.system_mail(row, msgid)
+    except Exception:  # noqa: BLE001 - kayıt yazılamadı diye bildirim başarısız sayılmaz
+        traceback.print_exc()
+
+
+def _go(kind, cfg, ch, to, subject, body, footer=None):
+    """Gönderir ve sonucu kaydeder; hatayı yükseltir."""
+    try:
+        mid, frm = _send(cfg, subject, body, to=to, footer=footer, ch=ch)
+    except HelperError as e:
+        _record(kind, subject, False, str(e), ch, to, sender(cfg, ch)["addr"])
+        raise
+    _record(kind, subject, True, "", ch, to, frm, mid)
 
 
 def send(kind, subject, body, cfg=None):
@@ -129,11 +234,9 @@ def send(kind, subject, body, cfg=None):
     if not cfg.get("enabled") or not cfg["events"].get(kind, False):
         return False
     try:
-        _send(cfg, subject, body)
-        _record(kind, subject, True)
+        _go(kind, cfg, "admin", cfg["to"], subject, body)
         return True
     except HelperError as e:
-        _record(kind, subject, False, str(e))
         print(f"bildirim gonderilemedi: {e}", flush=True)
         return False
 
@@ -155,32 +258,59 @@ def alert(kind, key, subject, body, every=86400):
 
 
 def send_to(kind, to, subject, body, footer=""):
-    """Belirli alıcılara (ör. site sahibi müşteri) gönderir; SMTP ve olay açık olmalı. Hata yükseltmez."""
+    """Hizmet sahibine (müşteriye) gönderir; müşteri bildirimleri ve olay açık olmalı. Hata yükseltmez."""
     cfg = load_conf()
+    c = cfg["customer"]
     to = [x for x in (to or []) if isinstance(x, str) and EMAIL_RE.fullmatch(x)]
-    if not to or not cfg.get("enabled") or not cfg["events"].get(kind, False):
+    if not to or not c["enabled"] or not c["events"].get(kind, False):
         return False
     try:
-        _send(cfg, subject, body, to=to, footer=footer)
-        _record(kind, f"{subject} -> {', '.join(to)}", True)
+        _go(kind, cfg, "customer", to, subject, body, footer)
         return True
     except HelperError as e:
-        _record(kind, f"{subject} -> {', '.join(to)}", False, str(e))
+        print(f"musteri bildirimi gonderilemedi: {e}", flush=True)
         return False
 
 
-def send_once(kind, key, to, subject, body):
+def send_once(kind, key, to, subject, body, footer="Bu e-posta barındırma panelinizin SSL hatırlatmasıdır.\n"):
     """send_to, aynı anahtar için bir kez."""
     with _LOCK:
         if key in _jload(STATE_FILE, {}):
             return False
-    if not send_to(kind, to, subject, body, footer="Bu e-posta barındırma panelinizin SSL hatırlatmasıdır.\n"):
+    if not send_to(kind, to, subject, body, footer=footer):
         return False
     with _LOCK:
         st = _jload(STATE_FILE, {})
         st[key] = int(time.time())
         atomic(STATE_FILE, json.dumps(st), 0o600)
     return True
+
+
+def owner_emails(kind, name):
+    """Kaynağın ("site" ya da "maildomain") sahibinin ve varsa bayisinin e-posta adresleri; yöneticinin kendi kaynağında boş."""
+    import sqlite3
+    db = os.environ.get("HP_TEST_DB") or "/opt/hostpanel/data/panel.db"
+    out = []
+    try:
+        c = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=10)
+    except sqlite3.Error:
+        return out
+    try:
+        r = c.execute("SELECT account_id FROM owned WHERE kind=? AND name=?", (kind, name)).fetchone()
+        aid, seen = r[0] if r else None, set()
+        while aid and aid not in seen:
+            seen.add(aid)
+            a = c.execute("SELECT email, role, parent_id FROM admins WHERE id=?", (aid,)).fetchone()
+            if not a or (a[1] or "admin") == "admin":
+                break
+            if a[0] and a[0] not in out:
+                out.append(a[0])
+            aid = a[2]
+    except sqlite3.Error:
+        pass
+    finally:
+        c.close()
+    return out[:5]
 
 
 def send_async(kind, subject, body):
@@ -300,10 +430,51 @@ def loop():
 
 def a_notify_get(p):
     c = load_conf()
-    has_pw = bool(c["smtp"].get("password"))
-    c["smtp"]["password"] = ""
-    c["smtp"]["has_password"] = has_pw
-    return {"conf": c, "events": EVENTS, "log": list(reversed(_jload(LOG_FILE, [])))[:30]}
+    for x in (c, c["customer"], c["security"]):
+        x["smtp"]["has_password"] = bool(x["smtp"].get("password"))
+        x["smtp"]["password"] = ""
+    return {"conf": c, "events": EVENTS, "customer_events": CUSTOMER_EVENTS, "boxes": boxes(), "channels": CHANNELS,
+            "senders": {k: {x: v for x, v in sender(load_conf(), k).items() if x in ("mode", "addr")} for k in CHANNELS},
+            "log": list(reversed(_jload(LOG_FILE, [])))[:30]}
+
+
+def _check_sender(p, old, ch, on):
+    """Formdaki gönderen bölümünü denetler. `on`: kanal açık, eksik ayar kabul edilmez."""
+    who = "" if ch == "admin" else {"customer": "Müşteri bildirimleri: ", "security": "Şifre ve doğrulama iletileri: "}[ch]
+    mode = p.get("mode") or old["mode"]
+    if mode not in MODES[ch]:
+        raise HelperError(who + "gönderen türü geçersiz")
+    name = re.sub(r'[\x00-\x1f\x7f<>"\\]', "", str(p.get("name", old["name"]))).strip()[:60]
+    box = str(p.get("box", old["box"]) or "").strip().lower()
+    if mode == "box" and on and not box:
+        raise HelperError(who + "gönderen posta kutusunu seç")
+    if mode == "box" and box and box not in boxes():
+        raise HelperError(who + f"{box} bu sunucuda etkin bir adres değil")
+    s = p.get("smtp") or {}
+    host = str(s.get("host", "")).strip()
+    if host and not HOST_RE.fullmatch(host):
+        raise HelperError(who + "SMTP sunucusu geçersiz")
+    need = on and mode == "smtp"
+    if need and not host:
+        raise HelperError(who + "SMTP sunucusu gerekli")
+    sec = s.get("security", "starttls")
+    if sec not in ("starttls", "ssl", "none"):
+        raise HelperError(who + "gecersiz guvenlik")
+    frm = str(s.get("from", "")).strip()
+    if frm and not EMAIL_RE.fullmatch(frm):
+        raise HelperError(who + "gönderen adresi geçersiz")
+    user = str(s.get("user", "")).strip()[:200]
+    if need and not (frm or EMAIL_RE.fullmatch(user or "")):
+        raise HelperError(who + "gönderen adresi gerekli")
+    pw = s.get("password")
+    smtp = {"host": host, "port": check_int(s.get("port") or 587, 1, 65535, "port"), "security": sec,
+            "user": user, "from": frm, "verify": bool(s.get("verify", True)),
+            "password": old["smtp"].get("password", "")}
+    if isinstance(pw, str) and pw:
+        smtp["password"] = pw[:500]
+    if s.get("clear_password"):
+        smtp["password"] = ""
+    return {"mode": mode, "box": box if mode == "box" or box in boxes() else "", "name": name, "smtp": smtp}
 
 
 def a_notify_save(p):
@@ -320,44 +491,34 @@ def a_notify_save(p):
         raise HelperError("gecersiz olaylar")
     c["events"] = {k: bool(ev.get(k)) for k in EVENTS}
     c["disk_pct"] = check_int(p.get("disk_pct", 10), 1, 50, "disk eşiği")
-    s = p.get("smtp") or {}
-    host = str(s.get("host", "")).strip()
-    if host and not HOST_RE.fullmatch(host):
-        raise HelperError("SMTP sunucusu geçersiz")
-    if c["enabled"] and not host:
-        raise HelperError("SMTP sunucusu gerekli")
-    sec = s.get("security", "starttls")
-    if sec not in ("starttls", "ssl", "none"):
-        raise HelperError("gecersiz guvenlik")
-    frm = str(s.get("from", "")).strip()
-    if frm and not EMAIL_RE.fullmatch(frm):
-        raise HelperError("gönderen adresi geçersiz")
-    user = str(s.get("user", "")).strip()[:200]
-    if c["enabled"] and not (frm or EMAIL_RE.fullmatch(user or "")):
-        raise HelperError("gönderen adresi gerekli")
-    pw = s.get("password")
-    smtp = {"host": host, "port": check_int(s.get("port", 587), 1, 65535, "port"), "security": sec,
-            "user": user, "from": frm, "verify": bool(s.get("verify", True)),
-            "password": c["smtp"].get("password", "")}
-    if isinstance(pw, str) and pw:
-        smtp["password"] = pw[:500]
-    if s.get("clear_password"):
-        smtp["password"] = ""
-    c["smtp"] = smtp
+    c.update(_check_sender(p, c, "admin", c["enabled"]))
+    x = p.get("customer")
+    if isinstance(x, dict):
+        on = check_bool(x.get("enabled"), "enabled")
+        ev = x.get("events") or {}
+        c["customer"] = {"enabled": on, "events": {k: bool(ev.get(k)) for k in CUSTOMER_EVENTS}, **_check_sender(x, c["customer"], "customer", on)}
+        if on and not sender(c, "customer")["mode"]:
+            raise HelperError("Müşteri bildirimleri: yönetici göndereni ayarlanmamış; onu ayarla ya da başka bir gönderen seç")
+    x = p.get("security")
+    if isinstance(x, dict):
+        c["security"] = _check_sender(x, c["security"], "security", True)
     atomic(CONF_FILE, json.dumps(c), 0o600)
     return {"saved": True}
 
 
 def a_notify_test(p):
+    """Seçilen kanalın göndereniyle yönetici alıcılarına deneme iletisi."""
+    ch = p.get("channel") or "admin"
+    if ch not in CHANNELS:
+        raise HelperError("gecersiz kanal")
     c = load_conf()
-    subject = "Test bildirimi"
-    try:
-        _send(c, subject, "Bu bir test e-postasıdır. Bildirim ayarların çalışıyor.")
-    except HelperError as e:
-        _record("test", subject, False, str(e))
-        raise
-    _record("test", subject, True)
-    return {"sent_to": c["to"]}
+    if not c["to"]:
+        raise HelperError("deneme iletisi için önce yönetici alıcılarını kaydet")
+    frm = sender(c, ch)
+    if frm["mode"] == "domain":
+        raise HelperError("bu iletiler her kutunun kendi alan adından gider; denemek için webmail'den şifre sıfırlama iste")
+    _go("test", c, ch, c["to"], "Test bildirimi" if ch == "admin" else f"Test: {CHANNELS[ch]} iletileri", "Bu bir test e-postasıdır. Gönderen ayarın çalışıyor.")
+    return {"sent_to": c["to"], "from": frm["addr"]}
 
 
 def a_notify_check(p):

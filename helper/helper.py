@@ -231,6 +231,7 @@ def main():
         threading.Thread(target=hp_quota.loop, daemon=True, name="quota").start()
         threading.Thread(target=hp_quota.guard, daemon=True, name="quota-guard").start()
         threading.Thread(target=hp_mail.watch_loop, daemon=True, name="mail").start()
+        threading.Thread(target=hp_mail.guard.loop, daemon=True, name="mailguard").start()
     if "HP_WEBMAIL_SOCK" in os.environ or os.environ.get("HP_MIGRATE", "1") == "1":
         serve_webmail()
     if os.environ.get("HP_MIGRATE", "1") == "1" or hp_usage.TAG:

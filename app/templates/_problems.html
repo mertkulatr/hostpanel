@@ -1,0 +1,12 @@
+{% from "_macros.html" import icon %}
+{% set SIDE = {"biz": ("bu sunucu", "info"), "kutu": ("kutu sahibi", "warn"), "karsi": ("alıcı tarafı", "muted"), "gonderen": ("dıştaki gönderen", "muted")} %}
+{% macro problem_rows(rows, link=False) %}
+{% for g in rows %}<details class="prob"><summary><span class="prob-t"><b>{{ g.title }}</b>{% if link %}<span class="muted addr">{{ g.box }}</span>{% endif %}</span>
+    <span class="badge {{ SIDE[g.side][1] }}">{{ SIDE[g.side][0] }}</span><span class="badge">{{ g.n }} kez</span><span class="muted sm nowrap">son {{ g.last|dt }}</span></summary>
+  <div class="prob-b"><p><b>Ne yapmalı?</b> {{ g.tip }}</p>
+  {% if g.kind == "giris" and g.samples|rejectattr("known")|list %}<p class="sm muted">Aşağıda "yeni adres" yazan yerlerden bu kutuya daha önce hiç girilmemiş. Kutu sahibi değilse şifre deneyen bir robottur; çok denerse sunucu onu kendiliğinden engeller.</p>{% endif %}
+  <div class="table-wrap"><table class="table compact"><tbody>{% for x in g.samples %}<tr><td class="nowrap sm muted w1">{{ x.ts|dt }}</td>
+    {% if g.kind == "giris" %}<td><code>{{ x.ip }}</code> {% if not x.known %}<span class="badge warn">yeni adres</span>{% endif %}</td><td>{{ x.proto }}</td><td class="muted">{{ x.n }} kez</td>
+    {% else %}<td class="ev-d"><div>{{ x.peer or "—" }}{% if x.ip %}<br><small class="muted">{{ x.ip }}{% if x.proto %}, {{ x.proto }}{% endif %}</small>{% endif %}</div></td><td class="sm ev-d" colspan="2"><div><code class="wrap">{{ x.detail }}</code></div></td>{% endif %}</tr>{% endfor %}</tbody></table></div>
+  {% if link and role == "admin" and "@" in g.box %}<a class="btn sm" href="/mailsrv/box?u={{ g.box|urlencode }}">{{ icon("search") }} Kutuyu incele</a>{% endif %}</div></details>{% endfor %}
+{% endmacro %}

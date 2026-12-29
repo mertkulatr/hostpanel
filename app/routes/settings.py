@@ -93,42 +93,58 @@ async def notify_save(request: Request):
     u = need(request, str(form.get("csrf", "")))
     g = lambda k, d="": str(form.get(k, d)).strip()  # noqa: E731
     try:
-        events = call("notify_get")["events"]
+        st = call("notify_get")
+        events, cust = st["events"], st["customer_events"]
     except (RuntimeError, OSError) as e:
         return redirect("/settings/notify", err=str(e))
+
+    def sender(pre):
+        x = {"name": g(pre + "name"), "box": g(pre + "box"),
+             "smtp": {"host": g(pre + "host"), "port": g(pre + "port", "587") or "587", "security": g(pre + "security", "starttls"),
+                      "user": g(pre + "user"), "from": g(pre + "from"), "verify": g(pre + "verify") == "1",
+                      "password": str(form.get(pre + "password", "")), "clear_password": g(pre + "clear_password") == "1"}}
+        return {**x, "mode": g(pre + "mode")} if g(pre + "mode") else x
     params = {
         "enabled": g("enabled") == "1",
         "to": g("to"),
         "disk_pct": g("disk_pct", "10") or "10",
         "events": {k: g(f"ev_{k}") == "1" for k in events},
-        "smtp": {"host": g("host"), "port": g("port", "587") or "587", "security": g("security", "starttls"),
-                 "user": g("user"), "from": g("from"), "verify": g("verify") == "1",
-                 "password": str(form.get("password", "")), "clear_password": g("clear_password") == "1"},
+        **sender(""),
     }
+    if g("c_mode"):
+        params["customer"] = {"enabled": g("c_enabled") == "1", "events": {k: g(f"c_ev_{k}") == "1" for k in cust}, **sender("c_")}
+    if g("s_mode"):
+        params["security"] = sender("s_")
+    typed_pw = "".join(x["smtp"]["password"] for x in (params, params.get("customer"), params.get("security")) if x)
 
     def work():
-        err = _save(request, u, "notify_save", "", params["smtp"]["password"], params)
+        err = _save(request, u, "notify_save", "", typed_pw, params)
         if not err:
             return redirect("/settings/notify", ok="Bildirim ayarları kaydedildi.")
         data, _ = _get("notify_get")
         if data:   # kaydedilmedi: yazılanlar formda kalsın
             c = data["conf"]
-            data["saved_enabled"] = c["enabled"]
+            data["saved_enabled"], data["saved_customer"] = c["enabled"], c["customer"]["enabled"]
             c.update({k: params[k] for k in ("enabled", "disk_pct", "events")}, to=[params["to"]])
-            c["smtp"].update(params["smtp"], password="")
+            for x, p in ((c, params), (c["customer"], params.get("customer")), (c["security"], params.get("security"))):
+                if p:
+                    x.update({k: p[k] for k in ("mode", "box", "name") if k in p})
+                    x["smtp"].update(p["smtp"], password="")
+            if params.get("customer"):
+                c["customer"].update({k: params["customer"][k] for k in ("enabled", "events")})
         return render(request, "settings_notify.html", u, _status=400, tab="notify", n=data, err=err)
     return await run_in_threadpool(work)
 
 
 @router.post("/settings/notify/test")
-def notify_test(request: Request, csrf: str = Form("")):
+def notify_test(request: Request, csrf: str = Form(""), channel: str = Form("admin")):
     u = need(request, csrf)
     try:
-        r = call("notify_test")
+        r = call("notify_test", channel=channel)
     except (RuntimeError, OSError) as e:
         return redirect("/settings/notify", err=f"Test e-postası gönderilemedi: {e}")
-    audit(u["username"], request, "notify_test", "")
-    return redirect("/settings/notify", ok="Test e-postası gönderildi: " + ", ".join(r["sent_to"]))
+    audit(u["username"], request, "notify_test", channel)
+    return redirect("/settings/notify", ok=f"Test e-postası {r['from']} adresinden gönderildi: " + ", ".join(r["sent_to"]))
 
 
 @router.post("/settings/notify/check")

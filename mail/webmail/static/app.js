@@ -158,7 +158,9 @@ async function start() {
     {t: "Kısayollar", ic: "keys", on: keysHelp}, {t: "Ayarlar", ic: "settings", on: () => { location.hash = "#settings"; }}, "-", {t: "Çıkış yap", ic: "logout", on: guard(async () => { if (S.pending) await S.pending.flush(); await api("/logout", {}); login(); })}])}, avatar({email: S.me.user, name: S.me.settings.name || S.me.user}));
   app = h("div", {class: "app" + (POP ? " pop" : "") + (store.get("side") === "0" ? " noside" : "")}, h("header", {class: "top"},
     ib("panel", "Yan menüyü aç / kapat", () => { if (matchMedia("(max-width:1000px)").matches) app.classList.toggle("open"); else store.set("side", app.classList.toggle("noside") ? "0" : "1"); }, "tb"), mods, split(neu, NEW, "Yeni öğe türü"), h("span", {class: "sp"}),
-    ib("keys", "Klavye kısayolları", keysHelp, "tb wide"), ib("search", "Gelişmiş arama", advanced, "tb"), makeBell(), me), side, panes);
+    ib("keys", "Klavye kısayolları", keysHelp, "tb wide"), ib("search", "Gelişmiş arama", advanced, "tb"), makeBell(), me), S.me.support && h("div", {class: "sup", role: "status"}, icon("shield"), h("span", {}, h("b", {}, "Yönetici oturumu: "), `${S.me.user} kutusundasın. İleti gönderilemez, kalıcı silinemez, şifre ve güvenlik değiştirilemez. ${new Date(S.me.support.until * 1000).toLocaleTimeString("tr-TR", {hour: "2-digit", minute: "2-digit"})} olunca kapanır.`),
+    btn("logout", "Oturumu kapat", guard(async () => { await api("/logout", {}); login("", "Yönetici oturumu kapandı. Bu sekmeyi kapatabilirsin."); }))), side, panes);
+  app.classList.toggle("support", !!S.me.support);
   root.replaceChildren(app); const w = store.get("list"); if (w) panes.style.setProperty("--list", w + "px");
   await loadFolders(); await route();
   clearInterval(poll); poll = setInterval(tick, 45000);
@@ -407,4 +409,10 @@ addEventListener("keydown", e => {
   const f = {n: () => app.querySelector(".new").click(), "?": keysHelp, ...(mail ? {r: () => m && reply(m), a: () => m && reply(m, true), f: () => m && forward(m), j: () => m ? step(1) : S.list?.messages[0] && nav(S.list.messages[0].uid), k: () => step(-1), s: () => { const r = pickRows(u); act(r.every(x => x.flagged) ? "unflag" : "flag", u); }, u: () => act("unread", u), e: () => act("archive", u), "!": () => act("spam", u), m: () => u.length && moveDlg(u), Delete: () => act("delete", u), "/": () => { S.findOpen = true; drawList(); listEl.querySelector(".find input")?.focus(); }, Escape: () => { if (S.sel.size) { S.sel.clear(); drawList(); } else if (m) nav(); }} : {})}[k.length === 1 ? k.toLowerCase() : k];
   if (f) { e.preventDefault(); f(); }
 });
-addEventListener("DOMContentLoaded", () => location.hash.startsWith("#reset/") ? resetPage(location.hash.slice(7)) : start().catch(e => { if (!root.firstChild) login(e.login ? "" : e.message); }));
+/* Panelden gelen tek kullanımlık yönetici bağlantısı */
+async function supportPage(token) {
+  history.replaceState(null, "", "/"); root.replaceChildren(h("div", {class: "login"}, h("form", {}, h("h1", {}, "Kutu açılıyor"), h("p", {class: "muted"}, "Yönetici oturumu hazırlanıyor, birkaç saniye sürer."))));
+  try { await api("/destek", {token}); } catch (e) { return login(e.message); }
+  await start();
+}
+addEventListener("DOMContentLoaded", () => location.hash.startsWith("#destek/") ? supportPage(location.hash.slice(8)).catch(e => { if (!root.firstChild) login(e.message); }) : location.hash.startsWith("#reset/") ? resetPage(location.hash.slice(7)) : start().catch(e => { if (!root.firstChild) login(e.login ? "" : e.message); }));

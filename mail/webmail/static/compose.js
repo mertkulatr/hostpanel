@@ -27,6 +27,7 @@ const EMOJI = "😀 😂 😊 😍 😉 😎 🤔 😢 😡 👍 👎 👏 🙏 
 const local = d => new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 
 function compose(o) {
+  if (S.me.support) return toast("Yönetici oturumunda ileti yazılamaz.", true);
   if (S.pending) return S.pending.flush().then(() => compose(o));
   if (S.comp && !S.comp.leave()) { sure("Açık bir ileti var ve son değişiklikler kaydedilmedi. Kapatılsın mı?", "Kapat").then(y => { if (y && S.comp) { S.comp.kill(); compose(o); } }); return; }
   app.classList.remove("open");
