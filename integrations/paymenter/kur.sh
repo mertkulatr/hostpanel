@@ -103,6 +103,15 @@ kaynak() {
   [ -f "$H/install.sh" ] || hata "Eklenti dosyaları bulunamadı: $H"
 }
 
+# ---------------------------------------------------------------- güncellemeden önce yedek
+yedekle() {
+  local db f; db=$(grep '^DB_DATABASE=' "$P/.env" | cut -d= -f2- | tr -d "\"' \r"); f=/root/paymenter-db-$(date +%Y%m%d-%H%M%S).sql.gz
+  adim "Veritabanı yedeği: $f"
+  (umask 077; mysqldump --single-transaction --quick --routines "${db:-paymenter}" | gzip > "$f") || { rm -f "$f"; hata "Yedek alınamadı, güncelleme başlamadı."; }
+  # son 5 yedek kalır (müşteri verisi içerir)
+  ls -1t /root/paymenter-db-*.sql.gz | tail -n +6 | xargs -r rm -f
+}
+
 # ---------------------------------------------------------------- Paymenter
 paymenter_kur() {
   adim "Paymenter $PM_VER indiriliyor"
@@ -266,6 +275,7 @@ kaynak
 if [ $GUNCELLE = 1 ]; then
   adim "Var olan kurulum bulundu ($P): yalnızca eklentiler güncellenecek"
   URL=$(grep '^APP_URL=' "$P/.env" | cut -d= -f2-)
+  yedekle
 else
   if [ $GUNCELLE = 2 ]; then adim "Yarıda kalmış kurulum bulundu: kaldığı yerden sürüyor"; else paymenter_kur; fi
   servisler

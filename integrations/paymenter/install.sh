@@ -5,7 +5,7 @@ set -euo pipefail
 P=${1:-/var/www/paymenter}
 H=$(cd "$(dirname "$0")" && pwd)
 ts=$(date +%Y%m%d%H%M)
-tar czf "/root/paymenter-pre-hp-$ts.tgz" -C "$P" extensions themes lang app/Models/Service.php 2>/dev/null || true
+tar czf "/root/paymenter-pre-hp-$ts.tgz" -C "$P" extensions themes lang app/Models/Service.php app/Models/User.php app/Classes/Price.php 2>/dev/null || true
 
 rm -rf "$P/extensions/Servers/Hostpanel"; cp -r "$H/Hostpanel" "$P/extensions/Servers/"
 for g in HavaleEFT Iyzico PayTR; do rm -rf "$P/extensions/Gateways/$g"; cp -r "$H/Gateways/$g" "$P/extensions/Gateways/"; done
@@ -34,6 +34,8 @@ sudo -u www-data php "$t" "$P" >/dev/null; rm -f "$t"
 sed -i "s/->format('M d, Y')/->translatedFormat('d M Y')/g" "$P/app/Models/Service.php"
 # fiyat metinleri Türkçe (çekirdek: app/Classes/Price.php)
 sed -i -e "s/return 'Free';/return 'Ücretsiz';/" -e "s/return 'Not available in your currency';/return 'Bu para biriminde fiyat yok';/" "$P/app/Classes/Price.php"
+# profil resmi Gravatar'dan alınmaz: müşterinin e-posta özeti ve IP'si yurt dışına gitmesin (çekirdek: app/Models/User.php)
+sed -i "s#'https://www.gravatar.com/avatar/' \. .*,\$#\\\\Paymenter\\\\Extensions\\\\Others\\\\Yonetim\\\\Avatar::svg(\$this->first_name, \$this->last_name),#" "$P/app/Models/User.php"
 chown -R www-data:www-data "$P/extensions" "$P/themes" "$P/lang"
 cd "$P"
 npm run build hostpanel >/dev/null
