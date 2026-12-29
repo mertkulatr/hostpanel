@@ -6,6 +6,7 @@ use App\Attributes\ExtensionMeta;
 use App\Classes\Extension\Server;
 use App\Helpers\ExtensionHelper;
 use App\Models\Product;
+use App\Models\Server as Server_;
 use App\Models\Service;
 use App\Models\Setting;
 use App\Rules\Domain;
@@ -19,6 +20,7 @@ use Illuminate\Support\Facades\Route;
  * Hostpanel'in hizmet sağlama API'sini (/api/v1) kullanır:
  *  - Sipariş onaylanınca müşteri hesabı + web alanı (+ isteğe bağlı e-posta alan adı) açılır
  *  - Askıya alma / askıdan çıkarma, paket yükseltme/düşürme (veri korunur, kaynak kontrolüyle), hizmet bitince silme
+ *  - Birden fazla Hostpanel bağlıysa yeni hesaplar yükü en az olana açılır; her hizmet kendi sunucusunda kalır
  *  - Hesap türleri (Müşteri/Bayi × web/e-posta) yönetimden düzenlenir: Yapılandırma > Hesap türleri
  *  - Müşteri hizmet sayfasındaki "Hostpanel'e giriş" düğmesiyle şifresiz (tek kullanımlık SSO) girer
  *
@@ -44,6 +46,12 @@ class Hostpanel extends Server
 
     /** Paket değişikliği uygulanınca silinecek siteler (hizmet özelliği; JSON: product_id, siteler, zaman). */
     public const SILINECEK = 'hostpanel_silinecek_siteler';
+
+    /**
+     * Hizmetin açıldığı Hostpanel sunucusunun numarası (hizmet özelliği). Açılışta yazılır; sonraki bütün işlemler
+     * (askı, paket, giriş, silme) bu sunucuya gider, ürünün bağlı olduğu sunucu sonradan değişse bile.
+     */
+    public const SUNUCU = 'hp_sunucu';
 
     public const TURLER_ANAHTAR = 'hostpanel_hesap_turleri';
 
@@ -89,6 +97,116 @@ class Hostpanel extends Server
         return ['key' => $key ?: 'customer', 'label' => $key ?: 'customer', 'role' => $key === 'reseller' ? 'reseller' : 'customer',
             'services' => ['web', 'mail']];
     }
+
+    /** Hizmetin hesabının bulunduğu sunucu: hizmete yazılmış olan, yoksa ürünün sunucusu. */
+    public static function sunucuNo(Service $service): ?int
+    {
+        $v = $service->properties()->where('key', self::SUNUCU)->value('value');
+
+        return $v ? (int) $v : ($service->product?->server_id ? (int) $service->product->server_id : null);
+    }
+
+    private static function sunucuYaz(Service $service, int $no): void
+    {
+        $service->properties()->updateOrCreate(['key' => self::SUNUCU], ['name' => 'Hostpanel sunucu no', 'value' => (string) $no]);
+    }
+
+    /** Sonraki istekler hizmetin kendi sunucusuna gider. */
+    private function baglan(Service $service): void
+    {
+        $no = self::sunucuNo($service);
+        $sunucu = $no ? Server_::with('settings')->where('extension', 'Hostpanel')->find($no) : null;
+        if (!$sunucu) {
+            // başka sunucuya düşülmez: aynı kullanıcı adı orada başka birinin hesabı olabilir
+            throw new Exception("Hizmetin Hostpanel sunucusu (no: {$no}) Paymenter'da bulunamadı");
+        }
+        $this->config = ExtensionHelper::settingsToArray($sunucu->settings);
+    }
+
+    /** Hesabı açılmış ama sunucusu yazılmamış hizmetlere ürünün şimdiki sunucusunu yazar; kaç hizmet yazıldığını döndürür. */
+    public static function hizmetleriSabitle(?int $urunId = null, ?int $sunucuId = null): int
+    {
+        $n = 0;
+        Service::with('product')->when($urunId, fn ($q) => $q->where('product_id', $urunId))
+            ->whereHas('properties', fn ($q) => $q->where('key', 'hostpanel_username'))
+            ->whereDoesntHave('properties', fn ($q) => $q->where('key', self::SUNUCU))
+            ->get()->each(function (Service $s) use (&$n, $sunucuId) {
+                if ($no = $sunucuId ?: $s->product?->server_id) {
+                    self::sunucuYaz($s, (int) $no);
+                    $n++;
+                }
+            });
+
+        return $n;
+    }
+
+    /**
+     * Hostpanel sunucuları ve satılmış yükleri, en boştan doluya: [['sunucu', 'hizmet', 'mb', 'acik'], ...].
+     * Yük = iptal edilmemiş hizmetlerin paket diski (web + e-posta); sınırsız paket 100 GB sayılır.
+     */
+    public static function dagilim(): array
+    {
+        $out = [];
+        foreach (Server_::with('settings')->where('extension', 'Hostpanel')->orderBy('id')->get() as $x) {
+            $kapali = ExtensionHelper::settingsToArray($x->settings)['yeni_kapali'] ?? null;
+            $out[$x->id] = ['sunucu' => $x, 'hizmet' => 0, 'mb' => 0, 'acik' => $x->enabled && !filter_var($kapali, FILTER_VALIDATE_BOOLEAN)];
+        }
+        Service::with(['product.settings', 'properties', 'configs.configOption', 'configs.configValue'])
+            ->where('status', '!=', Service::STATUS_CANCELLED)
+            ->whereHas('properties', fn ($q) => $q->whereIn('key', ['hostpanel_username', self::SUNUCU]))
+            ->chunkById(200, function ($hizmetler) use (&$out) {
+                foreach ($hizmetler as $s) {
+                    if (!$s->product) {
+                        continue;
+                    }
+                    $props = ExtensionHelper::getServiceProperties($s);
+                    $no = (int) ($props[self::SUNUCU] ?? $s->product->server_id);
+                    if (isset($out[$no])) {
+                        $p = self::package(ExtensionHelper::settingsToArray($s->product->settings), $props);
+                        $out[$no]['hizmet']++;
+                        $out[$no]['mb'] += $p['disk_mb'] ? $p['disk_mb'] + $p['mail_mb'] : 102400;
+                    }
+                }
+            });
+        uasort($out, fn ($a, $b) => [$a['mb'], $a['hizmet'], $a['sunucu']->id] <=> [$b['mb'], $b['hizmet'], $b['sunucu']->id]);
+
+        return array_values($out);
+    }
+
+    /**
+     * Yeni hesap için sunucu seçer ve hizmete yazar: yeni hesaba açık ve yanıt veren sunucular içinde yükü en az olan.
+     * Aynı anda açılan hizmetler aynı sunucuya yığılmasın diye seçim sırayla yapılır.
+     */
+    private function sunucuSec(Service $service): void
+    {
+        \Illuminate\Support\Facades\Cache::lock('hostpanel-sunucu-secimi', 90)->block(60, function () use ($service) {
+            // yarım kalmış deneme: hesap orada açılmış olabilir, başka sunucuya geçilmez
+            if ($service->properties()->where('key', self::SUNUCU)->exists()) {
+                return;
+            }
+            $hatalar = [];
+            foreach (self::dagilim() as $d) {
+                if (!$d['acik']) {
+                    continue;
+                }
+                $this->config = ExtensionHelper::settingsToArray($d['sunucu']->settings);
+                try {
+                    $this->request('get', '/ping', [], 10);
+                } catch (\Throwable $e) {
+                    $hatalar[] = $d['sunucu']->name . ': ' . $e->getMessage();
+                    report(new Exception('Hostpanel sunucusu dağıtımda atlandı: ' . end($hatalar)));
+
+                    continue;
+                }
+                self::sunucuYaz($service, $d['sunucu']->id);
+
+                return;
+            }
+            throw new Exception($hatalar ? 'Hiçbir Hostpanel sunucusuna ulaşılamadı (' . implode('; ', $hatalar) . ')'
+                : 'Yeni hesaba açık Hostpanel sunucusu yok (Yapılandırma > Sunucular)');
+        });
+    }
+
     private function request(string $method, string $path, array $data = [], int $timeout = 180)
     {
         $host = rtrim((string) $this->config('host'), '/');
@@ -128,6 +246,14 @@ class Hostpanel extends Server
                 'description' => 'Hostpanel > Müşteriler > API ve tek tıkla giriş bölümünden oluşturulur.',
                 'required' => true,
                 'encrypted' => true,
+            ],
+            [
+                // ters soru: kaydedilmemiş onay kutusu boş gelir, boş = dağıtıma açık olmalı
+                'name' => 'yeni_kapali',
+                'type' => 'checkbox',
+                'label' => 'Bu sunucuda yeni hesap açma',
+                'description' => 'Yeni siparişler, işaretlenmemiş Hostpanel sunucuları arasında yükü en az olana otomatik açılır. İşaretlenince yeni hesap açılmaz; mevcut hesaplar çalışmaya devam eder.',
+                'required' => false,
             ],
         ];
     }
@@ -327,6 +453,8 @@ class Hostpanel extends Server
         if (!empty($properties['hostpanel_username'])) {
             return true; // zaten açılmış (yeniden deneme)
         }
+        $this->sunucuSec($service);
+        $this->baglan($service);
         $domain = strtolower(trim((string) ($properties['domain'] ?? '')));
         $username = $this->username($service, $domain ?: 'hp');
         $u = $service->user;
@@ -439,6 +567,7 @@ class Hostpanel extends Server
 
     public function suspendServer(Service $service, $settings, $properties)
     {
+        $this->baglan($service);
         $this->request('post', '/accounts/' . rawurlencode($this->user($properties)) . '/suspend',
             ['reason' => 'Paymenter hizmet #' . $service->id]);
 
@@ -447,6 +576,7 @@ class Hostpanel extends Server
 
     public function unsuspendServer(Service $service, $settings, $properties)
     {
+        $this->baglan($service);
         $this->request('post', '/accounts/' . rawurlencode($this->user($properties)) . '/unsuspend');
 
         return true;
@@ -454,6 +584,7 @@ class Hostpanel extends Server
 
     public function terminateServer(Service $service, $settings, $properties)
     {
+        $this->baglan($service);
         try {
             $this->request('delete', '/accounts/' . rawurlencode($this->user($properties)));
         } catch (Exception $e) {
@@ -462,13 +593,15 @@ class Hostpanel extends Server
                 throw $e;
             }
         }
-        $service->properties()->where('key', 'hostpanel_username')->delete();
+        // yeniden açılırsa sunucu baştan seçilir
+        $service->properties()->whereIn('key', ['hostpanel_username', self::SUNUCU])->delete();
 
         return true;
     }
 
     public function upgradeServer(Service $service, $settings, $properties)
     {
+        $this->baglan($service);
         $pkg = self::package($settings, $properties);
         $body = $pkg;
         if (!empty($properties['domain'])) {
@@ -705,6 +838,8 @@ class Hostpanel extends Server
     /** Hostpanel'deki hesabın paketi ve gerçek kullanımı (GET /accounts/{kullanıcı}). */
     public function hesap(Service $service, $settings, $properties): array
     {
+        $this->baglan($service);
+
         return $this->request('get', '/accounts/' . rawurlencode($this->user($properties)))['account'] ?? [];
     }
 
@@ -984,6 +1119,13 @@ class Hostpanel extends Server
     {
         \Illuminate\Support\Facades\View::addNamespace('hostpanel', __DIR__ . '/resources/views');
         \Livewire\Livewire::component('hostpanel.paket-degistir', Livewire\PaketDegistir::class);
+        // ürün başka sunucuya bağlanınca açılmış hizmetler eski sunucusunda kalır
+        Product::updating(function (Product $u) {
+            if ($u->isDirty('server_id') && $u->getOriginal('server_id')
+                && Server_::where('extension', 'Hostpanel')->whereKey($u->getOriginal('server_id'))->exists()) {
+                self::hizmetleriSabitle($u->id, (int) $u->getOriginal('server_id'));
+            }
+        });
         // Yönetim > Hizmetler > Düzenle: başlıkta "Paketi değiştir" (yalnızca Hostpanel ürünlerinde)
         \Filament\Support\Facades\FilamentView::registerRenderHook(
             \Filament\View\PanelsRenderHook::PAGE_HEADER_ACTIONS_BEFORE,
@@ -1118,6 +1260,7 @@ class Hostpanel extends Server
 
     public function getLoginUrl(Service $service, $settings, $properties): string
     {
+        $this->baglan($service);
         $r = $this->request('post', '/accounts/' . rawurlencode($this->user($properties)) . '/sso');
         if (empty($r['login_url'])) {
             throw new Exception('Hostpanel giriş bağlantısı alınamadı');

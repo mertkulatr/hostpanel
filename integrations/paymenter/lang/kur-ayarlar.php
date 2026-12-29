@@ -71,6 +71,11 @@ if ($hpUrl !== '' && $hpKey !== '') {
     echo $test === true ? "   Hostpanel bağlantısı çalışıyor ($hpUrl)\n" : "   UYARI: Hostpanel bağlantısı denenemedi: " . (is_string($test) ? $test : 'yanıt yok') . "\n";
 }
 
+// açılmış hizmetler bulundukları sunucuya sabitlenir (ürünün sunucusu sonradan değişebilir)
+if (class_exists(\Paymenter\Extensions\Servers\Hostpanel\Hostpanel::class) && ($n = \Paymenter\Extensions\Servers\Hostpanel\Hostpanel::hizmetleriSabitle())) {
+    echo "   $n hizmet bulunduğu Hostpanel sunucusuna sabitlendi\n";
+}
+
 // Döviz kurları (USD/EUR fiyatları TL'den): ilk kurulumda bir kez denenir, sonra her gün otomatik
 if (!Currency::where('code', 'USD')->exists() && class_exists(\Paymenter\Extensions\Others\Yonetim\Kur::class)) {
     try {
