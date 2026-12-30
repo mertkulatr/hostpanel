@@ -61,7 +61,8 @@ ADMIN_COLS = [("role", "TEXT DEFAULT 'admin'"), ("parent_id", "INTEGER"), ("emai
               ("max_mailboxes", "INTEGER DEFAULT 0"), ("suspended", "INTEGER DEFAULT 0"), ("mail_mb", "INTEGER DEFAULT 0"),
               ("totp_on", "INTEGER DEFAULT 1"), ("note", "TEXT"),
               ("services", "TEXT DEFAULT 'web,mail'"), ("mailbox_mb", "INTEGER DEFAULT 0"),
-              ("moved_to", "TEXT DEFAULT ''"), ("max_dbs", "INTEGER DEFAULT 0")]
+              ("moved_to", "TEXT DEFAULT ''"), ("max_dbs", "INTEGER DEFAULT 0"),
+              ("max_ftp", "INTEGER DEFAULT 0")]
 SERVICES = {"web": "Web barındırma", "mail": "E-posta"}
 
 
@@ -249,27 +250,34 @@ def box_cap(acc):
     return int((acc["mailbox_mb"] if acc is not None and "mailbox_mb" in acc.keys() else 0) or 0)
 
 
-def _max_dbs(v):
-    """Veritabanı hakkı; 0 = sınırsız (bayinin müşterisinde yine bayinin toplam hakkı geçerli)."""
+def _count(v, what):
+    """Veritabanı ve FTP hesabı hakkı; 0 = sınırsız (bayinin müşterisinde yine bayinin toplam hakkı geçerli)."""
     try:
         v = int(v or 0)
     except (TypeError, ValueError):
-        raise AccountError("geçersiz veritabanı sayısı")
+        raise AccountError(f"geçersiz {what} sayısı")
     if not 0 <= v <= 1000:
-        raise AccountError("veritabanı sayısı 0 ile 1000 arasında olmalı")
+        raise AccountError(f"{what} sayısı 0 ile 1000 arasında olmalı")
     return v
 
 
-def db_limits(domain):
-    """Sitenin sahibinin ve bayisinin veritabanı hakları; helper sayımı kilit altında bununla yapar."""
+def limits(domain, col="max_dbs"):
+    """Sitenin sahibinin ve bayisinin veritabanı (max_dbs) ya da FTP hesabı (max_ftp) hakları; helper sayımı kilit altında bununla yapar."""
     aid, out = owner("site", domain), []
     acc = get(aid) if aid else None
     while acc is not None and (acc["role"] or "admin") != "admin" and len(out) < 10:
-        if acc["max_dbs"]:
+        if acc[col]:
             ids = [acc["id"]] + [c["id"] for c in children(acc["id"])]
-            out.append({"max": acc["max_dbs"], "sites": [r["name"] for i in ids for r in resources(i) if r["kind"] == "site"]})
+            out.append({"max": acc[col], "sites": [r["name"] for i in ids for r in resources(i) if r["kind"] == "site"]})
         acc = get(acc["parent_id"]) if acc["parent_id"] else None
     return out
+
+
+def right(domain, what):
+    """Sayfada gösterilen (kullanılan, hak); what: dbs | ftp. Hak sınırsızsa None."""
+    aid = owner("site", domain)
+    acc = get(aid) if aid else None
+    return (summary(acc)[what], acc["max_" + what]) if acc is not None and acc["max_" + what] else None
 
 
 def _capped(params, cap, quota_mb=None):
@@ -392,7 +400,7 @@ def summary(acc, lv=None):
             u = s.get("usage") if s.get("usage") is not None else s.get("disk", 0)
             items.append({"kind": "site", "name": r["name"], "quota_mb": r["quota_mb"], "used": u or 0,
                           "over": s.get("over_quota", False), "exists": bool(s), "ssl": s.get("ssl"),
-                          "suspended": s.get("suspended"), "dbs": s.get("dbs") or 0})
+                          "suspended": s.get("suspended"), "dbs": s.get("dbs") or 0, "ftp": s.get("ftp") or 0})
         else:
             m = mdoms.get(r["name"], {})
             u = m.get("quota_used", 0)
@@ -406,7 +414,8 @@ def summary(acc, lv=None):
         used += cs["used"]
         kids.append(cs)
     dbs = sum(x.get("dbs", 0) for x in items) + sum(k["dbs"] for k in kids)
-    return {"acc": acc, "alloc": a, "used": used, "items": items, "children": kids, "dbs": dbs}
+    ftp = sum(x.get("ftp", 0) for x in items) + sum(k["ftp"] for k in kids)
+    return {"acc": acc, "alloc": a, "used": used, "items": items, "children": kids, "dbs": dbs, "ftp": ftp}
 
 
 # ---------------- normal müşteri: otomatik site kotası ----------------
@@ -576,7 +585,7 @@ def create(actor, username, *a, **k):
 
 
 def _create(actor, username, email="", name="", password=None, role_="customer", disk_mb=0,
-           max_sites=0, max_mailboxes=0, note="", mail_mb=0, services=None, mailbox_mb=0, max_dbs=0):
+           max_sites=0, max_mailboxes=0, note="", mail_mb=0, services=None, mailbox_mb=0, max_dbs=0, max_ftp=0):
     username = (username or "").strip().lower()
     if not USER_RE.fullmatch(username):
         raise AccountError("kullanıcı adı 3-32 karakter: küçük harfle başlar, harf/rakam . _ -")
@@ -594,7 +603,7 @@ def _create(actor, username, email="", name="", password=None, role_="customer",
     disk_mb, max_sites, max_mailboxes = _limits(disk_mb, max_sites, max_mailboxes, is_admin(actor))
     mail_mb = _mail_mb(mail_mb)
     mailbox_mb = _mailbox_mb(mailbox_mb)
-    max_dbs = _max_dbs(max_dbs)
+    max_dbs, max_ftp = _count(max_dbs, "veritabanı"), _count(max_ftp, "FTP hesabı")
     if mail_mb and not disk_mb:
         raise AccountError("ayrı e-posta alanı için web disk kotası da belirtilmeli")
     parent = None if is_admin(actor) else get(uid(actor))
@@ -608,11 +617,11 @@ def _create(actor, username, email="", name="", password=None, role_="customer",
     now = int(time.time())
     try:
         q("INSERT INTO admins(username, pw_hash, totp_secret, created, totp_last, role, parent_id, email, name, "
-          "disk_mb, max_sites, max_mailboxes, suspended, totp_on, note, mail_mb, services, mailbox_mb, max_dbs) "
-          "VALUES(?,?,?,?,0,?,?,?,?,?,?,?,0,0,?,?,?,?,?)",
+          "disk_mb, max_sites, max_mailboxes, suspended, totp_on, note, mail_mb, services, mailbox_mb, max_dbs, max_ftp) "
+          "VALUES(?,?,?,?,0,?,?,?,?,?,?,?,0,0,?,?,?,?,?,?)",
           (username, ph.hash(password), pyotp.random_base32(), now, role_, parent["id"] if parent else None,
            email, (name or "")[:120], disk_mb, max_sites, max_mailboxes, (note or "")[:500], mail_mb, services,
-           mailbox_mb, max_dbs))
+           mailbox_mb, max_dbs, max_ftp))
     except sqlite3.IntegrityError:   # aynı ad aynı anda başka bir istekte açıldı
         raise AccountError("bu kullanıcı adı zaten var")
     return by_name(username), gen
@@ -620,9 +629,9 @@ def _create(actor, username, email="", name="", password=None, role_="customer",
 
 @_serial
 def update(actor, target, disk_mb=None, max_sites=None, max_mailboxes=None, email=None, name=None,
-           note=None, mail_mb=None, services=None, mailbox_mb=None, drop_sites=None, max_dbs=None):
+           note=None, mail_mb=None, services=None, mailbox_mb=None, drop_sites=None, max_dbs=None, max_ftp=None):
     """drop_sites: paket değişikliğiyle birlikte silinecek siteler. Yeni paket bu siteler yokmuş gibi
-    denetlenir; sığmıyorsa hiçbir şey silinmez. max_dbs mevcut sayının altına inebilir: veritabanları durur, yenisi açılmaz. Sığıyorsa siteler silinir (arşivlenir) ve paket uygulanır."""
+    denetlenir; sığmıyorsa hiçbir şey silinmez. max_dbs ve max_ftp mevcut sayının altına inebilir: var olanlar durur, yenisi açılmaz. Sığıyorsa siteler silinir (arşivlenir) ve paket uygulanır."""
     if not manageable(actor, target):
         raise AccountError("bu hesabı yönetme yetkin yok")
     drop = sorted({norm_domain(x) for x in (drop_sites or []) if str(x).strip()})
@@ -649,7 +658,8 @@ def update(actor, target, disk_mb=None, max_sites=None, max_mailboxes=None, emai
         raise AccountError("ayrı e-posta alanı için web disk kotası da belirtilmeli")
     old_cap = box_cap(target)
     cap = old_cap if mailbox_mb is None else _mailbox_mb(mailbox_mb)
-    dbs_ = (target["max_dbs"] or 0) if max_dbs is None else _max_dbs(max_dbs)
+    dbs_ = (target["max_dbs"] or 0) if max_dbs is None else _count(max_dbs, "veritabanı")
+    ftp_ = (target["max_ftp"] or 0) if max_ftp is None else _count(max_ftp, "FTP hesabı")
     box_todo = _boxes_to_cap(target, old_cap, cap) if cap != old_cap else []
     # alt sınır: hesabın zaten dağıttığı paylar (yeni web/e-posta ayrımına göre)
     res = [r for r in resources(target["id"]) if not (r["kind"] == "site" and r["name"] in drop)]
@@ -694,7 +704,7 @@ def update(actor, target, disk_mb=None, max_sites=None, max_mailboxes=None, emai
         for d_ in drop:
             remove_site(actor, target, d_)
         return update(actor, get(target["id"]), disk_mb, max_sites, max_mailboxes, email, name, note,
-                      mail_mb, services, mailbox_mb, max_dbs=max_dbs)
+                      mail_mb, services, mailbox_mb, max_dbs=max_dbs, max_ftp=max_ftp)
     # sınır düşüyorsa kutular önce küçültülür (mailcow, kutusu sınırı aşan alan adını düşürmez)
     shrink = [x for x in box_todo if not old_cap or x[2] < old_cap]
     for dom_, user_, qmb_ in shrink:
@@ -727,7 +737,7 @@ def update(actor, target, disk_mb=None, max_sites=None, max_mailboxes=None, emai
     name_v = target["name"] if name is None else name
     note_v = target["note"] if note is None else note
     q("UPDATE admins SET disk_mb=?, max_sites=?, max_mailboxes=?, email=?, name=?, note=?, mail_mb=?, services=?, "
-      "mailbox_mb=?, max_dbs=? WHERE id=?", (d, s, b, email, (name_v or "")[:120], (note_v or "")[:500], m, sv, cap, dbs_, target["id"]))
+      "mailbox_mb=?, max_dbs=?, max_ftp=? WHERE id=?", (d, s, b, email, (name_v or "")[:120], (note_v or "")[:500], m, sv, cap, dbs_, ftp_, target["id"]))
     acc = get(target["id"])
     if pl is not None:
         apply_plan(acc, pl)
@@ -1110,11 +1120,11 @@ def forget(kind, name):
 
 def provision(actor, username, email="", name="", password=None, role_="customer", disk_mb=0,
               max_sites=0, max_mailboxes=0, domain="", php="8.3", site_quota_mb=None, mail=False,
-              mail_quota_mb=None, mailboxes=None, note="", mail_mb=0, services=None, mailbox_mb=0, max_dbs=0):
+              mail_quota_mb=None, mailboxes=None, note="", mail_mb=0, services=None, mailbox_mb=0, max_dbs=0, max_ftp=0):
     """Hizmet satın alındığında: hesap + (isteğe bağlı) web alanı + e-posta alan adı.
     Site açılamazsa hesap geri alınır; e-posta açılamazsa hesap ve site kalır, uyarı döner."""
     acc, gen = create(actor, username, email, name, password, role_, disk_mb, max_sites, max_mailboxes, note,
-                      mail_mb=mail_mb, services=services, mailbox_mb=mailbox_mb, max_dbs=max_dbs)
+                      mail_mb=mail_mb, services=services, mailbox_mb=mailbox_mb, max_dbs=max_dbs, max_ftp=max_ftp)
     out = {"account": acc, "password": gen, "site": None, "maildomain": None, "warnings": []}
     if not domain:
         return out

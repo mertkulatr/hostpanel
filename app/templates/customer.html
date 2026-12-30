@@ -71,6 +71,7 @@
     <label class="field"><span>Site hakkı</span><input name="max_sites" type="number" min="0" value="{{ t.max_sites }}"></label>
     <label class="field"><span>Posta kutusu</span><input name="max_mailboxes" type="number" min="0" value="{{ t.max_mailboxes }}"></label>
     <label class="field"><span>Veritabanı hakkı <small class="muted">0 = sınırsız · var: {{ sm.dbs }}</small></span><input name="max_dbs" type="number" min="0" max="1000" value="{{ t.max_dbs or 0 }}"></label>
+    <label class="field"><span>FTP hesabı hakkı <small class="muted">0 = sınırsız · var: {{ sm.ftp }}</small></span><input name="max_ftp" type="number" min="0" max="1000" value="{{ t.max_ftp or 0 }}"></label>
     <label class="field"><span>Ad / firma</span><input name="name" value="{{ t.name or '' }}" maxlength="120"></label>
     <label class="field"><span>E-posta</span><input name="email" type="email" value="{{ t.email or '' }}"></label>
     <label class="field"><span>Not</span><input name="note" value="{{ t.note or '' }}" maxlength="500"></label>

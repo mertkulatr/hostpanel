@@ -17,6 +17,7 @@
     $hpSeciliYon = $hpVar && $upgradeProduct && ($upgradeProduct->id != $service->product->id || $step > 1)
         ? $hpSinif::paketYonu($service, $upgradeProduct, $step > 1 ? (array) $configOptions : []) : null;
     $hpTalepMod = $hpVar && $hpSeciliYon === 'dusur' && $hpDonemSonu;
+    $hpAzalt = $hpTalepMod && $upgradeProduct->id == $service->product->id; // aynı pakette ek özellik azaltma
     // "Web sitesini sil ve paketi değiştir": siteler silinirse pakete sığıyorsa sunulur
     $hpSilSonra = $hpVar && $hpSecili && !$hpSecili['uygun'] && ($hpSecili['site_sil'] ?? 0) > 0
         ? $hpSinif::paketKontrol($service, $upgradeProduct, $step > 1 ? (array) $configOptions : [], $hpSecili['siteler']) : null;
@@ -57,6 +58,7 @@
                 }
                 $t[] = ['Web sitesi', $pk['max_sites'] ?: 'Sınırsız', $kul ? $kul['site'] . ' site var' : null, $kul ? $hpOran($kul['site'], $pk['max_sites']) : null];
                 $t[] = ['Veritabanı', ($pk['max_dbs'] ?? 0) ?: 'Sınırsız', $kul ? ($kul['db'] ?? 0) . ' veritabanı var' : null, $kul ? $hpOran($kul['db'] ?? 0, $pk['max_dbs'] ?? 0) : null];
+                $t[] = ['FTP hesabı', ($pk['max_ftp'] ?? 0) ?: 'Sınırsız', $kul ? ($kul['ftp'] ?? 0) . ' hesap var' : null, $kul ? $hpOran($kul['ftp'] ?? 0, $pk['max_ftp'] ?? 0) : null];
             } else {
                 $t[] = ['E-posta alanı', $pk['disk_mb'] ? $hpBoyut($pk['disk_mb']) : 'Sınırsız', $kul ? $hpBoyut($kul['posta_mb']) . ' kullanılıyor' : null, $kul ? $hpOran($kul['posta_mb'], $pk['disk_mb']) : null];
             }
@@ -219,7 +221,7 @@
                         @foreach ($configOption->children as $configOptionValue)
                             <option value="{{ $configOptionValue->id }}">
                                 {{ $configOptionValue->name }}
-                                {{ ($showPriceTag && $configOptionValue->price(billing_period: $service->billing_period, billing_unit: $service->billing_unit)->available) ? ' - ' . $configOptionValue->price(billing_period: $service->billing_period, billing_unit: $service->billing_unit) : '' }}
+                                {{ ($showPriceTag && $configOptionValue->price(billing_period: $service->plan->billing_period, billing_unit: $service->plan->billing_unit)->available) ? ' - ' . $configOptionValue->price(billing_period: $service->plan->billing_period, billing_unit: $service->plan->billing_unit) : '' }}
                             </option>
                         @endforeach
                     @elseif($configOption->type == 'radio')
@@ -230,7 +232,7 @@
                                     value="{{ $configOptionValue->id }}" />
                                 <label for="{{ $configOptionValue->id }}">
                                     {{ $configOptionValue->name }}
-                                    {{ ($showPriceTag && $configOptionValue->price(billing_period: $service->billing_period, billing_unit: $service->billing_unit)->available) ? ' - ' . $configOptionValue->price(billing_period: $service->billing_period, billing_unit: $service->billing_unit) : '' }}
+                                    {{ ($showPriceTag && $configOptionValue->price(billing_period: $service->plan->billing_period, billing_unit: $service->plan->billing_unit)->available) ? ' - ' . $configOptionValue->price(billing_period: $service->plan->billing_period, billing_unit: $service->plan->billing_unit) : '' }}
                                 </label>
                             </div>
                         @endforeach
@@ -262,10 +264,10 @@
 
             @if($hpTalepMod)
             <div class="rounded-lg border border-primary/40 bg-primary/10 p-3 text-sm">
-                <p class="flex items-center gap-1.5 font-semibold"><x-ri-calendar-schedule-line class="size-4 text-primary" /> Paket düşürme talebi</p>
+                <p class="flex items-center gap-1.5 font-semibold"><x-ri-calendar-schedule-line class="size-4 text-primary" /> {{ $hpAzalt ? 'Özellik azaltma talebi' : 'Paket düşürme talebi' }}</p>
                 <ul class="mt-1 list-disc ps-5 text-base/80">
                     <li>Geçiş hemen yapılmaz; mevcut döneminiz bittiğinde <b>{{ $hpDonemSonu->translatedFormat('d F Y') }}</b> tarihinde otomatik yapılır. O güne kadar mevcut paketinizi kullanırsınız.</li>
-                    <li>Bugün ödeme veya iade yoktur. Yenileme faturanız yeni paketin fiyatıyla düzenlenir.</li>
+                    <li>Bugün ödeme veya iade yoktur. Yenileme faturanız yeni {{ $hpAzalt ? 'seçiminizin' : 'paketin' }} fiyatıyla düzenlenir.</li>
                     <li>Talebinizi geçiş tarihine kadar hizmet sayfasından iptal edebilirsiniz.</li>
                 </ul>
             </div>
@@ -314,9 +316,9 @@
                     @if($hpAdim === 'nextStep')
                         <span>{{ __('services.next_step') }}</span>
                     @elseif($hpTalepMod)
-                        <span>Paket düşürme talebi oluştur</span>
+                        <span>{{ $hpAzalt ? 'Özellik azaltma talebi oluştur' : 'Paket düşürme talebi oluştur' }}</span>
                     @else
-                        <span>{{ __('services.upgrade') }}</span>
+                        <span>{{ $hpMod === 'ozellik' ? 'Özellikleri değiştir' : __('services.upgrade') }}</span>
                     @endif
                 </x-button.primary>
             </div>

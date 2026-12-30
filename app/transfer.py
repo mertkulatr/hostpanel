@@ -14,7 +14,7 @@ from core import call, pref, pref_set, q
 
 HOURS = {1: "1 saat", 24: "24 saat", 72: "3 gün", 168: "7 gün"}
 COLS = ("username", "role", "email", "name", "pw_hash", "totp_secret", "totp_on", "disk_mb", "mail_mb", "max_sites", "max_mailboxes",
-        "mailbox_mb", "max_dbs", "suspended", "note", "services", "theme", "created")
+        "mailbox_mb", "max_dbs", "max_ftp", "suspended", "note", "services", "theme", "created")
 
 # ---------------- kaynak: kodlar ----------------
 
@@ -140,11 +140,11 @@ def import_accounts(rows, allowed):
             sv = "mail,web"
         parent = ids.get(x.get("parent"))
         q("INSERT INTO admins(username, pw_hash, totp_secret, created, totp_last, role, parent_id, email, name, disk_mb, max_sites, "
-          "max_mailboxes, suspended, totp_on, note, mail_mb, services, mailbox_mb, max_dbs) VALUES(?,?,?,?,0,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+          "max_mailboxes, suspended, totp_on, note, mail_mb, services, mailbox_mb, max_dbs, max_ftp) VALUES(?,?,?,?,0,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
           (name, x["pw_hash"], x["totp_secret"], _int(x.get("created"), 2 ** 40) or int(time.time()), x["role"], parent,
            email if A.EMAIL_RE.fullmatch(email) else "", str(x.get("name") or "")[:120], _int(x.get("disk_mb")), _int(x.get("max_sites")),
            _int(x.get("max_mailboxes")), int(bool(x.get("suspended"))), int(bool(x.get("totp_on"))), str(x.get("note") or "")[:500],
-           _int(x.get("mail_mb")), sv, _int(x.get("mailbox_mb")), _int(x.get("max_dbs"), 1000)))
+           _int(x.get("mail_mb")), sv, _int(x.get("mailbox_mb")), _int(x.get("max_dbs"), 1000), _int(x.get("max_ftp"), 1000)))
         ids[user] = A.by_name(name)["id"]
         if x.get("parent") and not parent:
             log.append(f"{name}: bayisi ({str(x['parent'])[:40]}) aktarılmadığı için doğrudan sana bağlandı")

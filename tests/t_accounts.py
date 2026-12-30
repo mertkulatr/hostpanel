@@ -526,6 +526,13 @@ api("PATCH", "/accounts/hpweb1", {"max_dbs": 3}, KEY)
 check("hak artinca yeniden acilir", "ok=" in dbadd("uc"))
 code, r = api("PATCH", "/accounts/hpweb1", {"max_dbs": -1}, KEY)
 check("gecersiz hak reddedilir", code == 422, r)
+
+# ---- FTP hesabı hakkı ----
+code, r = api("PATCH", "/accounts/hpweb1", {"max_ftp": 2}, KEY)
+check("FTP hakki kaydedildi, veritabani hakki degismedi", code == 200 and r["account"]["package"]["max_ftp"] == 2 and r["account"]["package"]["max_dbs"] == 3 and r["account"]["ftp_used"] == 0, r)
+code, r = api("PATCH", "/accounts/hpweb1", {"max_ftp": -1}, KEY)
+check("gecersiz FTP hakki reddedilir", code == 422, r)
+check("FTP hakki sayfada", "0 / 2" in cw.get(f"/sites/{W1}/ftp")[2])
 code, _, text = cw.get("/sites/hpw1." + C1)
 check("yalnizca web menude e-posta yok", 'href="/mail"' not in text and 'href="/sites"' in text,
       (code, re.findall(r'href="/(?:mail|sites)[^"]*"', text)[:6]))

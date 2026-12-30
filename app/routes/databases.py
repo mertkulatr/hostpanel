@@ -44,11 +44,8 @@ def site_dbs(request: Request, domain: str):
     prefix = re.sub(r"[^a-z0-9]", "", d.split(".")[0])[:12] or "site"
     if prefix[0].isdigit():
         prefix = "s" + prefix[:11]
-    aid = A.owner("site", d)
-    acc = A.get(aid) if aid else None
-    hak = (A.summary(acc)["dbs"], acc["max_dbs"]) if acc is not None and acc["max_dbs"] else None
     return render(request, "site_databases.html", u, s=s, d=d, tab="databases", dbs=dbs,
-                  prefix=prefix, hak=hak)
+                  prefix=prefix, hak=A.right(d, "dbs"))
 
 
 @router.post("/sites/{domain}/databases")
@@ -57,7 +54,7 @@ def db_create(request: Request, domain: str, csrf: str = Form(""), name: str = F
     u = need(request, csrf)
     d = chk(domain)
     try:
-        db = call("db_create", domain=d, name=name.strip().lower(), password=password, limits=A.db_limits(d))
+        db = call("db_create", domain=d, name=name.strip().lower(), password=password, limits=A.limits(d))
         audit(u["username"], request, "db_create", db["name"])
     except (RuntimeError, OSError) as e:
         return redirect(f"/sites/{d}/databases", err=str(e))

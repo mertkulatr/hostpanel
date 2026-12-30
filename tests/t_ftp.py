@@ -15,6 +15,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pyotp
@@ -265,6 +266,24 @@ c, loc, b = mus(f"/sites/{A}/ftp", {"name": "Musteri", "password": PW, "dir": "p
 check("musteri hesap acar", "ok=" in loc and not err(ftp(f"musteri@{A}", PW).quit), loc)
 check("musteri baska siteye erisemez", mus(f"/sites/{B}/ftp")[0] == 404 and mus(f"/sites/{B}/ftp", {"name": "x", "password": PW})[0] == 404)
 check("musteri genel loglari ve ayari goremez", mus("/logarchive/detail")[0] == 403 and mus("/settings/ftp")[0] == 403 and mus("/mailsrv/detail")[0] == 403)
+# ---- pakete göre FTP hakkı
+n0 = len(helper("ftp_list", domain=A)["accounts"])
+def hak(n):  # noqa: E302
+    with sqlite3.connect(DB, timeout=10) as db:
+        db.execute("UPDATE admins SET max_ftp=? WHERE username='aktarmust'", (n,))
+hak(n0 + 2)
+with ThreadPoolExecutor(6) as ex:
+    got = list(ex.map(lambda i: mus(f"/sites/{A}/ftp", {"name": f"hak{i}", "password": PW, "dir": "public_html"})[1], range(6)))
+c, loc, b = mus(f"/sites/{A}/ftp")
+check("ayni anda 6 istek: FTP hakki asilmaz", sum("ok=" in x for x in got) == 2 and len(helper("ftp_list", domain=A)["accounts"]) == n0 + 2, got)
+check("dolu FTP hakki sayfada yazar, form kapanir", f"{n0 + 2} / {n0 + 2}" in b and "hakkı dolu" in b and 'id="ftp-add"' not in b)
+hak(1)
+check("hak dusunce var olan hesap calisir, yenisi acilmaz", not err(ftp(f"musteri@{A}", PW).quit) and "err=" in mus(f"/sites/{A}/ftp", {"name": "fazla", "password": PW})[1])
+hak(0)
+check("0 = sinirsiz", "ok=" in mus(f"/sites/{A}/ftp", {"name": "fazla", "password": PW})[1])
+for a in helper("ftp_list", domain=A)["accounts"]:
+    if a["name"].startswith("hak") or a["name"] == "fazla":
+        helper("ftp_delete", domain=A, name=a["name"])
 F = f"/sites/{A}/files"
 mus(F + "/save", {"path": "public_html/a.php", "content": "1"})
 mus(F + "/save", {"path": "public_html/a.php", "content": "22"})

@@ -221,18 +221,18 @@ def a_db_list(p):
     return out
 
 
-def room(limits, add=1):
-    """Paketin veritabanı hakkı. limits: [{"sites": [...], "max": N}] - hesap ve varsa bayisi (panel gönderir).
+def room(limits, add=1, key="dbs", what="veritabanı"):
+    """Paketin veritabanı ya da FTP hesabı hakkı (key: site kaydındaki liste). limits: [{"sites": [...], "max": N}] - hesap ve varsa bayisi (panel gönderir).
     Sayım CONFIG_LOCK altında yapılır; aynı anda gelen istekler ve süren işler hakkı aşamaz."""
     for x in limits or []:
         n, top = 0, int(x["max"])
         for d in x["sites"]:
             try:
-                n += len(load(check_domain(d))["dbs"])
+                n += len(load(check_domain(d)).get(key, []))
             except HelperError:   # kaydı duran ama silinmiş site
                 continue
         if top > 0 and n + add > top:
-            raise HelperError(f"paketteki veritabanı hakkı dolu ({n} / {top}). Yeni veritabanı için kullanılmayan birini sil "
+            raise HelperError(f"paketteki {what} hakkı dolu ({n} / {top}). Yeni {what} için kullanılmayan birini sil "
                               "ya da paketi yükselt")
 
 

@@ -81,14 +81,15 @@ def _view(t):
             "services": sorted(A.services_of(t)), "moved_to": t["moved_to"] or "",
             "customers": [c["username"] for c in A.children(t["id"])],
             "package": {"disk_mb": t["disk_mb"], "mail_mb": t["mail_mb"] or 0, "max_sites": t["max_sites"],
-                        "max_mailboxes": t["max_mailboxes"], "mailbox_mb": A.box_cap(t), "max_dbs": t["max_dbs"] or 0},
-            "databases_used": sm["dbs"],
+                        "max_mailboxes": t["max_mailboxes"], "mailbox_mb": A.box_cap(t), "max_dbs": t["max_dbs"] or 0,
+                        "max_ftp": t["max_ftp"] or 0},
+            "databases_used": sm["dbs"], "ftp_used": sm["ftp"],
             "allocated": sm["alloc"], "used_bytes": sm["used"],
             "resources": [{"type": "site" if x["kind"] == "site" else "mail", "domain": x["name"],
                            "quota_mb": x["quota_mb"], "used_bytes": x["used"],
                            **({"mailboxes": x["count"], "mailboxes_used": x.get("mailboxes", 0),
                                "mailbox_max_used_bytes": _box_max_used(x["name"])}
-                              if x["kind"] != "site" else {"databases": x["dbs"]})} for x in sm["items"]]}
+                              if x["kind"] != "site" else {"databases": x["dbs"], "ftp": x["ftp"]})} for x in sm["items"]]}
 
 
 def endpoint(fn):
@@ -157,7 +158,7 @@ def create_account(request, actor, b):
                     b.get("site_quota_mb"), bool(b.get("mail", False)), b.get("mail_quota_mb"),
                     b.get("mailboxes"), note=str(b.get("note", "")), mail_mb=b.get("mail_mb", 0),
                     services=b.get("services"), mailbox_mb=b.get("mailbox_mb", 0),
-                    max_dbs=b.get("max_dbs", 0))
+                    max_dbs=b.get("max_dbs", 0), max_ftp=b.get("max_ftp", 0))
     t = r["account"]
     _log(actor, request, "account_create", f"{t['username']} {r['site'] or ''}")
     tok = A.sso_create(f"api:{actor['key_name']}", t)
@@ -181,7 +182,7 @@ def update_account(request, actor, b, username: str):
     t = A.update(actor, t, b.get("disk_mb"), b.get("max_sites"), b.get("max_mailboxes"), b.get("email"),
                  b.get("name"), b.get("note"), b.get("mail_mb"), b.get("services"), b.get("mailbox_mb"),
                  drop_sites=b.get("delete_sites") if isinstance(b.get("delete_sites"), list) else None,
-                 max_dbs=b.get("max_dbs"))
+                 max_dbs=b.get("max_dbs"), max_ftp=b.get("max_ftp"))
     if b.get("password"):
         A.set_password(actor, t, b["password"])
     # pakete yeni eklenen hizmet için alan adının sitesi / e-postası açılır (ör. e-posta paketi -> web paketi)

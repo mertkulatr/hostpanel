@@ -3,7 +3,7 @@
 {% block site %}{% set sv = f.server %}
 {% if not sv.enabled %}<div class="alert warn">{{ icon("alert") }}<span>FTP sunucusu kapalı.{% if role == "admin" %} <a href="/settings/ftp">Ayarlar &gt; FTP</a> bölümünden açabilirsin.{% else %} Açılması için hizmet sağlayıcınla görüş.{% endif %}</span></div>{% endif %}
 <section class="card">
-  <div class="card-h"><h3>{{ icon("user") }} FTP hesapları</h3><span class="count">{{ f.accounts|length }}</span></div>
+  <div class="card-h"><h3>{{ icon("user") }} FTP hesapları</h3><span class="count">{% if hak %}{{ hak[0] }} / {{ hak[1] }}{% else %}{{ f.accounts|length }}{% endif %}</span></div>
   {% if f.accounts %}<div class="table-wrap"><table class="table"><thead><tr><th>Kullanıcı adı</th><th>Klasör</th><th>Açılış</th><th></th></tr></thead><tbody>
   {% for a in f.accounts %}<tr><td><code>{{ a.login }}</code> {{ copy(a.login) }}</td><td><code>/{{ a.dir }}</code></td><td class="nowrap muted">{{ a.created|dt }}</td>
     <td class="r"><details class="ftp-pw"><summary class="btn ghost xs">Şifre değiştir</summary><form method="post" action="/sites/{{ d }}/ftp/{{ a.name }}/password">{{ csrf_input(csrf) }}
@@ -14,14 +14,15 @@
 <div class="grid two">
 <section class="card">
   <div class="card-h"><h3>{{ icon("plus") }} Yeni hesap</h3></div>
-  <form method="post" action="/sites/{{ d }}/ftp" id="ftp-add">{{ csrf_input(csrf) }}
+  {% if hak and hak[0] >= hak[1] %}<p class="hint">Paketindeki FTP hesabı hakkı dolu ({{ hak[0] }} / {{ hak[1] }}). Yeni hesap açmak için kullanmadığın birini sil ya da paketini yükselt. Mevcut hesapların çalışmaya devam eder.</p>
+  {% else %}<form method="post" action="/sites/{{ d }}/ftp" id="ftp-add">{{ csrf_input(csrf) }}
     <label class="field"><span>Hesap adı</span><input name="name" required pattern="[a-z0-9][a-z0-9._\-]{0,31}" placeholder="tasarim" autocomplete="off" title="Küçük harf, rakam, nokta, tire, alt çizgi"></label>
     <p class="hint">Bağlanırken <code>ad@{{ d }}</code> olarak yazılır.</p>
     <label class="field"><span>Şifre</span><div class="prefixed"><input name="password" type="text" required minlength="10" autocomplete="new-password" data-pw><button type="button" class="btn ghost xs" data-genpw title="Şifre üret">{{ icon("refresh") }}</button></div></label>
     <p class="hint">En az 10 karakter. Sonradan gösterilmez, şimdi not al.</p>
     <label class="field"><span>Klasör</span><input name="dir" value="public_html" placeholder="public_html"></label>
     <p class="hint">Hesap bu klasörün dışına çıkamaz. Boş bırakırsan sitenin bütün klasörü açılır.</p>
-    <button class="btn primary" {% if not sv.enabled %}disabled{% endif %}>{{ icon("check") }} Hesabı aç</button></form>
+    <button class="btn primary" {% if not sv.enabled %}disabled{% endif %}>{{ icon("check") }} Hesabı aç</button></form>{% endif %}
 </section>
 <section class="card">
   <div class="card-h"><h3>{{ icon("globe") }} Nasıl bağlanılır?</h3></div>

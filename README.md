@@ -180,6 +180,13 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.29.0 (2026-12-30) — pakete göre FTP hesabı hakkı ve Paymenter ek özellikleri
+- Pakete **FTP hesabı hakkı** eklendi (müşteri sayfası, API `max_ftp`, Paymenter ürün ayarı *FTP hesabı hakkı*; 0 = sınırsız). Hesabın bütün
+  siteleri birlikte sayılır, bayinin toplam hakkı müşterilerinde de geçerlidir. Hak düşerse var olan hesaplar çalışır, yenisi açılmaz.
+- Paymenter: `ek_disk_mb`, `ek_dbs`, `ek_ftp`, `ek_mailboxes` anahtarlı yapılandırma seçenekleri paketin hakkının üzerine eklenir. Örnek
+  seçenekleri `lang/ek-ozellikler.php` kurar; hizmet sayfasındaki *Mevcut paketin özelliklerini değiştir* böylece açılır.
+- Ek özelliği azaltmak paket düşürme gibi dönem sonunda uygulanır. Yıllık hizmetlerde seçenek fiyatı aylık görünüyordu, düzeltildi.
+
 ### 2.28.4 (2026-12-30) — müşteri yalnızca kendi hizmetinin kayıtlarını görür
 - Yöneticinin destek için kutuyu açması müşterinin ve bayinin detaylı logunda ve CSV'sinde görünmez; yönetici kayıtlarında eksiksiz durur.
 - Yönetici girişi artık tarayıcı adından değil ayrı bir işaretten tanınır; tarayıcı adını değiştiren biri kendini yönetici gibi gösteremez.

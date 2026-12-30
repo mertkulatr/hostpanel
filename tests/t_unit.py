@@ -329,12 +329,14 @@ def panel_tests():
     check("ayni kullanici adi ayni anda: tek hesap, duzgun hata", sum(isinstance(x, A.AccountError) for x in r) == 3, r)
 
     # ---- veritabanı hakkı: müşteri + bayi toplamı ----
-    b3 = mk("bayi3", role_="reseller", disk_mb=1000, max_sites=5, max_mailboxes=5, max_dbs=4)
+    b3 = mk("bayi3", role_="reseller", disk_mb=1000, max_sites=5, max_mailboxes=5, max_dbs=4, max_ftp=6)
     k3 = mk("db1", b3, max_sites=1, disk_mb=100, max_mailboxes=1, max_dbs=2)
     A.add_site(root, b3, "bay.invalid", quota_mb=100), A.add_site(root, k3, "mus.invalid")
-    lim = [(x["max"], sorted(x["sites"])) for x in A.db_limits("mus.invalid")]
+    lim = [(x["max"], sorted(x["sites"])) for x in A.limits("mus.invalid")]
     check("musteri sitesinde kendi ve bayi hakki", lim == [(2, ["mus.invalid"]), (4, ["bay.invalid", "mus.invalid"])], lim)
-    check("sahipsiz sitede hak denetlenmez", A.db_limits("kimsesiz.invalid") == [])
+    check("sahipsiz sitede hak denetlenmez", A.limits("kimsesiz.invalid") == [])
+    lim = [(x["max"], len(x["sites"])) for x in A.limits("mus.invalid", "max_ftp")]
+    check("FTP hakki: musteride sinirsiz, bayinin toplami yine gecerli", lim == [(6, 2)], lim)
 
     # ---- bayi askısı: ayrıca askıya alınmış müşteri açılmaz ----
     b2 = mk("bayi2", role_="reseller", disk_mb=1000, max_sites=5, max_mailboxes=5)

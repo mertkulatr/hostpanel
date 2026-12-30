@@ -232,3 +232,16 @@ Yönetim panelinde en üstte **Ekip** menüsü (yalnızca personel, yani rolü o
 - **Müşteri destek talebinde özel notlar**: talep sayfasının altında, müşterinin görmediği notlar (dosya eklenebilir, sabitlenebilir; kendi notunu düzenler/siler). Aynı bölümde "Departmana sor" (bağlı iç talep açar) ve bu talebe bağlı iç talepler listelenir.
 
 Ekler `storage/app/ekip` altında herkese kapalı saklanır, `/admin/ekip/ek/{uuid}` adresinden yalnızca erişimi olan personele sunulur (Yönetim eklentisinin destek eki denetimleri uygulanır). Tablolar `ext_ekip_*`; eklenti kapatılıp kaldırılırsa geri alınır.
+
+## Ek özellikler (Mevcut paketin özelliklerini değiştir)
+
+Ortam değişkeni aşağıdakilerden biri olan yapılandırma seçenekleri paketin hakkının **üzerine eklenir**: `ek_disk_mb` (MB), `ek_dbs`, `ek_ftp`,
+`ek_mailboxes`. Seçeneğin *yükseltilebilir* olması gerekir; değerin ortam değişkeni eklenecek miktardır. Sınırsız (0) haklar sınırsız kalır.
+
+Örnek seçenekleri (disk, veritabanı, FTP hesabı, posta kutusu) örnek fiyatlarla kurmak için; var olanlara dokunmaz:
+
+```bash
+sudo -u www-data php lang/ek-ozellikler.php /var/www/paymenter
+```
+
+Artırma, ücreti ödenince uygulanır; azaltma dönem sonunda uygulanır, iade yapılmaz.

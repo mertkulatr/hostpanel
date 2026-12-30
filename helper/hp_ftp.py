@@ -16,6 +16,7 @@ import time
 import traceback
 from pathlib import Path
 
+import hp_db
 from hp_core import (
     CONFIG_LOCK, PANEL_DOMAIN, STATE_ROOT, WEB_ROOT, HelperError, all_states, apt_update, atomic, check_bool, check_domain, load, must, run,
     save, start_job,
@@ -420,6 +421,7 @@ def a_ftp_add(p):
             raise HelperError("bu adla bir FTP hesabı zaten var")
         if len(st.get("ftp", [])) >= MAX_ACCOUNTS:
             raise HelperError(f"site başına en fazla {MAX_ACCOUNTS} FTP hesabı olabilir")
+        hp_db.room(p.get("limits"), key="ftp", what="FTP hesabı")
         rel = _dir(st, p.get("dir", "public_html"))
         st.setdefault("ftp", []).append({"name": name, "hash": _hash(p.get("password")), "dir": rel, "created": int(time.time())})
         save(st)

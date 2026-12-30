@@ -106,6 +106,7 @@
                 <div class="rounded-lg bg-background p-2 {{ isset($hpKul['databases_used']) && in_array('web', $hpKul['services'] ?? []) ? '' : 'col-span-2' }}"><p class="text-base/60">Posta kutuları</p><p class="font-semibold">{{ $hpKutular }}{{ !empty($hpPk['max_mailboxes']) ? ' / ' . $hpPk['max_mailboxes'] : '' }}</p></div>
                 @if(isset($hpKul['databases_used']) && in_array('web', $hpKul['services'] ?? []))
                 <div class="rounded-lg bg-background p-2"><p class="text-base/60">Veritabanları</p><p class="font-semibold">{{ $hpKul['databases_used'] }}{{ !empty($hpPk['max_dbs']) ? ' / ' . $hpPk['max_dbs'] : '' }}</p></div>
+                <div class="rounded-lg bg-background p-2"><p class="text-base/60">FTP hesapları</p><p class="font-semibold">{{ $hpKul['ftp_used'] ?? 0 }}{{ !empty($hpPk['max_ftp']) ? ' / ' . $hpPk['max_ftp'] : '' }}</p></div>
                 @endif
             </div>
             @endif

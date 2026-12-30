@@ -1001,7 +1001,7 @@ def a_site_list(p):
             out.append({"domain": d, "php": st["php"], "ssl": bool(st.get("ssl")),
                         "ssl_expires": ssl_expiry(d, st),
                         "disk": disk_usage(WEB_ROOT / d),
-                        "dbs": len(st.get("dbs", [])),
+                        "dbs": len(st.get("dbs", [])), "ftp": len(st.get("ftp", [])),
                         "created": st.get("created"),
                         "auto_backup": st.get("backup", {}).get("auto", False),
                         "suspended": bool(st.get("suspended")),

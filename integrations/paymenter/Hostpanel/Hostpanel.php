@@ -504,6 +504,14 @@ class Hostpanel extends Server
                 'validation' => 'nullable|integer|min:0|max:1000',
             ] + ($web ? [] : $kapali('Bu türde web yok')),
             [
+                'name' => 'max_ftp',
+                'type' => 'number',
+                'label' => 'FTP hesabı hakkı',
+                'description' => 'Hesabın bütün sitelerinde açılabilecek toplam FTP hesabı. Boş ya da 0 = sınırsız.',
+                'required' => false,
+                'validation' => 'nullable|integer|min:0|max:1000',
+            ] + ($web ? [] : $kapali('Bu türde web yok')),
+            [
                 'name' => 'max_mailboxes',
                 'type' => 'number',
                 'label' => 'Posta kutusu hakkı',
@@ -587,17 +595,27 @@ class Hostpanel extends Server
         return $default;
     }
 
+    /** Müşterinin satın aldığı ek özellik (config option: ek_disk_mb, ek_dbs, ek_ftp, ek_mailboxes); paketin hakkının üzerine eklenir. */
+    private static function ek(string $key, $properties): int
+    {
+        $v = $properties['ek_' . $key] ?? null;
+
+        return is_numeric($v) ? max(0, (int) $v) : 0;
+    }
+
     private static function package($settings, $properties): array
     {
+        // 0 = sınırsız olan hakka ek yapılmaz (sınırsız kalır)
+        $artir = fn (int $hak, string $key) => $hak > 0 ? $hak + self::ek($key, $properties) : 0;
         $sv = self::tur(self::opt('role', $settings, $properties, 'customer'))['services'];
         $web = in_array('web', $sv, true);
         $mail = in_array('mail', $sv, true) && (!$web || (bool) self::opt('mail', $settings, $properties, false));
         // eski ürünlerdeki mail_quota_mb de ayrı e-posta alanı sayılır
         $mailMb = self::num('mail_disk_mb', $settings, $properties, self::num('mail_quota_mb', $settings, $properties, 0));
-        $disk = self::num('disk_mb', $settings, $properties, 0);
+        $disk = $artir(self::num('disk_mb', $settings, $properties, 0), 'disk_mb');
         // Hostpanel'de max_mailboxes = 0 "sınırsız" demektir: e-posta kapsamındaki hesapta "e-posta da aç" kapalı olsa bile
         // müşteri sonradan e-posta ekleyebildiği için paketin kutu sınırı her zaman gönderilir (en az 1)
-        $kutular = in_array('mail', $sv, true) ? max(1, self::num('max_mailboxes', $settings, $properties, 10)) : 0;
+        $kutular = in_array('mail', $sv, true) ? $artir(max(1, self::num('max_mailboxes', $settings, $properties, 10)), 'mailboxes') : 0;
         // posta kutusu başına kota: e-posta alanı = kişi başı kota × kutu sayısı (web diskine eklenir)
         $kutuMb = in_array('mail', $sv, true) ? self::num('mailbox_mb', $settings, $properties, 0) : 0;
         if ($kutuMb > 0 && $kutular > 0) {
@@ -609,7 +627,8 @@ class Hostpanel extends Server
             'disk_mb' => $web ? $disk : ($mailMb ?: $disk),
             'max_sites' => $web ? max(1, self::num('max_sites', $settings, $properties, 1)) : 1,
             'max_mailboxes' => $kutular,
-            'max_dbs' => $web ? max(0, self::num('max_dbs', $settings, $properties, 0)) : 0,
+            'max_dbs' => $web ? $artir(self::num('max_dbs', $settings, $properties, 0), 'dbs') : 0,
+            'max_ftp' => $web ? $artir(self::num('max_ftp', $settings, $properties, 0), 'ftp') : 0,
             'mail_mb' => $mail && $web ? $mailMb : 0,
             'mailbox_mb' => $kutular > 0 ? $kutuMb : 0,
             'services' => $sv,
@@ -1110,8 +1129,9 @@ class Hostpanel extends Server
         $posta = $mb(array_sum(array_map(fn ($r) => $r['used_bytes'] ?? 0, $postalar)));
         $kutu = (int) array_sum(array_map(fn ($r) => $r['mailboxes_used'] ?? 0, $postalar));
         $db = (int) array_sum(array_map(fn ($r) => $r['databases'] ?? 0, $siteler));
+        $ftp = (int) array_sum(array_map(fn ($r) => $r['ftp'] ?? 0, $siteler));
         $out['kullanim'] = ['web_mb' => $web, 'posta_mb' => $posta, 'toplam_mb' => $mb($h['used_bytes'] ?? 0),
-            'site' => count($siteler), 'kutu' => $kutu, 'db' => $db, 'role' => $h['role'] ?? 'customer', 'services' => (array) ($h['services'] ?? ['mail', 'web'])];
+            'site' => count($siteler), 'kutu' => $kutu, 'db' => $db, 'ftp' => $ftp, 'role' => $h['role'] ?? 'customer', 'services' => (array) ($h['services'] ?? ['mail', 'web'])];
         $sorun = function (string $m) use (&$out) {
             $out['sorunlar'][] = $m;
             $out['uygun'] = false;
@@ -1157,6 +1177,10 @@ class Hostpanel extends Server
             $sorun($db . ' veritabanınız var, bu paket ' . $p['max_dbs'] . ' veritabanı veriyor. '
                 . 'Bu pakete geçmek için en az ' . ($db - $p['max_dbs']) . ' veritabanını silmelisiniz.');
         }
+        if (($p['max_ftp'] ?? 0) > 0 && $ftp > $p['max_ftp']) {
+            $sorun($ftp . ' FTP hesabınız var, bu paket ' . $p['max_ftp'] . ' FTP hesabı veriyor. '
+                . 'Bu pakete geçmek için en az ' . ($ftp - $p['max_ftp']) . ' FTP hesabını silmelisiniz.');
+        }
         $enBuyukKutu = $mb(max(array_map(fn ($r) => $r['mailbox_max_used_bytes'] ?? 0, $postalar) ?: [0]));
         if (($p['mailbox_mb'] ?? 0) > 0 && $enBuyukKutu > $p['mailbox_mb']) {
             $sorun('En dolu posta kutunuz ' . self::boyut($enBuyukKutu) . ' kullanıyor, bu paket posta kutusu başına '
@@ -1175,6 +1199,12 @@ class Hostpanel extends Server
     /** Hedef paket mevcut pakete göre büyük mü küçük mü (kullanım okunmadan): yukselt | dusur | ayni */
     public static function paketYonu(Service $service, Product $hedef, array $secim = []): string
     {
+        if ($hedef->id === $service->product_id && $secim) {
+            // yalnızca ek özellikler değişiyor: ucuzlayan seçim azaltmadır, paket düşürme gibi dönem sonunda uygulanır
+            $fark = self::yeniFiyat($service, $hedef, $service->plan, self::gecerliSecim($hedef, $secim)) - (float) $service->calculatePrice();
+
+            return abs($fark) < 0.005 ? 'ayni' : ($fark < 0 ? 'dusur' : 'yukselt');
+        }
         $props = ExtensionHelper::getServiceProperties($service);
         $simdi = self::package(ExtensionHelper::settingsToArray($service->product->settings), $props);
         $p = self::package(ExtensionHelper::settingsToArray($hedef->settings), array_merge($props, self::secimOzellikleri($secim)));
@@ -1286,9 +1316,34 @@ class Hostpanel extends Server
         $plan = $c->upgradeProduct->availablePlans()
             ->where('billing_period', $c->service->plan->billing_period)
             ->where('billing_unit', $c->service->plan->billing_unit)->first();
+
+        return [$plan, self::gecerliSecim($c->upgradeProduct, (array) $c->configOptions)];
+    }
+
+    /** Seçim hizmettekinden farklı mı? Daha önce seçilmemiş seçenekte "Paketle gelen" (boş değer) değişiklik sayılmaz. */
+    private static function secimDegisti(Service $service, array $gelen): bool
+    {
+        $simdi = $service->configs()->pluck('config_value_id', 'config_option_id')->all();
+        $yeni = self::gecerliSecim($service->product, $gelen);
+        foreach ($service->product->upgradableConfigOptions as $o) {
+            $v = $yeni[$o->id] ?? null;
+            $eski = $simdi[$o->id] ?? null;
+            if ($v == $eski || ($eski === null && ($o->children->firstWhere('id', $v)?->env_variable ?? '') === '')) {
+                continue;
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
+    /** Ekrandan gelen seçimin ürüne ait ve geçerli olanları [seçenek id => değer id]. */
+    private static function gecerliSecim(Product $urun, array $gelen): array
+    {
         $secim = [];
-        foreach ($c->upgradeProduct->upgradableConfigOptions as $option) {
-            $v = $c->configOptions[$option->id] ?? null;
+        foreach ($urun->upgradableConfigOptions as $option) {
+            $v = $gelen[$option->id] ?? null;
             if ($option->type === 'checkbox') {
                 $v = $v ? $option->children->first()?->id : null;
             }
@@ -1297,7 +1352,7 @@ class Hostpanel extends Server
             }
         }
 
-        return [$plan, $secim];
+        return $secim;
     }
 
     /** Fatura kalemi için Türkçe açıklama: "Paket değişikliği: A → B (Web disk: 10 GB, ...)" */
@@ -1366,6 +1421,12 @@ class Hostpanel extends Server
 
                 return;
             }
+            if ($method === 'doUpgrade' && $component->upgradeProduct->id === $service->product_id && !self::secimDegisti($service, $secim)) {
+                $component->notify(__('services.upgrade_no_changes'), 'error');
+                $returnEarly();
+
+                return;
+            }
             $k = self::paketKontrol($service, $component->upgradeProduct, $secim, $sil);
             if (!$k['uygun']) {
                 $component->notify(implode(' ', $k['sorunlar']), 'error');
@@ -1386,7 +1447,8 @@ class Hostpanel extends Server
                     return;
                 }
                 session()->forget($anahtar);
-                $component->notify('Paket düşürme talebiniz alındı. ' . $component->upgradeProduct->name . ' paketine geçiş '
+                $component->notify(($component->upgradeProduct->id === $service->product_id ? 'Özellik azaltma talebiniz alındı. Değişiklik '
+                    : 'Paket düşürme talebiniz alındı. ' . $component->upgradeProduct->name . ' paketine geçiş ')
                     . \Carbon\Carbon::parse($service->expires_at)->translatedFormat('d F Y') . ' tarihinde otomatik yapılır.', 'success', true);
                 $component->redirect(route('services.show', $service), true);
                 $returnEarly();

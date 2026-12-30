@@ -47,6 +47,7 @@
     <label class="field"><span>Site hakkı</span><input name="max_sites" type="number" min="{{ 1 if mine else 0 }}" value="1"></label>
     <label class="field"><span>Posta kutusu hakkı</span><input name="max_mailboxes" type="number" min="{{ 1 if mine else 0 }}" value="10"></label>
     <label class="field"><span>Veritabanı hakkı <small class="muted">0 = sınırsız</small></span><input name="max_dbs" type="number" min="0" max="1000" value="5"></label>
+    <label class="field"><span>FTP hesabı hakkı <small class="muted">0 = sınırsız</small></span><input name="max_ftp" type="number" min="0" max="1000" value="5"></label>
     <div class="field span3 sub-h">Web alanı ve e-posta <small class="muted">(isteğe bağlı)</small></div>
     <label class="field"><span>Alan adı</span><input name="domain" placeholder="musteri.com" autocomplete="off"></label>
     <label class="field"><span>PHP</span><select name="php">{% for v in versions %}<option value="{{ v }}" {% if v == "8.3" %}selected{% endif %}>PHP {{ v }}</option>{% endfor %}</select></label>
