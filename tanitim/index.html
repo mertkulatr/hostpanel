@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HostPanel: açık kaynak hosting kontrol paneli</title>
+<meta name="description" content="Siteler, e-posta, SSL, yedek, güvenlik duvarı ve müşteri hesapları tek panelde. Açık kaynak, MIT lisanslı, tek komutla kurulur.">
+<link rel="canonical" href="https://host-panel.tr/">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#4338ca">
+<meta property="og:type" content="website"><meta property="og:locale" content="tr_TR"><meta property="og:url" content="https://host-panel.tr/">
+<meta property="og:title" content="HostPanel: açık kaynak hosting kontrol paneli">
+<meta property="og:description" content="Siteler, e-posta, SSL, yedek, güvenlik duvarı ve müşteri hesapları tek panelde.">
+<meta property="og:image" content="https://host-panel.tr/img/paylasim.png"><meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="font/jakarta-latin.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face{font-family:Jakarta;font-weight:200 800;font-display:swap;src:url(font/jakarta-latin-ext.woff2) format("woff2");unicode-range:U+0100-0130,U+0132-02BA,U+1E00-1E9F,U+20A0-20C0}
+@font-face{font-family:Jakarta;font-weight:200 800;font-display:swap;src:url(font/jakarta-latin.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+2000-206F,U+2190-21FF,U+2212}
+:root{color-scheme:light;--ink:#0f172a;--soft:#51607a;--line:#dfe4ee;--indigo:#4338ca;--deep:#2e2796;--cyan:#22d3ee;--teal:#0f766e}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:76px;-webkit-text-size-adjust:100%}
+body{margin:0;background:#fff;color:var(--ink);font:17px/1.6 Jakarta,system-ui,"Segoe UI",sans-serif;overflow-x:clip}
+h1,h2,h3,p,ul,ol,dl,dd,figure{margin:0;padding:0}ul,ol{list-style:none}
+h1{font-size:clamp(36px,5.4vw,60px);line-height:1.06;font-weight:800;letter-spacing:-.035em;text-wrap:balance}
+h2{font-size:clamp(29px,3.7vw,44px);line-height:1.1;font-weight:800;letter-spacing:-.03em;text-wrap:balance}
+h3{font-size:19px;line-height:1.3;font-weight:700;letter-spacing:-.01em}
+h1,h2,h3{word-spacing:.07em}a{color:inherit}img{display:block;max-width:100%;height:auto}
+:focus-visible{outline:3px solid var(--cyan);outline-offset:3px;border-radius:6px}
+.band{padding:clamp(56px,7.5vw,104px) max(5vw,20px)}.in{max-width:1200px;margin:0 auto}
+.lead{font-size:clamp(17px,1.6vw,20px);max-width:62ch;margin-top:18px;color:var(--soft)}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:50px;padding:0 24px;border-radius:12px;font:700 16px/1 Jakarta,system-ui,sans-serif;text-decoration:none;border:0;cursor:pointer}
+/* üst */
+.top{position:sticky;top:0;z-index:9;background:var(--indigo);color:#fff;padding:0 max(5vw,20px)}
+.top .in{display:flex;align-items:center;gap:28px;height:64px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:19px;letter-spacing:-.02em;text-decoration:none;margin-right:auto}.logo img{width:32px;border-radius:8px;box-shadow:0 0 0 1.5px #ffffff59}
+.top nav{display:flex;gap:26px}.top nav a{text-decoration:none;font-size:15px;font-weight:600;padding:12px 0}.top nav a:hover{text-decoration:underline;text-underline-offset:5px}
+.top .btn{min-height:42px;padding:0 18px;font-size:15px;background:#fff;color:var(--indigo)}
+/* giriş */
+.hero{background:var(--indigo);color:#fff;padding:clamp(36px,5vw,72px) max(5vw,20px) 0;overflow:hidden}
+.hero .txt{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:28px 64px;align-items:end}
+.hero p{font-size:clamp(17px,1.5vw,19px);color:#e0e2ff}.act{display:flex;flex-wrap:wrap;gap:12px;margin-top:22px}
+.act .a{background:var(--cyan);color:#082f3a}.act .b{background:#ffffff1f;color:#fff}.act .b:hover{background:#ffffff33}.act .a:hover{background:#67e3f5}
+.scene{position:relative;margin-top:clamp(32px,4.4vw,60px);padding-top:4px}
+.shot{border-radius:14px;overflow:hidden;background:#fff;box-shadow:0 0 0 1px #0f172a1f,0 30px 60px -18px #0f172a73}
+.hero .shot{border-radius:14px 14px 0 0;height:clamp(300px,45vw,560px)}.hero .shot img{width:100%}
+.hero .tel{position:absolute;right:-14px;bottom:0;width:clamp(120px,18vw,226px);height:clamp(210px,33vw,420px);border:8px solid #0b1020;border-bottom:0;border-radius:30px 30px 0 0;overflow:hidden;box-shadow:0 20px 50px #0f172a8c}
+/* ekranlar */
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:32px 0 26px}
+.tabs button{min-height:46px;padding:0 18px;border-radius:11px;border:1.5px solid var(--line);background:#fff;color:var(--ink);font:600 15.5px/1 Jakarta,system-ui,sans-serif;cursor:pointer}
+.tabs button:hover{border-color:var(--indigo)}.tabs button[aria-selected=true]{background:var(--indigo);border-color:var(--indigo);color:#fff}
+.pane{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.35fr);gap:44px;align-items:center}.pane[hidden]{display:none}
+.pane h3{font-size:clamp(22px,2.2vw,27px);line-height:1.2;font-weight:800;letter-spacing:-.02em}.pane p{margin-top:12px;color:var(--soft)}
+.pane li{padding:11px 0;border-top:1px solid var(--line);font-size:16px}.pane ul{margin-top:18px}
+/* özellikler */
+.grey{background:#f2f4fa}
+.feat{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 44px;margin-top:40px}
+.feat li{border-top:2px solid var(--ink);padding:18px 0 34px}.feat p{color:var(--soft);font-size:16px;margin-top:6px}
+/* posta */
+.mail{background:var(--teal);color:#fff}.mail .lead,.mail dd{color:#d5f3ee}
+.duo{position:relative;margin:40px 0 44px;padding-right:9%}.duo .tel{position:absolute;right:0;bottom:-26px;width:21%;border:7px solid #0b1020;border-radius:30px;overflow:hidden;box-shadow:0 24px 50px #0f172a80}
+.dl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:28px 36px}.dl dt{font-weight:700;font-size:18px}.dl dd{font-size:16px;margin-top:4px}
+/* IP */
+.ip{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:56px;align-items:center}
+.flow{display:grid;grid-template-columns:minmax(0,1fr) 44px minmax(0,1.2fr);align-items:center;background:#f2f4fa;border-radius:20px;padding:clamp(20px,3vw,36px)}
+.flow .who{display:grid;gap:10px}.flow .who span,.flow .pool li{display:block;background:#fff;border-radius:10px;padding:12px 14px;font-weight:600;font-size:15px;box-shadow:0 0 0 1px var(--line)}
+.flow .arr{height:3px;background:var(--indigo);margin:0 8px;position:relative}.flow .arr:after{content:"";position:absolute;right:-2px;top:-5px;border:6.5px solid transparent;border-left:10px solid var(--indigo);border-right:0}
+.flow .name{background:var(--indigo);color:#fff;border-radius:12px 12px 0 0;padding:13px 16px;font-weight:700;font-size:16px;overflow-wrap:anywhere}
+.flow .pool{display:grid;gap:8px;background:#dfe2fb;border-radius:0 0 12px 12px;padding:12px}.flow .pool li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 10px}.flow .pool small{font-size:13.5px;font-weight:700;color:var(--teal)}
+.flow .pool .out{background:#fff1f0;color:#7f1d1d;box-shadow:0 0 0 1px #f3b9b4}.flow .pool .out b{text-decoration:line-through}.flow .pool .out small{color:#b42318}.flow b{font-weight:600}
+.flow figcaption{grid-column:1/-1;margin-top:18px;font-size:15px;color:var(--soft)}
+/* müşteri */
+.sell{background:var(--ink);color:#fff}.sell .lead{color:#b9c4d8}
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:44px}.steps li{position:relative;padding:28px 28px 0 0;border-top:3px solid #3b4a68}
+.steps li:before{content:"";position:absolute;top:-9.5px;left:0;width:16px;height:16px;border-radius:50%;background:var(--cyan)}.steps p,.roles p{color:#b9c4d8;font-size:16px;margin-top:6px}
+.roles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 44px;margin-top:56px}.roles li{border-top:1px solid #3b4a68;padding-top:18px}
+/* güvenlik */
+.sec{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:32px 72px}.sec li{display:grid;grid-template-columns:minmax(0,12em) minmax(0,1fr);gap:4px 24px;padding:16px 0;border-top:1px solid var(--line)}.sec li p{color:var(--soft);font-size:16px}
+/* kurulum */
+.inst{background:var(--indigo);color:#fff}.inst .lead{color:#e0e2ff}
+.cmd{display:flex;align-items:stretch;margin-top:32px;background:#1c1763;border-radius:14px;overflow:hidden}
+.cmd pre{margin:0;flex:1;padding:22px 24px;overflow-x:auto;font:15.5px/1.7 ui-monospace,SFMono-Regular,Menlo,Consolas,"DejaVu Sans Mono",monospace;white-space:pre-wrap;overflow-wrap:anywhere}.cmd span{display:inline-block}.cmd mark{background:none;color:var(--cyan)}
+.cmd button{border-radius:0;background:var(--cyan);color:#082f3a;min-width:120px;min-height:54px}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px 44px;margin-top:36px}.three p{color:#e0e2ff;font-size:16px;margin-top:4px}
+/* sorular */
+details{border-top:1px solid var(--line)}details:last-of-type{border-bottom:1px solid var(--line)}summary{cursor:pointer;padding:19px 40px 19px 0;font-weight:700;font-size:18px;list-style:none;position:relative}summary::-webkit-details-marker{display:none}
+summary:after{content:"+";position:absolute;right:6px;top:12px;font-size:26px;font-weight:500;color:var(--indigo)}details[open] summary:after{content:"–"}details p{padding:0 40px 22px 0;color:var(--soft);max-width:72ch}
+.faq{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:32px 72px}
+footer{background:var(--ink);color:#b9c4d8;padding:36px max(5vw,20px);font-size:15px}footer .in{display:flex;flex-wrap:wrap;gap:12px 32px;align-items:center}footer .logo{color:#fff}footer a:not(.logo){padding:10px 0}footer small{flex-basis:100%;font-size:14px}
+@media(max-width:940px){.top nav{display:none}.hero .txt,.ip,.sec,.faq{grid-template-columns:minmax(0,1fr)}.pane{grid-template-columns:minmax(0,1fr);gap:24px}.pane .shot{order:-1}.feat,.dl{grid-template-columns:repeat(2,minmax(0,1fr))}.steps{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:36px}}
+@media(max-width:620px){body{font-size:16px}.feat,.dl,.roles,.three,.steps{grid-template-columns:minmax(0,1fr)}.feat li{padding-bottom:24px}.roles{gap:24px}
+.steps{border-left:3px solid #3b4a68;margin-left:8px;row-gap:26px}.steps li{border:0;padding:0 0 0 24px}.steps li:before{left:-9.5px;top:5px}
+/* telefonda ekran görüntüsünün yan menüsü kırpılır, içerik okunur kalır */
+.crop{height:330px}.crop img{max-width:none;width:215%;margin-left:-41%}.duo{padding-right:0;margin-bottom:36px}.duo .shot{display:none}.duo .tel{position:static;width:min(270px,82%);margin:0 auto}
+.hero .shot{height:330px}.hero .shot img{max-width:none;width:215%;margin-left:-41%}.hero .tel{display:none}.act .btn{flex:1 1 100%}
+.flow{grid-template-columns:minmax(0,1fr)}.flow .arr{width:3px;height:26px;margin:10px auto 14px}.flow .arr:after{right:-5px;top:auto;bottom:-6px;border:6.5px solid transparent;border-top:10px solid var(--indigo);border-bottom:0}
+.sec li{grid-template-columns:minmax(0,1fr)}.cmd{flex-direction:column}.cmd pre{padding:18px;font-size:14px}.tabs{gap:7px}.tabs button{padding:0 14px;font-size:15px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header class="top"><div class="in">
+  <a class="logo" href="#ust"><img src="favicon.svg" alt="" width="32" height="32">HostPanel</a>
+  <nav aria-label="Bölümler"><a href="#ekranlar">Ekranlar</a><a href="#ozellikler">Özellikler</a><a href="#eposta">E-posta</a><a href="#musteri">Müşteriler</a><a href="#guvenlik">Güvenlik</a><a href="#sorular">Sorular</a></nav>
+  <a class="btn" href="#kurulum">Kur</a>
+</div></header>
+<main id="ust">
+<section class="hero"><div class="in">
+  <div class="txt">
+    <h1>Sitelerin, postan ve müşterilerin tek panelde</h1>
+    <div><p>HostPanel, kendi sunucunda çalışan açık kaynak bir hosting kontrol paneli. Boş bir Ubuntu ya da Debian sunucuya tek komutla kurulur.</p>
+    <div class="act"><a class="btn a" href="#kurulum">Kurulum komutu</a><a class="btn b" href="https://github.com/mertkulatr/hostpanel">GitHub'da incele</a></div></div>
+  </div>
+  <div class="scene"><div class="shot"><img src="img/panel.webp" width="1800" height="1337" alt="HostPanel genel bakış sayfası: işlemci, bellek ve disk kullanımı, siteler ve servislerin durumu" fetchpriority="high"></div>
+  <div class="tel"><img src="img/postam.webp" width="780" height="1600" alt="Webmailin telefondaki görünümü"></div></div>
+</div></section>
+
+<section class="band" id="ekranlar"><div class="in">
+  <h2>Sunucunda ne oluyor, bir bakışta gör</h2>
+  <p class="lead">Aşağıdakiler panelin gerçek ekranları. Görünen firma, alan adı ve sayılar örnektir.</p>
+  <div class="tabs" role="tablist" aria-label="Panel ekranları"></div>
+  <div id="panes">
+    <article class="pane" data-t="Görev yöneticisi"><div><h3>Hangi site ne kadar tüketiyor?</h3><ul><li>Site site işlemci, veritabanı, bellek, trafik ve depolama</li><li>Canlı ölçüm, 24 saatlik ve 7 günlük geçmiş</li><li>Sınır aşılınca e-posta uyarısı</li></ul></div><div class="shot crop"><img src="img/gorev.webp" width="1800" height="1125" loading="lazy" alt="Görev yöneticisi: her site için işlemci, bellek ve trafik tablosu"></div></article>
+    <article class="pane" data-t="Güvenlik duvarı"><div><h3>Aşırı isteği fark eder, önlemini alır</h3><ul><li>Aşırı istek gönderen adresleri otomatik engeller</li><li>Yalnızca hedef alınan siteye tarayıcı doğrulaması koyar</li><li>Saldırı bitince kendiliğinden normale döner</li></ul></div><div class="shot crop"><img src="img/duvar.webp" width="1800" height="1125" loading="lazy" alt="Güvenlik duvarı: anlık istek sayısı, engellenen adresler ve koruma modu"></div></article>
+    <article class="pane" data-t="SSL"><div><h3>Ücretsiz sertifika tek tıkla, ücretlisi de olur</h3><ul><li>Let's Encrypt sertifikası alınır ve kendiliğinden yenilenir</li><li>Başka firmadan aldığın sertifikayı ZIP, CRT, PFX ya da P7B olarak yükle</li><li>Hatalı dosya çalışan siteyi etkilemez</li></ul></div><div class="shot crop"><img src="img/ssl.webp" width="1800" height="1125" loading="lazy" alt="Bir sitenin SSL sayfası: kurulu sertifika ve sertifika talebi"></div></article>
+    <article class="pane" data-t="Sunucu aktarımı"><div><h3>Sunucu değiştirirken hepsini birlikte taşı</h3><ul><li>Site, veritabanı, e-posta ve müşteri hesabı birlikte gelir</li><li>Eski sunucuda hiçbir şey silinmez</li><li>DNS'i izler, kayıt dönünce site devreye girer</li></ul></div><div class="shot crop"><img src="img/aktar.webp" width="1800" height="1125" loading="lazy" alt="Sunucu aktarımı: başka sunucudan alınacak siteler ve e-posta alan adları"></div></article>
+    <article class="pane" data-t="Log arşivi"><div><h3>Kayıt sonradan değiştirilirse belli olur</h3><ul><li>Her günün özeti bir önceki güne zincirlenir</li><li>TÜBİTAK Kamu SM zaman damgası desteği, kendi hesabınla</li><li>5651 için kayıt saklama ve arama desteği</li></ul></div><div class="shot crop"><img src="img/log.webp" width="1800" height="1125" loading="lazy" alt="İmzalı log arşivi: arşiv durumu, saklama süresi ve zaman damgası ayarları"></div></article>
+  </div>
+</div></section>
+
+<section class="band grey" id="ozellikler"><div class="in">
+  <h2>Bir siteyi yayında tutmak için gerekenler</h2>
+  <ul class="feat">
+    <li><h3>PHP 8.1 – 8.4</h3><p>Her sitenin sürümü ayrı seçilir. Siteler kendi kullanıcısıyla, birbirinden ayrı çalışır.</p></li>
+    <li><h3>Dosya yöneticisi ve FTP</h3><p>Sürükle bırak yükleme, kod editörü, zip açma. FTP hesapları kendi klasörüne kilitlidir.</p></li>
+    <li><h3>Veritabanları</h3><p>MariaDB, içe ve dışa aktarma. phpMyAdmin yalnızca panel oturumuyla açılır.</p></li>
+    <li><h3>Yedekler</h3><p>Her gece otomatik yedek. SFTP ya da S3 uyumlu depolamaya ikinci kopya.</p></li>
+    <li><h3>WordPress</h3><p>Tek tıkla kurulum. Siteyi deneme adresine veritabanıyla birlikte kopyalama.</p></li>
+    <li><h3>İstatistik ve loglar</h3><p>İstek, ziyaretçi, trafik ve hata oranı; en çok açılan sayfalar ve 404'ler.</p></li>
+    <li><h3>Alan adları</h3><p>Ek adlar, yönlendirme, DNS denetimi. Panelin kendi adresi de ayarlardan değişir.</p></li>
+    <li><h3>Bildirimler</h3><p>Biten SSL, dolan disk, duran servis ve başarısız yedek için e-posta gelir.</p></li>
+    <li><h3>Tek tıkla güncelleme</h3><p>Önce yedek alır, sonra sağlık denetimi yapar. Sorun çıkarsa eski sürüme döner.</p></li>
+  </ul>
+</div></section>
+
+<section class="band mail" id="eposta"><div class="in">
+  <h2>Kendi e-posta sunucun ve kendi webmailin</h2>
+  <p class="lead">E-posta sistemi panelden kurulur. Webmail, HostPanel için yazıldı; bilgisayarda da telefonda da tarayıcıdan çalışır.</p>
+  <div class="duo"><div class="shot"><img src="img/posta.webp" width="1800" height="1125" loading="lazy" alt="Webmail: klasörler, ileti listesi ve açık bir ileti"></div><div class="tel"><img src="img/postam.webp" width="780" height="1600" loading="lazy" alt="Webmailin telefondaki görünümü"></div></div>
+  <dl class="dl">
+    <div><dt>Hepsi bir arada</dt><dd>E-posta, takvim, kişiler, görevler ve notlar.</dd></div>
+    <div><dt>Gönderimde kontrol</dt><dd>Geri al, planlı gönderim, imzalar, otomatik yanıt ve kurallar.</dd></div>
+    <div><dt>Hesap güvenliği</dt><dd>İki adımlı giriş, yedek adres ve açık oturumların takibi.</dd></div>
+    <div><dt>Eski postanı getir</dt><dd>Başka sunucudaki kutunu iletileriyle birlikte taşı.</dd></div>
+  </dl>
+</div></section>
+
+<section class="band"><div class="in ip">
+  <div><h2>Bir IP kara listeye girerse posta temiz olandan çıkar</h2>
+  <p class="lead">Web ve posta için ayrı IP kullanabilir, postaya birden çok IP tanımlayabilirsin. IP'ler yarım saatte bir beş kara listede denetlenir. Listeye giren devreden çıkar, sana bildirim gelir.</p></div>
+  <figure class="flow"><div class="who"><span>firma-a.com</span><span>firma-b.com</span><span>firma-c.com</span></div><div class="arr" aria-hidden="true"></div>
+  <div><div class="name">posta.ornek.com</div><ul class="pool"><li><b>203.0.113.10</b><small>gönderiyor</small></li><li><b>203.0.113.11</b><small>gönderiyor</small></li><li class="out"><b>203.0.113.12</b><small>kara listede, devre dışı</small></li></ul></div>
+  <figcaption>Müşterinin DNS'inde IP değil, sunucunun adı yazar. IP'ler değişse de onun kayıtları aynı kalır.</figcaption></figure>
+</div></section>
+
+<section class="band sell" id="musteri"><div class="in">
+  <h2>Hosting satıyorsan hesabı panel açsın</h2>
+  <p class="lead">HostPanel, açık kaynak faturalama yazılımı Paymenter ile birlikte çalışır. Kendi siten için de bir API'si var.</p>
+  <ol class="steps">
+    <li><h3>Müşteri öder</h3><p>Satış, sepet ve fatura Paymenter tarafındadır.</p></li>
+    <li><h3>Hesap açılır</h3><p>Site ve e-posta pakete göre hazırlanır.</p></li>
+    <li><h3>DNS bilgisi gider</h3><p>Girmesi gereken kayıtlar müşteriye iletilir.</p></li>
+    <li><h3>Tek tıkla girer</h3><p>Müşteri şifre yazmadan kendi paneline geçer.</p></li>
+  </ol>
+  <ul class="roles">
+    <li><h3>Yönetici</h3><p>Bütün sunucuyu, paketleri ve hesapları yönetir.</p></li>
+    <li><h3>Bayi</h3><p>Kendi müşterilerini açar, payını onlara dağıtır.</p></li>
+    <li><h3>Müşteri</h3><p>Yalnızca kendi sitelerini, veritabanlarını ve postasını görür.</p></li>
+  </ul>
+</div></section>
+
+<section class="band" id="guvenlik"><div class="in sec">
+  <div><h2>Güvenlik sonradan eklenmedi</h2><p class="lead">Panelin web tarafı yetkisiz bir kullanıcıyla çalışır. Sunucuya dokunan her işlem ayrı bir serviste denetlenir.</p></div>
+  <ul>
+    <li><h3>Giriş</h3><p>Zorunlu iki adımlı doğrulama, güvenlik anahtarı desteği ve deneme kilidi.</p></li>
+    <li><h3>Ayrı siteler</h3><p>Her sitenin kendi Linux kullanıcısı var; bir site ötekinin dosyasını okuyamaz.</p></li>
+    <li><h3>Güvenlik danışmanı</h3><p>Açık portları, SSH ayarlarını ve güncellemeleri tarar, nasıl düzelteceğini yazar.</p></li>
+    <li><h3>Saldırgan botlar</h3><p>Şifre deneyen ve gizli dosya arayan adresler fail2ban ile engellenir.</p></li>
+    <li><h3>İşlem kaydı</h3><p>Panelde kimin ne yaptığı kaydedilir, açık oturumlar uzaktan kapatılır.</p></li>
+  </ul>
+</div></section>
+
+<section class="band inst" id="kurulum"><div class="in">
+  <h2>Boş bir sunucu, tek komut</h2>
+  <p class="lead">Önce panelin alan adının A kaydını sunucuya yönlendir. Sonra iki örnek değeri kendininkiyle değiştirip komutu çalıştır.</p>
+  <div class="cmd"><pre id="komut">curl -fsSL https://raw.githubusercontent.com/mertkulatr/hostpanel/main/install.sh | <span>sudo bash -s --</span> <span>--domain <mark>panel.ornek.com</mark></span> <span>--email <mark>sen@ornek.com</mark></span></pre><button class="btn" id="kopya" type="button">Kopyala</button></div>
+  <div class="three">
+    <div><h3>Sunucu</h3><p>Temiz bir Ubuntu 22.04 veya 24.04. Debian 12 ve 13 de desteklenir.</p></div>
+    <div><h3>Kurulanlar</h3><p>nginx, MariaDB, PHP, certbot, fail2ban ve panel. SSL sertifikası da alınır.</p></div>
+    <div><h3>İlk giriş</h3><p>Yönetici şifresi ve doğrulama QR kodu kurulumun sonunda ekrana gelir.</p></div>
+  </div>
+</div></section>
+
+<section class="band" id="sorular"><div class="in faq">
+  <h2>Sık sorulanlar</h2>
+  <div>
+    <details open><summary>Ücretli mi?</summary><p>Hayır. HostPanel MIT lisanslıdır; ücretsiz kullanabilir, değiştirebilir ve ticari işinde çalıştırabilirsin. Sunucu ve alan adı ücretleri sana aittir.</p></details>
+    <details><summary>E-posta kurmak zorunda mıyım?</summary><p>Hayır. E-posta sonradan panelden kurulur. HostPanel'in kendi sistemini ya da mailcow'u seçebilirsin. Kendi sistemimiz yaklaşık 300 MB bellek kullanır.</p></details>
+    <details><summary>Dolu bir sunucuya kurabilir miyim?</summary><p>Önermiyoruz. Kurulum temiz bir sunucu için hazırlandı; başka bir web ya da posta yazılımı aynı portları kullanıyorsa çakışır.</p></details>
+    <details><summary>Başka bir HostPanel sunucusundan taşınabilir miyim?</summary><p>Evet. Sunucu aktarımı siteleri, veritabanlarını, e-postayı ve müşteri hesaplarını birlikte getirir. Eski sunucudaki veriler yerinde kalır.</p></details>
+    <details><summary>Hata bulursam ne yapmalıyım?</summary><p>GitHub'daki <a href="https://github.com/mertkulatr/hostpanel/issues">sorun listesine</a> yazabilirsin. Güncellemeler aynı yerden yayınlanır.</p></details>
+  </div>
+</div></section>
+</main>
+<footer><div class="in"><a class="logo" href="#ust"><img src="favicon.svg" alt="" width="32" height="32">HostPanel</a><a href="https://github.com/mertkulatr/hostpanel">GitHub</a><a href="https://github.com/mertkulatr/hostpanel/blob/main/LICENSE">MIT lisansı</a><a href="#kurulum">Kurulum</a><small>Bu sayfada çerez ve izleme kodu yok.</small></div></footer>
+<script>
+{
+  const P=[...document.querySelectorAll('.pane')],T=document.querySelector('.tabs');
+  const show=(n,f)=>P.forEach((p,i)=>{p.hidden=i!==n;const b=T.children[i];b.setAttribute('aria-selected',i===n);b.tabIndex=i===n?0:-1;if(i===n&&f)b.focus()});
+  P.forEach((p,i)=>{const b=document.createElement('button');b.type='button';b.id='sekme-'+i;p.id='ekran-'+i;b.textContent=p.dataset.t;b.setAttribute('role','tab');b.setAttribute('aria-controls',p.id);p.setAttribute('role','tabpanel');p.setAttribute('aria-labelledby',b.id);b.onclick=()=>show(i);T.append(b)});
+  T.onkeydown=e=>{const d={ArrowRight:1,ArrowLeft:-1}[e.key];if(!d)return;e.preventDefault();show((P.findIndex(p=>!p.hidden)+d+P.length)%P.length,1)};show(0);
+  const k=document.getElementById('kopya'),c=document.getElementById('komut');
+  k.onclick=async()=>{try{await navigator.clipboard.writeText(c.textContent);k.textContent='Kopyalandı'}catch{getSelection().selectAllChildren(c);k.textContent='Seçildi, Ctrl+C'}setTimeout(()=>k.textContent='Kopyala',2500)};
+}
+</script>
+</body>
+</html>
