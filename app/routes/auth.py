@@ -3,6 +3,7 @@ import json
 import re
 import secrets
 import sys
+import threading
 import time
 
 import pyotp
@@ -11,9 +12,10 @@ from fastapi.responses import PlainTextResponse, RedirectResponse
 
 from fastapi.responses import HTMLResponse
 
+import accounts as A
 import seckeys
 from core import (
-    COOKIE, DUMMY, audit, call, current, end_session, ip_of, need, open_session, ph, portal_url, q, redirect, render,
+    COOKIE, PANEL_DOMAIN, DUMMY, audit, call, current, end_session, ip_of, need, open_session, ph, portal_url, q, redirect, render,
     set_cookie, token_hash, _safe_next,
 )
 
@@ -103,7 +105,78 @@ def login_page(request: Request):
     if current(request):
         return redirect("/")
     return render(request, "login.html", next=_safe_next(request.query_params.get("next", "/")),
-                  keys=seckeys.available())
+                  keys=seckeys.available(), reset=can_reset())
+
+
+_mail_ok = [0.0, False]
+
+
+def can_reset():
+    """Şifre sıfırlama iletisi gönderilebiliyor mu (gönderen ayarlı mı); 60 sn önbellekli."""
+    if time.time() - _mail_ok[0] > 60:
+        try:
+            _mail_ok[1] = bool(call("account_mail", check=True)["ready"])
+        except (RuntimeError, OSError, KeyError):
+            _mail_ok[1] = False
+        _mail_ok[0] = time.time()
+    return _mail_ok[1]
+
+
+def _send_reset(accs):
+    for a in accs:
+        tok = A.reset_create(a)
+        if not tok:
+            continue
+        try:
+            call("account_mail", _timeout=90, to=a["email"], user=a["username"], url=f"https://{PANEL_DOMAIN}/login/reset#{tok}")
+        except (RuntimeError, OSError) as e:
+            print(f"sifre sifirlama iletisi gonderilemedi: {a['username']}: {e}", file=sys.stderr, flush=True)
+
+
+@router.get("/login/forgot")
+def forgot_page(request: Request):
+    return render(request, "login_reset.html", step="iste" if can_reset() else "kapali")
+
+
+@router.post("/login/forgot")
+def forgot(request: Request, who: str = Form("")):
+    """Hesap var mı yok mu belli olmasın: yanıt ve süresi her durumda aynıdır, ileti arkada gönderilir."""
+    ip = ip_of(request)
+    key = "f:" + ip
+    if locked(key):
+        return render(request, "login_reset.html", _status=429, step="iste", err="Çok fazla istek. 15 dakika sonra tekrar dene.")
+    fail(key)
+    if can_reset():
+        accs = A.reset_find(who)
+        audit(accs[0]["username"] if accs else "", request, "sifre_sifirlama_istegi", "" if accs else who.strip()[:64])
+        if accs:
+            threading.Thread(target=_send_reset, args=(accs,), daemon=True).start()
+    return render(request, "login_reset.html", step="gonderildi")
+
+
+@router.get("/login/reset")
+def reset_page(request: Request):
+    return render(request, "login_reset.html", step="yeni")
+
+
+@router.post("/login/reset")
+def reset_do(request: Request, token: str = Form(""), new: str = Form(""), new2: str = Form("")):
+    """Anahtar adres çubuğunun # kısmından gelir; sunucu kayıtlarına hiç yazılmaz."""
+    key = "r:" + ip_of(request)
+    if locked(key):
+        return render(request, "login_reset.html", _status=429, step="yeni", err="Çok fazla hatalı deneme. 15 dakika sonra tekrar dene.")
+    if new != new2:
+        return render(request, "login_reset.html", _status=400, step="yeni", token=token[:100], err="Yeni şifreler eşleşmiyor")
+    try:
+        acc = A.reset_use(token, new)
+    except A.AccountError as e:
+        if A.strong(new):
+            fail(key)
+        return render(request, "login_reset.html", _status=400, step="yeni", token=token[:100], err=str(e))
+    name = "u:" + acc["username"].lower()
+    q("DELETE FROM login_fail WHERE key IN (?, ?)", (name, name + "|" + ip_of(request)))
+    audit(acc["username"], request, "sifre_sifirlandi")
+    return redirect("/login", ok="Şifren değişti. Yeni şifrenle girebilirsin.")
 
 
 @router.post("/login")
@@ -118,6 +191,8 @@ def login(request: Request, username: str = Form(""), password: str = Form(""),
         return render(request, "login.html", _status=429, next=next,
                       err="Çok fazla hatalı deneme. 15 dakika sonra tekrar dene.")
     row = q("SELECT * FROM admins WHERE username = ?", (uname,), one=True)
+    if row is None and uname != uname.lower():   # telefon klavyesi ilk harfi büyütür; müşteri adları hep küçük harftir
+        row = q("SELECT * FROM admins WHERE username = ? AND role IN ('customer','reseller')", (uname.lower(),), one=True)
     ok = False
     try:
         ph.verify(row["pw_hash"] if row else DUMMY, password)
@@ -155,7 +230,7 @@ def login(request: Request, username: str = Form(""), password: str = Form(""),
         fail(ki)
         audit(uname, request, "login:HATA")
         print(f"hostpanel login failed ip={ip} user={uname!r}", file=sys.stderr, flush=True)
-        return render(request, "login.html", _status=401, next=next, err="Giriş bilgileri hatalı.")
+        return render(request, "login.html", _status=401, next=next, reset=can_reset(), err="Giriş bilgileri hatalı.")
     if ph.check_needs_rehash(row["pw_hash"]):
         q("UPDATE admins SET pw_hash = ? WHERE id = ?", (ph.hash(password), row["id"]))
     if key_step:

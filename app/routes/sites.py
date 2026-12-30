@@ -47,14 +47,15 @@ def sites_page(request: Request):
         sites = A.visible(u, "site", call("site_list"))
         versions = call("php_versions")
         info = call("server_info")
+        health = call("health_get")
     except (RuntimeError, OSError) as e:
-        return render(request, "sites.html", u, sites=[], versions=[], info={},
+        return render(request, "sites.html", u, sites=[], versions=[], info={}, health={},
                       err=f"Helper hatası: {e}")
     # tek siteli normal müşteri doğrudan sitesinin yönetimine gider (E-posta'daki gibi)
     if u["role"] == "customer" and len(sites) == 1 and "err" not in request.query_params:
         return RedirectResponse(f"/sites/{sites[0]['domain']}", status_code=303)
     pkg = A.summary(A.get(u["admin_id"])) if not A.is_admin(u) else None
-    return render(request, "sites.html", u, sites=sites, versions=versions, info=info, pkg=pkg)
+    return render(request, "sites.html", u, sites=sites, versions=versions, info=info, pkg=pkg, health=health)
 
 
 @router.post("/sites")
@@ -67,10 +68,10 @@ def site_create(request: Request, csrf: str = Form(""), domain: str = Form(""),
         if A.is_admin(u):
             call("site_create", domain=d, php=php)
             A.q("DELETE FROM owned WHERE kind = 'site' AND name = ?", (d,))   # eski bir sahiplik kaydı bu siteye geçmesin
-            if quota_mb.strip().isdigit() and int(quota_mb):
+            if quota_mb.strip().isdecimal() and int(quota_mb):
                 call("site_quota_set", domain=d, quota_mb=int(quota_mb))
         else:
-            A.add_site(u, A.get(u["admin_id"]), d, php, int(quota_mb) if quota_mb.strip().isdigit() else 0)
+            A.add_site(u, A.get(u["admin_id"]), d, php, int(quota_mb) if quota_mb.strip().isdecimal() else 0)
         audit(u["username"], request, "site_create", d)
     except (A.AccountError, RuntimeError, OSError) as e:
         audit(u["username"], request, "site_create:HATA", f"{d} {e}")
@@ -98,7 +99,24 @@ def site_overview(request: Request, domain: str):
         dns = call("dns_check", domain=d)
     except (RuntimeError, OSError):
         dns = None
-    return site_or_back(request, u, d, "overview", dns=dns)
+    try:
+        hl = call("health_get", domain=d)
+    except (RuntimeError, OSError):
+        hl = None
+    return site_or_back(request, u, d, "overview", dns=dns, hl=hl)
+
+
+@router.post("/sites/{domain}/health")
+def site_health(request: Request, domain: str, csrf: str = Form("")):
+    need(request, csrf)
+    d = chk(domain)
+    try:
+        r = call("health_check", domain=d)
+    except (RuntimeError, OSError) as e:
+        return redirect(f"/sites/{d}", err=str(e))
+    if r["ok"]:
+        return redirect(f"/sites/{d}", ok=f"Site açılıyor: HTTP {r['code']}, {r['ms']} ms")
+    return redirect(f"/sites/{d}", err=f"Site açılmıyor: {r['why']}")
 
 
 @router.post("/sites/{domain}/quota")
@@ -106,7 +124,7 @@ def site_quota(request: Request, domain: str, csrf: str = Form(""), quota_mb: st
     u = need(request, csrf)
     d = chk(domain)
     try:
-        A.set_resource(u, "site", d, int(quota_mb) if quota_mb.strip().isdigit() else 0)
+        A.set_resource(u, "site", d, int(quota_mb) if quota_mb.strip().isdecimal() else 0)
         audit(u["username"], request, "site_quota", f"{d} {quota_mb} MB")
     except (A.AccountError, RuntimeError, OSError) as e:
         return redirect(f"/sites/{d}", err=str(e))

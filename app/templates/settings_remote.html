@@ -94,8 +94,8 @@
   <div class="card-h"><h3>{{ icon("archive") }} Uzaktaki yedekler</h3>{% if listing %}<span class="count">{{ listing.files|length }}</span>{% endif %}</div>
   {% if lerr %}<div class="alert err">{{ icon("alert") }}<span>{{ lerr }}</span></div>
   {% elif listing.files %}
-  <input class="filter mb" placeholder="Filtrele..." data-filter="#remote-files">
-  <div class="table-wrap"><table class="table compact" id="remote-files"><thead><tr><th>Dosya</th><th class="r">Boyut</th><th>Tarih</th><th></th></tr></thead><tbody>
+  <input class="filter mb" placeholder="Filtrele..." data-filter="#remote-files" aria-label="Dosyalarda ara">
+  <div class="table-wrap"><table class="table compact" id="remote-files"><thead><tr><th>Dosya</th><th class="r">Boyut</th><th>Tarih</th><th><span class="sr">İşlemler</span></th></tr></thead><tbody>
   {% for f in listing.files %}<tr><td class="mono sm">{{ f.path }}</td><td class="r nowrap">{{ f.size|size }}</td><td class="nowrap muted sm">{{ f.time|replace("T", " ") }}</td>
     <td class="r"><form method="post" action="/settings/remote/fetch" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="path" value="{{ f.path }}">
       <button class="btn xs" title="Sunucuya indir; sonra sitenin Yedekler sekmesinden geri yüklenebilir">{{ icon("download") }} Sunucuya indir</button></form></td></tr>{% endfor %}

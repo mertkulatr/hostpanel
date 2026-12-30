@@ -180,6 +180,19 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.30.0 (2026-12-30) — site erişim denetimi, hızlı arama, şifre sıfırlama ve genel denetim
+- **Site erişim denetimi:** her site 5 dakikada bir sunucunun içinden açılır. Son 24 saatin açılma oranı, yanıt süresi ve kesintileri site sayfasında görünür.
+  Site 15 dakika boyunca açılmazsa (yanıt yok ya da 5xx) yöneticiye, istenirse müşteriye de haber verilir; düzelince kesinti süresiyle birlikte yeniden yazılır.
+  Bildirimler: Ayarlar > Bildirimler (yöneticide açık, müşteride kapalı başlar)
+- **Hızlı arama (Ctrl+K):** site, e-posta alan adı, müşteri ve panel sayfaları tek kutudan bulunur; "ornek yedek" yazınca doğrudan o sitenin yedeklerine gider. Herkes yalnızca görebildiğini bulur
+- **Şifremi unuttum:** müşteri ve bayiler e-postayla yeni şifre belirler (30 dakikalık, tek kullanımlık bağlantı). Bildirim göndereni ayarlı değilse görünmez; yönetici hesapları kapsam dışıdır
+- **2FA:** müşteri ve bayi kendi 2FA'sını şifre ve kodla kapatabilir; telefonunu kaybeden müşterinin 2FA'sını yönetici ya da bayisi kapatabilir
+- Askıya alınan sitenin zamanlanmış görevleri ve süren işlemleri de durur, askı kalkınca görevler geri gelir
+- Bayi, posta kutusu sayısını 0 yazarak payını aşamaz
+- Ana sayfa ve Güvenlik sayfası bir saniyeden fazla daha hızlı açılır (engel listeleri doğrudan fail2ban'dan okunur)
+- Giriş kutularında telefon klavyesi ilk harfi büyütmez; müşteri kullanıcı adı büyük harfle yazılsa da girilir
+- Erişilebilirlik: bütün ekranlar masaüstü ve telefonda, açık ve koyu temada tarandı. Metin kontrastı, düğme ve alan adları, sayfa başlıkları, azaltılmış hareket ayarı ve Esc ile menü kapatma düzeltildi
+
 ### 2.29.1 (2026-12-30) — gezilebilir demo ve telefon görünümü
 - Tanıtım sitesine gezilebilir demo eklendi: [host-panel.tr/demo](https://host-panel.tr/demo/). Panelin gerçek sayfaları örnek verilerle düz HTML olarak üretilir, arkasında çalışan bir program yoktur. Yeniden üretmek için: `/opt/hostpanel/venv/bin/python tools/demo/uret.py HEDEF`
 - Telefonda müşteri ana sayfası, güvenlik duvarı, iş ayrıntısı ve sunucu aktarımı sayfaları artık yana taşmıyor

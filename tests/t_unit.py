@@ -276,6 +276,35 @@ def helper_tests():
     (hp_backup.NGINX_LOGS / "bos.com.access.log").touch()
     check("bos kayit icin arsiv acilmaz", hp_backup.retire_logs("bos.com") == 1 and not list((hp_backup.BACKUP_DIR / "_deleted").glob("bos*")))
 
+    # ---- site erişim denetimi: üç denetimden önce uyarı yok, düzelince bir kez ----
+    import hp_cron
+    import hp_health as HH
+    HH.FILE = TMP / "health.json"
+    told, keep_n = [], (hp_notify.alert, hp_notify.owner_emails, hp_notify.send_to)
+    hp_notify.alert = lambda kind, key, subject, body, every=0: told.append((key, body))
+    hp_notify.owner_emails = lambda *a: ["sahip@ornek.example"]
+    hp_notify.send_to = lambda kind, to, subject, body, footer="": told.append((to[0], subject))
+    st, t0 = {"domain": "saglik.com", "user": "u", "created": 1000}, 2_000_000_000
+    for i, code in enumerate((200, 500, 502, 404, 500, 0)):
+        HH.record(st, code, 40, t0 + i * 300)
+    check("arada duzelen ya da ikiden az hata bildirilmez", not told, told)
+    HH.record(st, 500, 40, t0 + 1800)
+    check("ucuncu hatada yonetici ve sahibi bir kez uyarilir", [x[0] for x in told] == ["site:kapali:saglik.com", "sahip@ornek.example"], told)
+    v = HH.view(HH._read()["saglik.com"])
+    check("ozet: kesintinin basi ilk hata, oran dogru", v["firm"] and v["down"] == t0 + 1200 and v["n"] == 7 and v["up"] == 28.6, v)
+    HH.record(st, 500, 40, t0 + 2100)
+    check("suren kesinti yeniden yazilmaz", len(told) == 2, told)
+    HH.record(st, 200, 40, t0 + 2400)
+    check("duzelince suresiyle bir kez bildirilir", len(told) == 4 and "20 dakika" in told[2][1] and HH._read()["saglik.com"]["down"] == 0, told[2:])
+    HH.record(st, 200, 40, t0 + 90000)
+    check("bir gunden eski sonuclar atilir", len(HH._read()["saglik.com"]["h"]) == 1)
+    HH.record({**st, "created": t0 + 90100}, 200, 40, t0 + 90200)
+    check("yeniden acilan sitede eski sahibin gecmisi gorunmez", len(HH._read()["saglik.com"]["h"]) == 1)
+    hp_notify.alert, hp_notify.owner_emails, hp_notify.send_to = keep_n
+    check("yeni olay: yoneticide acik, musteride kapali baslar", hp_notify.DEFAULTS["events"]["site"] and not hp_notify.DEFAULTS["customer"]["events"]["site"])
+    st = {"domain": "x.com", "user": "u", "cron": [{"schedule": "@daily", "command": "php is.php", "enabled": True}]}
+    check("askidaki sitenin gorevleri yazilmaz, askisi kalkinca doner", "is.php" not in hp_cron.render({**st, "suspended": True}) and "@daily php is.php" in hp_cron.render(st))
+
     # ---- gizli dosya kuralı uzantı ve PHP kurallarından önce gelir ----
     for st in ({"web": {"cache": True}}, {"web": {"cache": False}}):
         v = hp_sites.render_site({"domain": D, **st})
@@ -337,6 +366,44 @@ def panel_tests():
     check("sahipsiz sitede hak denetlenmez", A.limits("kimsesiz.invalid") == [])
     lim = [(x["max"], len(x["sites"])) for x in A.limits("mus.invalid", "max_ftp")]
     check("FTP hakki: musteride sinirsiz, bayinin toplami yine gecerli", lim == [(6, 2)], lim)
+
+    # ---- kutu hakkı 0 yapılarak bayinin payı boşaltılamaz ----
+    A.add_maildomain(root, b3, "bay.invalid", 100, 3)
+    state["doms"].append("bay.invalid")
+    calls.clear()
+    e = raises(A.AccountError, A.set_resource, b3, "maildomain", "bay.invalid", 100, 0)
+    check("kutu hakki 0 olamaz, sunucuya da gitmez", "1-1000" in e and not calls and A.allocated(b3["id"])["boxes"] == 4, (e, calls, A.allocated(b3["id"])))
+    A.set_resource(b3, "maildomain", "bay.invalid", 100, 2)
+    check("kutu hakki duserse pay da duser", A.allocated(b3["id"])["boxes"] == 3)
+
+    # ---- şifremi unuttum ----
+    u1 = mk("unutan", email="unutan@ornek.example")
+    mk("ayniposta", email="unutan@ornek.example"), mk("postasiz")
+    q("UPDATE admins SET email='kok@ornek.example' WHERE username='kok'")
+    names = lambda x: [a["username"] for a in A.reset_find(x)]  # noqa: E731
+    check("ada ve e-postaya gore bulunur", names(" Unutan ") == ["unutan"] and names("UNUTAN@ornek.example") == ["unutan", "ayniposta"])
+    check("yonetici, e-postasi olmayan ve bos istek bulunmaz", not names("kok") and not names("kok@ornek.example") and not names("postasiz") and not names(" "))
+    tok = A.reset_create(u1)
+    check("zayif sifre baglantiyi harcamaz", "12 karakter" in raises(A.AccountError, A.reset_use, tok, "kisa") and A.reset_use(tok, "YeniSifre123456")["id"] == u1["id"])
+    check("baglanti ikinci kez calismaz", "geçersiz" in raises(A.AccountError, A.reset_use, tok, "BaskaSifre123456"))
+    toks = [A.reset_create(u1) for _ in range(4)]
+    check("hesap basina saatte uc istek", all(toks[:3]) and toks[3] is None, toks)
+    q("UPDATE pw_reset SET expires = 1")
+    check("suresi dolan baglanti calismaz", raises(A.AccountError, A.reset_use, toks[0], "BaskaSifre123456"))
+    q("DELETE FROM pw_reset")
+    toks = [A.reset_create(u1) for _ in range(2)]
+    r = together(*[lambda t=t: A.reset_use(t, "YarisSifre123456") for t in (toks[0], toks[0])])
+    check("ayni baglanti ayni anda iki kez kullanilamaz", sum(isinstance(x, A.AccountError) for x in r) == 1, r)
+    check("sifre degisince oteki baglantilar da olur", raises(A.AccountError, A.reset_use, toks[1], "BaskaSifre123456"))
+
+    # ---- 2FA sıfırlama ----
+    q("UPDATE admins SET totp_on=1, totp_secret='ESKI', recovery='[]' WHERE id=?", (u1["id"],))
+    check("baskasinin musterisinin 2FA'si kapatilamaz", raises(A.AccountError, A.reset_2fa, b3, A.get(u1["id"])))
+    A.reset_2fa(root, A.get(u1["id"]))
+    x = A.get(u1["id"])
+    check("2FA kapandi, eski anahtar ve kodlar gecersiz", not x["totp_on"] and x["totp_secret"] != "ESKI" and x["recovery"] is None)
+    A.totp_off(root["id"])
+    check("yoneticinin 2FA'si kapanmaz", A.get(root["id"])["totp_on"] == 1)
 
     # ---- bayi askısı: ayrıca askıya alınmış müşteri açılmaz ----
     b2 = mk("bayi2", role_="reseller", disk_mb=1000, max_sites=5, max_mailboxes=5)

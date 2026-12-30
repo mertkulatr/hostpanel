@@ -30,7 +30,7 @@ def render(st):
     lines = ["# hostpanel tarafindan yonetilir - elle duzenleme",
              'MAILTO=""', "SHELL=/bin/sh", f"HOME=/var/www/{st['domain']}",
              "PATH=/usr/local/bin:/usr/bin:/bin", ""]
-    for j in st["cron"]:
+    for j in ([] if st.get("suspended") else st["cron"]):   # askıdaki sitenin görevleri de durur, askı kalkınca geri gelir
         line = f"{j['schedule']} {j['command']}"
         lines.append(line if j.get("enabled", True) else "#DISABLED " + line)
     return "\n".join(lines) + "\n"

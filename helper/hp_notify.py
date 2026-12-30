@@ -38,6 +38,7 @@ HOST_RE = re.compile(r"[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?")
 EVENTS = {
     "ssl": "SSL sertifikası 14 günden az kaldığında",
     "disk": "Disk alanı azaldığında",
+    "site": "Bir site art arda üç denetimde (15 dakika) açılmadığında ve düzeldiğinde",
     "service": "Bir servis durduğunda",
     "usage": "Bir alan adı ya da sunucu CPU, bellek veya ağ sınırını aştığında (sınırlar Görev yöneticisi sayfasında)",
     "memory": "Ana makine (VMware) sunucunun belleğinin önemli bir kısmını geri aldığında",
@@ -54,6 +55,7 @@ CUSTOMER_EVENTS = {
     "ssl": "SSL sertifikasının süresi dolmak üzereyken",
     "quota": "Sitenin disk kotası dolmak üzereyken veya dolduğunda",
     "mailbox": "Bir posta kutusu %90 ve %100 dolduğunda",
+    "site": "Sitesi 15 dakikadır açılmadığında ve düzeldiğinde",
     "maillimit": "Bir posta kutusu günlük gönderim sınırına ulaştığında ya da gönderimi kısıtlandığında",
 }
 CHANNELS = {"admin": "Yönetici", "customer": "Müşteri", "security": "Şifre ve doğrulama"}
@@ -63,7 +65,7 @@ MODES = {"admin": ("smtp", "box"), "customer": ("same", "box", "smtp"), "securit
 SMTP0 = {"host": "", "port": 587, "security": "starttls", "user": "", "password": "", "from": "", "verify": True}
 DEFAULTS = {"enabled": False, "to": [], "events": {k: k != "login" for k in EVENTS}, "disk_pct": 10,
             "mode": "smtp", "box": "", "name": "", "smtp": SMTP0,
-            "customer": {"enabled": False, "events": {k: True for k in CUSTOMER_EVENTS}, "mode": "same", "box": "", "name": "", "smtp": SMTP0},
+            "customer": {"enabled": False, "events": {k: k != "site" for k in CUSTOMER_EVENTS}, "mode": "same", "box": "", "name": "", "smtp": SMTP0},
             "security": {"mode": "same", "box": "", "name": "", "smtp": SMTP0}}
 _LOCK = threading.Lock()
 
@@ -544,6 +546,29 @@ def a_notify_check(p):
     return run_checks()
 
 
+def account_sender(c):
+    """Panel hesabı iletilerinin (şifre sıfırlama) göndereni: müşteri kanalı, ayarlı değilse yöneticininki. Yoksa None."""
+    return next((ch for ch in ("customer", "admin") if sender(c, ch)["mode"]), None)
+
+
+def a_account_mail(p):
+    """Panel hesabına şifre sıfırlama bağlantısı. `check`: gönderilebilir mi? Bağlantı kayda girmez."""
+    c = load_conf()
+    ch = account_sender(c)
+    if p.get("check"):
+        return {"ready": bool(ch and PANEL_DOMAIN)}
+    to, url, user = str(p.get("to", "")), str(p.get("url", "")), str(p.get("user", ""))
+    if not EMAIL_RE.fullmatch(to) or not re.fullmatch(r"[a-z0-9_.-]{2,40}", user) or not url.startswith(f"https://{PANEL_DOMAIN}/login/reset#"):
+        raise HelperError("gecersiz istek")
+    if not ch:
+        raise HelperError("gönderen ayarlı değil")
+    _go("sifirlama", c, ch, [to], "Barındırma paneli şifre sıfırlama",
+        f"Merhaba,\n\n{user} kullanıcı adlı barındırma paneli hesabı için şifre sıfırlama istendi. Yeni şifre belirlemek için:\n\n{url}\n\n"
+        "Bağlantı 30 dakika geçerlidir ve bir kez kullanılır. İsteği sen yapmadıysan bu iletiyi yok say; şifren değişmez.",
+        "Bu ileti panelin giriş sayfasındaki istek üzerine gönderildi.", RETRY)
+    return {"sent": True}
+
+
 def a_notify_event(p):
     """Panelden gelen olaylar (şimdilik yalnızca giriş)."""
     if p.get("kind") != "login":
@@ -567,4 +592,5 @@ ACTIONS = {
     "notify_test": (a_notify_test, "free"),
     "notify_check": (a_notify_check, "free"),
     "notify_event": (a_notify_event, "free"),
+    "account_mail": (a_account_mail, "free"),
 }

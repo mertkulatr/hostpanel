@@ -15,7 +15,7 @@
 {%- endmacro %}
 <aside class="side" id="side">
   <a class="brand" href="/"><span class="logo">H</span><span>Hostpanel</span></a>
-  <nav>
+  <nav aria-label="Ana menü">
     {{ nav("/", "home", "Genel bakış") }}
     {% if "web" in services %}{{ nav("/sites", "globe", "Siteler") }}
     {{ nav("/databases", "db", "Veritabanları") }}{% endif %}
@@ -48,7 +48,7 @@
   <div class="side-foot">
     <span class="who">{{ icon("user") }} {{ user }}</span>
     <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}">
-      <button class="btn ghost sm" title="Çıkış">{{ icon("logout") }}</button></form>
+      <button class="btn ghost sm" title="Çıkış" aria-label="Çıkış">{{ icon("logout") }}</button></form>
   </div>
 </aside>
 <div class="scrim" data-close-side></div>
@@ -56,7 +56,8 @@
 <main class="main">
   {% if user %}<div class="topbar"><button class="btn ghost sm menu-btn" data-open-side aria-label="Menü">{{ icon("menu") }}</button>
     <div class="crumb">{% block crumb %}{% endblock %}</div>
-    <div class="top-actions">{% block actions %}{% endblock %}</div></div>{% endif %}
+    {% block h1 %}<h1 class="sr">{{ self.title() }}</h1>{% endblock %}
+    <div class="top-actions"><button type="button" class="btn ghost sm" data-find="/search.json" title="Hızlı arama (Ctrl+K)" aria-label="Hızlı arama" aria-keyshortcuts="Control+K">{{ icon("search") }}<kbd class="wide">Ctrl K</kbd></button>{% block actions %}{% endblock %}</div></div>{% endif %}
   <div class="content">
   {% if impersonator %}<div class="alert info imp">{{ icon("user") }}<span><b>{{ user }}</b> hesabını <b>{{ impersonator }}</b> olarak görüntülüyorsun.</span>
     <form method="post" action="/impersonate/return"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm">Kendi hesabıma dön</button></form></div>{% endif %}

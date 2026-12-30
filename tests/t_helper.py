@@ -305,8 +305,13 @@ if step in ("all", "ext"):
     expect("alias ayni icerigi sunar", c == "200" and "ANA-ICERIK" in body, c)
     c, loc, body = http("hpredir.invalid", "/yol?a=1")
     expect("yonlendirme alias 301", c == "301" and loc == f"http://{D}/yol?a=1", f"{c} {loc}")
+    usr = call("site_get", domain=D)["data"]["user"]
+    left = subprocess.Popen(["runuser", "-u", usr, "--", "sleep", "300"])
+    time.sleep(0.3)
     ok("site_suspend", domain=D, suspended=True, note="test")
     time.sleep(0.5)
+    expect("askida sitenin suren islemi de biter", subprocess.run(["pgrep", "-u", usr, "-x", "sleep"], capture_output=True).returncode == 1)
+    left.wait(5)
     c, loc, body = http(D, "/herhangi")
     expect("askida site 503 + bakim sayfasi", c == "503" and "hizmet dışı" in body, c)
     c, loc, body = http("hpalias.invalid")

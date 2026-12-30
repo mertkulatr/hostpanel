@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_macros.html" import icon, csrf_input, copy %}
-{% block title %}Sunucu aktarımı{% endblock %}
+{% block h1 %}{% endblock %}{% block title %}Sunucu aktarımı{% endblock %}
 {% block crumb %}Sunucu aktarımı{% endblock %}
 {% block actions %}<a class="btn ghost sm" href="/transfer">{{ icon("refresh") }} Yenile</a>{% endblock %}
 {% block body %}
@@ -11,7 +11,7 @@
 <section class="card">
   <div class="card-h"><h3>{{ icon("clock") }} DNS bekleyen siteler</h3><span class="count">{{ w.sites|length }}</span></div>
   <p class="muted">Bu siteler buraya kopyalandı, ziyaretçiler hâlâ eski sunucuya gidiyor. Alan adının A kaydını <code>{{ w.ip or "?" }}</code> {% if w.ip %}{{ copy(w.ip) }}{% endif %} yap; DNS dönünce site 10 dakika içinde kendiliğinden devreye girer. DNS'i çevirmeden hemen önce <b>Yeniden eşitle</b> ile son değişiklikleri al.</p>
-  <div class="table-wrap"><table class="table compact"><thead><tr><th>Site</th><th>DNS şu an</th><th>Durum</th><th></th></tr></thead><tbody>
+  <div class="table-wrap"><table class="table compact"><thead><tr><th>Site</th><th>DNS şu an</th><th>Durum</th><th><span class="sr">İşlemler</span></th></tr></thead><tbody>
   {% for s in w.sites %}<tr><td><div><a href="/sites/{{ s.domain }}"><b>{{ s.domain }}</b></a><div class="muted sm">{{ s["from"] }} sunucusundan{% if s.cron %} · {{ s.cron }} zamanlanmış görev bekliyor{% endif %}</div>
       {% for a, b in s.renamed.items() %}<div class="muted sm">veritabanı {{ a }} → <code>{{ b }}</code></div>{% endfor %}</div></td>
     <td class="sm">{{ s.ips|join(", ") or "kayıt yok" }}</td>
@@ -26,7 +26,7 @@
 {% if w and w.mails %}
 <section class="card">
   <div class="card-h"><h3>{{ icon("mail") }} Taşınan e-posta alan adları</h3></div>
-  <div class="table-wrap"><table class="table compact"><thead><tr><th>Alan adı</th><th>Durum</th><th></th></tr></thead><tbody>{% for m in w.mails %}<tr><td><div><a href="/mail/{{ m.domain }}"><b>{{ m.domain }}</b></a><div class="muted sm">{{ m["from"] }} sunucusundan</div></div></td>
+  <div class="table-wrap"><table class="table compact"><thead><tr><th>Alan adı</th><th>Durum</th><th><span class="sr">İşlemler</span></th></tr></thead><tbody>{% for m in w.mails %}<tr><td><div><a href="/mail/{{ m.domain }}"><b>{{ m.domain }}</b></a><div class="muted sm">{{ m["from"] }} sunucusundan</div></div></td>
     <td>{% if m.pending %}<span class="badge warn">MX eski sunucuda</span>{% else %}<span class="badge ok">devrede</span>{% endif %}</td>
     <td class="r">{% for x in sources if x.host == m["from"] and loop.first %}<form method="post" action="/transfer/from/{{ x.id }}" class="inline">{{ csrf_input(csrf) }}<input type="hidden" name="mail" value="{{ m.domain }}"><button class="btn sm" {% if w.busy %}disabled{% endif %}>{{ icon("refresh") }} Yeni iletileri al</button></form>{% endfor %}</td></tr>{% endfor %}</tbody></table></div>
   <p class="hint">MX kaydını çevirdikten birkaç saat sonra <b>Yeni iletileri al</b>'a bir kez daha bas: eski sunucuya son anda düşen iletiler de gelir, buradakiler silinmez ve tekrarlanmaz.</p>

@@ -120,8 +120,12 @@ def a_site_suspend(p):
     save(st)
     import hp_ftp
     hp_ftp.rebuild()
+    if st.get("cron"):
+        import hp_cron
+        hp_cron.install(st)
     if flag:
         hp_ftp.kick(st)
+        run(["pkill", "-u", st["user"]])   # süren görev ve PHP istekleri de biter; PHP yeni istekte kendiliğinden başlar
     return {"suspended": flag}
 
 
@@ -271,6 +275,7 @@ MONTHS = {m: i for i, m in enumerate(
 STATIC = (".css", ".js", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".ico", ".woff", ".woff2",
           ".webp", ".ttf", ".map", ".avif", ".eot", ".mp4")
 BOT_RE = re.compile(r"bot|crawl|spider|slurp|curl|wget|python|httpclient|monitor|scan", re.I)
+HEALTH_UA = "Hostpanel-Denetim"   # hp_health: panelin kendi denetimi ziyaret sayılmaz
 _STATS = {}
 _STATS_LOCK = threading.Lock()
 
@@ -310,6 +315,8 @@ def compute_stats(d, days):
                 if not m:
                     continue
                 ip, dd, mon, yy, path, code, size, ref, ua = m.groups()
+                if ua == HEALTH_UA and ip == "127.0.0.1":
+                    continue
                 try:
                     day = date(int(yy), MONTHS[mon], int(dd))
                 except (KeyError, ValueError):

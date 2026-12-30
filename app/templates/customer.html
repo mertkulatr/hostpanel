@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_macros.html" import icon, meter, pkg_card %}
-{% block title %}{{ t.username }}{% endblock %}
+{% block h1 %}{% endblock %}{% block title %}{{ t.username }}{% endblock %}
 {% block crumb %}<a href="/customers">Müşteriler</a> / {{ t.username }}{% endblock %}
 {% block actions %}
 <form method="post" action="/customers/{{ t.id }}/login" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
@@ -17,14 +17,14 @@
 <section class="card">
   <div class="card-h"><h3>{{ icon("globe") }} Web alanları ve e-posta</h3>{% if flex %}<span class="badge info">site kotası otomatik</span>{% endif %}</div>
   {% if sm["items"] %}
-  <div class="table-wrap"><table class="table"><thead><tr><th>Kaynak</th><th>Kullanım</th><th>Kota</th><th></th></tr></thead><tbody>
+  <div class="table-wrap"><table class="table"><thead><tr><th>Kaynak</th><th>Kullanım</th><th>Kota</th><th><span class="sr">İşlemler</span></th></tr></thead><tbody>
   {% for x in sm["items"] %}<tr>
     <td>{{ icon("globe" if x.kind == "site" else "mail", "sm") }} <b>{{ x.name }}</b> <span class="muted sm">{{ "web" if x.kind == "site" else "e-posta" }}</span>
       {% if not x.exists %} <span class="badge warn">bulunamadı</span>{% endif %}{% if x.over %} <span class="badge danger">kota aşıldı</span>{% endif %}</td>
     <td class="w25">{{ meter((x.used / 1048576)|round(0)|int, x.quota_mb) }}</td>
     <td>{% if flex and x.kind == "site" %}<span class="muted sm">{{ x.quota_mb }} MB · paketten otomatik</span>{% else %}<form method="post" action="/customers/{{ t.id }}/quota" class="row"><input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="kind" value="{{ x.kind }}"><input type="hidden" name="name" value="{{ x.name }}">
-      <input type="number" name="quota_mb" min="0" value="{{ x.quota_mb }}" class="num" title="Kota (MB)"> MB
+      <input type="number" name="quota_mb" min="0" value="{{ x.quota_mb }}" class="num" title="Kota (MB)" aria-label="Kota (MB)"> MB
       {% if x.kind != "site" %}<input type="number" name="count" min="1" value="{{ x.count }}" class="num" title="Posta kutusu sayısı"> kutu{% endif %}
       <button class="btn ghost xs">Kaydet</button></form>{% endif %}</td>
     <td class="r nowrap">{% if role == "admin" %}<form method="post" action="/customers/{{ t.id }}/unassign" class="inline" data-confirm="{{ x.name }} bu hesaptan ayrılsın mı? Silinmez, yöneticiye geçer.">
@@ -50,9 +50,9 @@
   {% if free %}
   <form method="post" action="/customers/{{ t.id }}/assign" class="row wrap mt"><input type="hidden" name="csrf" value="{{ csrf }}">
     <span class="muted sm">Var olan kaynağı bu hesaba ata:</span>
-    <select name="item">{% for k, n in free %}<option value="{{ k }}:{{ n }}">{{ "web" if k == "site" else "e-posta" }}: {{ n }}</option>{% endfor %}</select>
-    <input type="number" name="quota_mb" min="0" value="1024" class="num" title="Kota (MB)"> MB
-    <input type="number" name="count" min="0" value="5" class="num" title="Posta kutusu (yalnızca e-posta)"> kutu
+    <select name="item" aria-label="Kaynak">{% for k, n in free %}<option value="{{ k }}:{{ n }}">{{ "web" if k == "site" else "e-posta" }}: {{ n }}</option>{% endfor %}</select>
+    <input type="number" name="quota_mb" min="0" value="1024" class="num" title="Kota (MB)" aria-label="Kota (MB)"> MB
+    <input type="number" name="count" min="0" value="5" class="num" title="Posta kutusu (yalnızca e-posta)" aria-label="Posta kutusu sayısı"> kutu
     <button class="btn ghost sm">Ata</button></form>
   {% endif %}
 </section>
@@ -86,9 +86,12 @@
   <form method="post" action="/customers/{{ t.id }}/sso" class="row"><input type="hidden" name="csrf" value="{{ csrf }}">
     <button class="btn sm">{{ icon("link") }} Tek kullanımlık giriş bağlantısı</button><span class="muted sm">{{ 120 }} sn geçerli</span></form>
   <form method="post" action="/customers/{{ t.id }}/password" class="row mt"><input type="hidden" name="csrf" value="{{ csrf }}">
-    <input name="password" type="password" placeholder="Yeni şifre (boşsa üretilir)" autocomplete="new-password" class="grow">
+    <input name="password" type="password" placeholder="Yeni şifre (boşsa üretilir)" aria-label="Yeni şifre" autocomplete="new-password" class="grow">
     <button class="btn sm">Şifreyi değiştir</button></form>
-  <p class="hint">2FA: {% if t.totp_on %}<span class="badge ok">açık</span>{% else %}<span class="badge muted">kapalı</span> (müşteri Hesabım sayfasından açabilir){% endif %}</p>
+  {% if t.totp_on %}
+  <form method="post" action="/customers/{{ t.id }}/2fa-off" class="row wrap mt" data-confirm="{{ t.username }} hesabının 2FA'sı kapatılsın mı? Müşterinin kimliğinden emin ol; girişte yalnızca şifre istenecek."><input type="hidden" name="csrf" value="{{ csrf }}">
+    <span class="muted sm">2FA</span> <span class="badge ok">açık</span> <button class="btn ghost sm">{{ icon("unlock") }} 2FA'yı kapat</button><span class="muted sm">müşteri telefonunu kaybettiyse</span></form>
+  {% else %}<p class="hint">2FA: <span class="badge muted">kapalı</span> (müşteri Hesabım sayfasından açabilir)</p>{% endif %}
   <hr>
   {% if t.suspended %}
   <form method="post" action="/customers/{{ t.id }}/suspend"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="on" value="0">
@@ -96,7 +99,7 @@
   {% else %}
   <form method="post" action="/customers/{{ t.id }}/suspend" class="row" data-confirm="{{ t.username }} askıya alınsın mı? Siteleri bakım sayfası gösterir, e-postası durur, oturumları kapanır.">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="on" value="1">
-    <input name="note" placeholder="Neden (isteğe bağlı)" maxlength="200" class="grow"><button class="btn danger-ghost sm">Askıya al</button></form>
+    <input name="note" placeholder="Neden (isteğe bağlı)" aria-label="Askıya alma nedeni" maxlength="200" class="grow"><button class="btn danger-ghost sm">Askıya al</button></form>
   {% endif %}
 </section>
 </div>
@@ -110,7 +113,7 @@
     <button class="btn sm">İşareti kaldır</button></form>
   {% else %}
   <form method="post" action="/customers/{{ t.id }}/moved" class="row" data-confirm="{{ t.username }} artık bu panele giremesin, yeni panele yönlendirilsin mi?"><input type="hidden" name="csrf" value="{{ csrf }}">
-    <input name="url" type="url" required placeholder="https://yenipanel.ornek.com" class="grow"><button class="btn sm">Yeni panele yönlendir</button></form>
+    <input name="url" type="url" required placeholder="https://yenipanel.ornek.com" aria-label="Yeni panelin adresi" class="grow"><button class="btn sm">Yeni panele yönlendir</button></form>
   <p class="hint">Sunucu aktarımından sonra kullan. Cloud panelindeki "Sunucu taşıma" sayfası bunu kendiliğinden yapar.</p>
   {% endif %}
 </section>

@@ -17,7 +17,7 @@ from fastapi.templating import Jinja2Templates
 
 import helper_client as helper
 
-VERSION = "2.29.1"
+VERSION = "2.30.0"
 BASE = Path(__file__).resolve().parent
 DB = os.environ.get("HP_DB", "/opt/hostpanel/data/panel.db")
 SPOOL = Path(os.environ.get("HP_SPOOL", "/opt/hostpanel/data/spool"))
@@ -279,7 +279,7 @@ def need(request, csrf=None):
 # yalnızca kendilerine (bayi: kendi müşterilerine) ait sitelere / e-posta alan adlarına erişir.
 _ALLOW = [re.compile(x) for x in (
     r"/", r"/sites", r"/sites/[^/]+(/.*)?", r"/mail", r"/mail/domains", r"/mail/[^/]+(/.*)?",
-    r"/databases", r"/jobs", r"/jobs/[^/]+", r"/account(/.*)?", r"/logout", r"/impersonate/return")]
+    r"/databases", r"/search\.json", r"/jobs", r"/jobs/[^/]+", r"/account(/.*)?", r"/logout", r"/impersonate/return")]
 _RESELLER = [re.compile(x) for x in (r"/customers(/.*)?",)]
 _SITE_ADMIN_ONLY = re.compile(r"/sites/[^/]+/(nginx|hardening|pool|clone|suspend|cron)(/.*)?")
 # Normal müşteri hizmeti paketle gelir: yeni site / e-posta alan adı açamaz, alan adını silemez,

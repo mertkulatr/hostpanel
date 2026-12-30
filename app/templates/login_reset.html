@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Şifre sıfırlama{% endblock %}
+{% block body %}
+<div class="login-wrap"><div class="card login">
+  <div class="login-brand"><span class="logo lg" aria-hidden="true">H</span><div><h1>{{ "Yeni şifre" if step == "yeni" else "Şifremi unuttum" }}</h1><p class="muted">Sunucu yönetim paneli</p></div></div>
+  {% if step == "iste" %}
+  <form method="post" action="/login/forgot">
+    <label class="field"><span>Kullanıcı adı veya e-posta</span><input name="who" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="190" autofocus required></label>
+    <button class="btn primary block">Sıfırlama bağlantısı gönder</button></form>
+  <p class="hint">Bağlantı, hesabında kayıtlı e-posta adresine gider. Yönetici hesapları buradan sıfırlanamaz.</p>
+  {% elif step == "gonderildi" %}
+  <p role="status">Bu bilgiyle eşleşen bir hesap varsa kayıtlı e-posta adresine sıfırlama bağlantısı gönderildi. Bağlantı 30 dakika geçerli.</p>
+  <p class="hint">Birkaç dakika içinde gelmediyse istenmeyen klasörüne bak. Hesabında e-posta kayıtlı değilse hizmet sağlayıcınla görüş.</p>
+  {% elif step == "yeni" %}
+  <form method="post" action="/login/reset" data-reset><input type="hidden" name="token" value="{{ token or '' }}">
+    <label class="field"><span>Yeni şifre (en az 12 karakter, harf + rakam)</span><input name="new" type="password" autocomplete="new-password" minlength="12" required autofocus></label>
+    <label class="field"><span>Yeni şifre (tekrar)</span><input name="new2" type="password" autocomplete="new-password" minlength="12" required></label>
+    <button class="btn primary block">Şifreyi değiştir</button></form>
+  <p class="hint">Değişince bütün cihazlardaki oturumlar kapanır. 2FA açıksa girişte kod istenmeye devam eder.</p>
+  {% else %}
+  <p>Bu sunucuda şifre sıfırlama iletisi gönderilemiyor. Hizmet sağlayıcından yeni şifre iste.</p>
+  {% endif %}
+  <a class="btn ghost block mt" href="/login">Girişe dön</a>
+</div></div>
+{% endblock %}

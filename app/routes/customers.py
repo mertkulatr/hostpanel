@@ -196,6 +196,13 @@ def customer_password(request: Request, aid: int, csrf: str = Form(""), password
     return resp
 
 
+@router.post("/customers/{aid}/2fa-off")
+def customer_2fa_off(request: Request, aid: int, csrf: str = Form("")):
+    u = need(request, csrf)
+    t = _target(u, aid)
+    return _do(request, u, t, lambda: A.reset_2fa(u, t), "2FA kapatıldı. Müşteri şifresiyle girip Hesabım sayfasından yeniden açabilir.", "customer_2fa_off")[0]
+
+
 @router.post("/customers/{aid}/suspend")
 def customer_suspend(request: Request, aid: int, csrf: str = Form(""), on: str = Form("1"),
                      note: str = Form("")):

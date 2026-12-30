@@ -21,7 +21,7 @@
     </form></details>
     {% else %}<span class="badge warn" title="Paketinizdeki posta kutusu hakkı doldu">Hak doldu</span>{% endif %}</div>
   {% if boxes %}
-  <div class="table-wrap"><table class="table"><thead><tr><th>Adres</th><th>Ad</th><th>Kota</th><th>İleti</th>{% if own %}<th>Bugün gönderilen</th>{% endif %}<th>Durum</th><th></th></tr></thead><tbody>
+  <div class="table-wrap"><table class="table"><thead><tr><th>Adres</th><th>Ad</th><th>Kota</th><th>İleti</th>{% if own %}<th>Bugün gönderilen</th>{% endif %}<th>Durum</th><th><span class="sr">İşlemler</span></th></tr></thead><tbody>
   {% for b in boxes %}<tr>
     <td class="addr"><b>{{ b.username }}</b> {{ copy(b.username) }}</td><td class="addr">{{ b.name }}</td>
     <td><progress class="mini" value="{{ b.quota_used|pct(b.quota) }}" max="100"></progress> <span class="muted nowrap">{{ b.quota_used|size }} / {{ b.quota|size if b.quota else "sınırsız" }}</span></td>
@@ -48,9 +48,9 @@
 <section class="card">
   <div class="card-h"><h3>{{ icon("refresh") }} Yönlendirmeler (alias)</h3></div>
   {% if aliases %}
-  <table class="table"><thead><tr><th>Adres</th><th>Hedef</th><th></th></tr></thead><tbody>
+  <table class="table"><thead><tr><th>Adres</th><th>Hedef</th><th><span class="sr">İşlemler</span></th></tr></thead><tbody>
   {% for a in aliases %}<tr><td><b>{{ a.address }}</b>{% if a.address.startswith("@") %} <span class="badge info">catch-all</span>{% endif %}</td><td class="muted">{{ a.goto|replace(",", ", ") }}</td>
-    <td class="r"><form method="post" action="/mail/{{ d }}/aliases/{{ a.id }}/delete" class="inline" data-confirm="Yönlendirme silinsin mi?"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn ghost xs">{{ icon("trash") }}</button></form></td></tr>{% endfor %}
+    <td class="r"><form method="post" action="/mail/{{ d }}/aliases/{{ a.id }}/delete" class="inline" data-confirm="Yönlendirme silinsin mi?"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn ghost xs" title="Sil" aria-label="Sil">{{ icon("trash") }}</button></form></td></tr>{% endfor %}
   </tbody></table>
   {% else %}<p class="muted">Yönlendirme yok.</p>{% endif %}
   <form method="post" action="/mail/{{ d }}/aliases" class="form-grid mt"><input type="hidden" name="csrf" value="{{ csrf }}">

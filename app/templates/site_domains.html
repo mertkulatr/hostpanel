@@ -6,17 +6,17 @@
   <div class="card-h"><h3>{{ icon("globe") }} Alan adları</h3>
     {% if s.ssl and not s.ssl.custom %}<form method="post" action="/sites/{{ d }}/ssl/expand" data-confirm="Sertifika, DNS'i bu sunucuyu gösteren tüm alias'ları kapsayacak şekilde yenilensin mi?"><input type="hidden" name="csrf" value="{{ csrf }}">
       <button class="btn sm">{{ icon("lock") }} SSL sertifikasını genişlet</button></form>{% endif %}</div>
-  <div class="table-wrap"><table class="table"><thead><tr><th>Alan adı</th><th>Tür</th><th>HTTPS</th><th></th></tr></thead><tbody>
+  <div class="table-wrap"><table class="table"><thead><tr><th>Alan adı</th><th>Tür</th><th>HTTPS</th><th><span class="sr">İşlemler</span></th></tr></thead><tbody>
     <tr><td><b>{{ d }}</b></td><td><span class="badge info">ana alan adı</span></td>
       <td>{% if d in covered %}<span class="badge ok">{{ icon("lock") }} sertifikalı</span>{% else %}<span class="badge muted">yok</span>{% endif %}</td><td></td></tr>
     <tr><td>www.{{ d }}</td><td><span class="badge muted">otomatik</span></td>
       <td>{% if ("www." ~ d) in covered %}<span class="badge ok">{{ icon("lock") }} sertifikalı</span>{% elif s.ssl %}<span class="muted sm">→ https://{{ d }}</span>{% else %}<span class="badge muted">yok</span>{% endif %}</td><td></td></tr>
     {% for a in s.aliases %}<tr>
-      <td><b>{{ a.name }}</b> <a class="muted" href="http://{{ a.name }}" target="_blank" rel="noopener">{{ icon("external", "sm") }}</a></td>
+      <td><b>{{ a.name }}</b> <a class="muted" href="http://{{ a.name }}" target="_blank" rel="noopener" title="Aç" aria-label="Aç">{{ icon("external", "sm") }}</a></td>
       <td>{% if a.mode == "serve" %}<span class="badge ok">aynı içerik</span>{% else %}<span class="badge warn">301 → {{ d }}</span>{% endif %}</td>
       <td>{% if a.name in covered %}<span class="badge ok">{{ icon("lock") }} sertifikalı</span>{% elif s.ssl %}<span class="badge warn">sertifikada yok</span>{% else %}<span class="badge muted">yok</span>{% endif %}</td>
       <td class="r"><form method="post" action="/sites/{{ d }}/aliases/delete" class="inline" data-confirm="{{ a.name }} kaldırılsın mı?"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="name" value="{{ a.name }}">
-        <button class="btn ghost xs">{{ icon("trash") }}</button></form></td></tr>{% endfor %}
+        <button class="btn ghost xs" title="Sil" aria-label="Sil">{{ icon("trash") }}</button></form></td></tr>{% endfor %}
   </tbody></table></div>
 </section>
 <section class="card">

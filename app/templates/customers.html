@@ -8,9 +8,9 @@
 {% if mine %}{{ pkg_card(mine, "Bayi paketim") }}{% endif %}
 <section class="card">
   <div class="card-h"><h3>{{ icon("users") }} {{ "Hesaplar" if role == "admin" else "Müşterilerim" }} <span class="count">{{ rows|length }}</span></h3>
-    <input class="filter" type="search" placeholder="Ara..." data-filter="#acc-table"></div>
+    <input class="filter" type="search" placeholder="Ara..." data-filter="#acc-table" aria-label="Hesaplarda ara"></div>
   {% if rows %}
-  <div class="table-wrap"><table class="table" id="acc-table"><thead><tr><th>Hesap</th><th>Tür</th><th>Kaynaklar</th><th>Disk payı</th><th>Gerçek kullanım</th><th></th></tr></thead><tbody>
+  <div class="table-wrap"><table class="table" id="acc-table"><thead><tr><th>Hesap</th><th>Tür</th><th>Kaynaklar</th><th>Disk payı</th><th>Gerçek kullanım</th><th><span class="sr">İşlemler</span></th></tr></thead><tbody>
   {% for r in rows %}{% set a = r.acc %}<tr>
     <td><a class="strong" href="/customers/{{ a.id }}">{{ a.username }}</a>{% if a.suspended %} <span class="badge danger">askıda</span>{% endif %}
       <div class="muted sm">{{ a.name or "" }}{% if a.email %} · {{ a.email }}{% endif %}</div></td>

@@ -14,11 +14,12 @@
   <form class="card login" method="post" action="/login">
     <div class="login-brand"><span class="logo lg">H</span><div><h1>Hostpanel</h1><p class="muted">Sunucu yönetim paneli</p></div></div>
     <input type="hidden" name="next" value="{{ next or '/' }}">
-    <label class="field"><span>Kullanıcı adı</span><input name="username" autocomplete="username" autofocus required></label>
+    <label class="field"><span>Kullanıcı adı</span><input name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" autofocus required></label>
     <label class="field"><span>Şifre</span><input name="password" type="password" autocomplete="current-password" required></label>
-    <label class="field"><span>2FA kodu <small class="muted">(etkinse)</small></span><input name="otp" maxlength="12" autocomplete="one-time-code" placeholder="123456 veya kurtarma kodu"></label>
+    <label class="field"><span>2FA kodu <small class="muted">(etkinse)</small></span><input name="otp" maxlength="12" autocomplete="one-time-code" placeholder="123456 veya kurtarma kodu" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
     {% if keys %}<p class="hint">Yönetici hesabına güvenlik anahtarı eklediysen kodu boş bırakıp anahtarınla girebilirsin.</p>{% endif %}
     <button class="btn primary block">Giriş yap</button>
+    {% if reset %}<p class="center mt"><a href="/login/forgot">Şifremi unuttum</a></p>{% endif %}
     {% if portal %}<a class="btn ghost block mt" href="{{ portal }}">Müşteri paneline dön</a>
     <p class="hint center">Müşteriysen panele müşteri sayfandaki "Panele giriş" düğmesiyle gir. Güvenlik için oturumun bir süre işlem yapılmazsa kapanır.</p>{% endif %}
   </form>

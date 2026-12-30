@@ -9,7 +9,7 @@
     <label class="field"><span>Site başlığı</span><input name="title" value="{{ d }}" maxlength="100"></label>
     <label class="field"><span>Yönetici kullanıcı adı</span><input name="admin_user" required pattern="[A-Za-z0-9_.@\-]{3,60}" placeholder="ör. mert"></label>
     <label class="field"><span>Yönetici e-postası</span><input name="admin_email" type="email" required></label>
-    <label class="field"><span>Yönetici şifresi (boş = otomatik)</span><div class="prefixed"><input name="admin_password" type="text" minlength="10" autocomplete="new-password" data-pw><button type="button" class="btn ghost xs" data-genpw>{{ icon("refresh") }}</button></div></label>
+    <label class="field"><span>Yönetici şifresi (boş = otomatik)</span><div class="prefixed"><input name="admin_password" type="text" minlength="10" autocomplete="new-password" data-pw><button type="button" class="btn ghost xs" data-genpw title="Şifre üret" aria-label="Şifre üret">{{ icon("refresh") }}</button></div></label>
     <div class="span3"><button class="btn primary">{{ icon("wp") }} WordPress'i kur</button>
     <p class="hint">"admin" kullanıcı adı güvenlik nedeniyle kabul edilmez. Kurulumdan sonra bilgiler iş sayfasında gösterilir.{% if not s.ssl %} Önce <a href="/sites/{{ d }}">HTTPS'i açman</a> önerilir.{% endif %}</p></div>
   </form>

@@ -43,7 +43,7 @@ def update_page(request: Request):
 
 @router.post("/settings/update/check")
 def update_check(request: Request, csrf: str = Form("")):
-    u = need(request, csrf)
+    need(request, csrf)
     st, err = _get("update_status", force=True)
     if err:
         return redirect("/settings/update", err=err)
@@ -113,7 +113,7 @@ async def address_ips(request: Request):
     rows = []
     for ip in form.getlist("mail")[:50]:
         rank = str(form.get(f"rank_{ip}", ""))
-        rows.append((int(rank) if rank.isdigit() else 99, {"ip": str(ip), "helo": str(form.get(f"helo_{ip}", ""))}))
+        rows.append((int(rank) if rank.isdecimal() else 99, {"ip": str(ip), "helo": str(form.get(f"helo_{ip}", ""))}))
     p = {"web": str(form.get("web", "")), "mode": str(form.get("mode", "")), "mail": [m for _, m in sorted(rows, key=lambda r: r[0])]}
     detail = f"web={p['web'] or 'otomatik'} posta={','.join(m['ip'] for m in p['mail']) or 'ortak'} {p['mode']}"
     return await run_in_threadpool(lambda: act(request, u, "addr_set", detail, "Kaydedildi. Adresler denetleniyor, sonuç birazdan burada görünür.", ADDR, **p))

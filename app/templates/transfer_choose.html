@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_macros.html" import icon, csrf_input %}
-{% block title %}{{ m.host }} aktarımı{% endblock %}
+{% block h1 %}{% endblock %}{% block title %}{{ m.host }} aktarımı{% endblock %}
 {% block crumb %}<a href="/transfer">Sunucu aktarımı</a> <span class="sep">/</span> <b>{{ m.host }}</b>{% endblock %}
 {% macro st(x) %}{% if x.state == "new" %}<span class="badge ok">alınabilir</span>{% elif x.state == "resync" %}<span class="badge info">yeniden eşitlenir</span>{% elif x.state == "off" %}<span class="badge">alınamaz</span>{% else %}<span class="badge warn">burada zaten var</span>{% endif %}{% endmacro %}
 {% block body %}
@@ -10,7 +10,7 @@
 <form method="post" action="/transfer/from/{{ m.id }}" data-pick>{{ csrf_input(csrf) }}
 <section class="card">
   <div class="card-h"><h3>{{ icon("globe") }} Siteler</h3><span class="count">{{ m.sites|length }}</span></div>
-  {% if m.sites %}<div class="table-wrap"><table class="table compact"><thead><tr><th class="w1"><input type="checkbox" data-pick-all aria-label="Bütün siteler"></th><th>Site</th><th>Sahibi</th><th class="r">Dosyalar</th><th class="r">Veritabanı</th><th></th></tr></thead><tbody>
+  {% if m.sites %}<div class="table-wrap"><table class="table compact"><thead><tr><th class="w1"><input type="checkbox" data-pick-all aria-label="Bütün siteler"></th><th>Site</th><th>Sahibi</th><th class="r">Dosyalar</th><th class="r">Veritabanı</th><th><span class="sr">İşlemler</span></th></tr></thead><tbody>
   {% for x in m.sites %}{% set ok = x.state in ("new", "resync") %}<tr><td><input type="checkbox" name="site" value="{{ x.domain }}" aria-label="{{ x.domain }}" {% if x.state == "new" %}checked{% endif %} {% if not ok %}disabled{% endif %}></td>
     <td><div><b>{{ x.domain }}</b><div class="muted sm">PHP {{ x.php }}{% if not x.php_ok %} <span class="text-danger">(burada kurulu değil)</span>{% endif %}{% if x.ssl %} · HTTPS{% endif %}</div></div></td>
     <td class="sm">{{ x.owner or "yönetici" }}</td><td class="r nowrap">{{ x.disk|size }}</td><td class="r nowrap">{% if x.dbs %}{{ x.dbs|length }} · {{ x.dbs|sum(attribute="size")|size }}{% else %}-{% endif %}</td><td class="r">{{ st(x) }}</td></tr>{% endfor %}
@@ -20,14 +20,14 @@
   <div class="card-h"><h3>{{ icon("mail") }} E-posta alan adları</h3><span class="count">{{ m.mails|length }}</span></div>
   {% if m.mail_there == "mailcow" %}<p class="muted">Kaynak sunucu mailcow kullanıyor; mailcow kutuları buradan alınamaz. Kutu sahipleri iletilerini webmail'deki <b>Başka sunucudan posta taşı</b> bölümünden şifreleriyle getirebilir.</p>
   {% elif m.mails %}{% if not m.mail_here %}<div class="alert warn">{{ icon("alert") }}<span>E-postaları almak için önce bu sunucuda <a href="/mail">E-posta</a> sayfasından Hostpanel'in kendi e-posta sistemini kur.</span></div>{% endif %}
-  <div class="table-wrap"><table class="table compact"><thead><tr><th class="w1"><input type="checkbox" data-pick-all aria-label="Bütün e-posta alan adları"></th><th>Alan adı</th><th>Sahibi</th><th class="r">Kutu</th><th class="r">Boyut</th><th></th></tr></thead><tbody>
+  <div class="table-wrap"><table class="table compact"><thead><tr><th class="w1"><input type="checkbox" data-pick-all aria-label="Bütün e-posta alan adları"></th><th>Alan adı</th><th>Sahibi</th><th class="r">Kutu</th><th class="r">Boyut</th><th><span class="sr">İşlemler</span></th></tr></thead><tbody>
   {% for x in m.mails %}{% set ok = x.state in ("new", "resync") %}<tr><td><input type="checkbox" name="mail" value="{{ x.domain }}" aria-label="{{ x.domain }}" {% if x.state == "new" %}checked{% endif %} {% if not ok %}disabled{% endif %}></td><td><b>{{ x.domain }}</b></td><td class="sm">{{ x.owner or "yönetici" }}</td><td class="r">{{ x.boxes }}</td><td class="r nowrap">{{ x.disk|size }}</td><td class="r">{{ st(x) }}</td></tr>{% endfor %}
   </tbody></table></div>{% else %}<p class="empty">Kaynakta e-posta alan adı yok.</p>{% endif %}
 </section>
 <section class="card">
   <div class="card-h"><h3>{{ icon("users") }} Müşteri ve bayi hesapları</h3><span class="count">{{ m.accounts|length }}</span></div>
   {% if m.accounts %}<p class="muted">Seçtiğin hesaplar şifreleri ve paketleriyle açılır, seçtiğin siteler kendi hesabına bağlanır. Hesabı seçilmeyen site yöneticinin olur.</p>
-  <div class="table-wrap"><table class="table compact"><thead><tr><th class="w1"><input type="checkbox" data-pick-all aria-label="Bütün hesaplar"></th><th>Hesap</th><th>E-posta</th><th>Bayisi</th><th></th></tr></thead><tbody>
+  <div class="table-wrap"><table class="table compact"><thead><tr><th class="w1"><input type="checkbox" data-pick-all aria-label="Bütün hesaplar"></th><th>Hesap</th><th>E-posta</th><th>Bayisi</th><th><span class="sr">İşlemler</span></th></tr></thead><tbody>
   {% for a in m.accounts %}<tr><td><input type="checkbox" name="account" value="{{ a.username }}" aria-label="{{ a.username }}" checked></td><td><div><b>{{ a.username }}</b> {% if a.role == "reseller" %}<span class="badge info">bayi</span>{% endif %}<div class="muted sm">{{ a.name }}</div></div></td><td class="sm">{{ a.email or "-" }}</td><td class="sm">{{ a.parent or "-" }}</td>
     <td class="r">{% if a.state == "new" %}<span class="badge ok">açılacak</span>{% elif a.state == "same" %}<span class="badge info">buradaki hesaba bağlanır</span>{% else %}<span class="badge warn">başka adla açılır</span>{% endif %}</td></tr>{% endfor %}
   </tbody></table></div>{% else %}<p class="empty">Kaynakta müşteri hesabı yok.</p>{% endif %}

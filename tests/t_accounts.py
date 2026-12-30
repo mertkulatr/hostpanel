@@ -128,6 +128,29 @@ def acc_id(page, name):
 # ---------------- yönetici ve API anahtarı ----------------
 admin = Client()
 check("yonetici girisi (2FA ile)", admin.login(ADMIN, ADMIN_PW, pyotp.TOTP(ADMIN_SECRET).now()) == 303)
+
+# ---- şifre sıfırlama iletileri için yerel posta alıcısı ----
+import smtpd  # noqa: E402
+import asyncore  # noqa: E402
+import threading  # noqa: E402
+import email as _email  # noqa: E402
+
+POSTA = []
+
+
+class Smtp(smtpd.SMTPServer):
+    def process_message(self, peer, frm, to, data, **k):
+        POSTA.append((to, _email.message_from_bytes(data).get_payload(decode=True).decode()))
+
+
+srv = Smtp(("127.0.0.1", 0), None)
+threading.Thread(target=asyncore.loop, kwargs={"timeout": 0.2}, daemon=True).start()
+ano = Client()
+check("gonderen ayarli degilken sifirlama acilmaz", "gönderilemiyor" in ano.get("/login/forgot")[2] and "/login/forgot" not in ano.get("/login")[2])
+helper("notify_save", enabled=False, to="yonetici@ornek.example", events={}, mode="smtp",
+       smtp={"host": "127.0.0.1", "port": srv.socket.getsockname()[1], "security": "none", "from": "panel@ornek.example"},
+       customer={"enabled": False, "events": {}, "mode": "same", "smtp": {}})
+SENDER_AT = time.time()
 nootp = Client()
 check("yonetici 2FA'siz giremez", nootp.login(ADMIN, ADMIN_PW, "") == 401)
 code, loc, _ = admin.post("/customers/api", {"name": "test sitesi", "ips": ""})
@@ -388,8 +411,9 @@ with tempfile.TemporaryDirectory() as _t:
     ROUTES = {(r["m"], r["path"]): r for r in json.loads(subprocess.run(
         ["/opt/hostpanel/venv/bin/python", os.path.join(os.path.dirname(os.path.abspath(__file__)), "rotalar.py"), os.environ.get("HP_T", "/opt/hostpanel") + "/app"],
         env={**os.environ, "HP_DB": _t + "/x.db", "HP_SPOOL": _t + "/s"}, capture_output=True, text=True, check=True).stdout)}
-PUBLIC = {("GET", "/login"), ("POST", "/login"), ("GET", "/login/key"), ("POST", "/login/key"), ("GET", "/sso/{token}"), ("GET", "/auth/check")}
-OPEN_C = {("GET", p) for p in ("/", "/sites", "/mail", "/databases", "/jobs", "/jobs/{jid}", "/jobs/{jid}.json", "/account")} | \
+PUBLIC = {("GET", "/login"), ("POST", "/login"), ("GET", "/login/key"), ("POST", "/login/key"), ("GET", "/sso/{token}"), ("GET", "/auth/check"),
+          ("GET", "/login/forgot"), ("POST", "/login/forgot"), ("GET", "/login/reset"), ("POST", "/login/reset")}
+OPEN_C = {("GET", p) for p in ("/", "/sites", "/mail", "/databases", "/search.json", "/jobs", "/jobs/{jid}", "/jobs/{jid}.json", "/account")} | \
     {k for k in ROUTES if k[1] in ("/logout", "/impersonate/return") or k[1].startswith("/account/")}
 panel_routes = [(k, r) for k, r in sorted(ROUTES.items()) if k not in PUBLIC and not k[1].startswith("/api/")]
 
@@ -666,6 +690,51 @@ check("ping bos diski bildirir", code == 200 and 0 < r["disk"]["free_mb"] < r["d
 for bad in ("http://x.invalid", "javascript:alert(1)", "https://x.invalid/yol", 'https://x"onx.invalid', "https://a@b.invalid"):
     check(f"tasima adresi reddedildi: {bad}", api("POST", "/accounts/hpcust1/moved", {"url": bad}, KEY)[0] == 422)
 api("PATCH", "/accounts/hpcust1", {"password": C1PW}, KEY)
+eski = Client()
+# ---- şifremi unuttum, 2FA kapatma, hızlı arama (uçtan uca) ----
+C1MAIL = api("GET", "/accounts/hpcust1", key=KEY)[1]["account"]["email"]
+check("hesabin e-postasi kaydedildi", api("PATCH", "/accounts/hpcust1", {"email": "musteri@ornek.example"}, KEY)[0] == 200)
+time.sleep(max(0, SENDER_AT + 61 - time.time()))   # "gönderilebilir mi" yanıtı 60 sn hatırlanır
+check("giris sayfasinda baglanti cikar", "/login/forgot" in ano.get("/login")[2])
+POSTA.clear()
+a, b = ano.req("POST", "/login/forgot", {"who": "hpcust1"}), ano.req("POST", "/login/forgot", {"who": "boylebirhesapyok"})
+check("hesap var mi yok mu anlasilmaz", a[0] == b[0] == 200 and a[2] == b[2])
+ano.req("POST", "/login/forgot", {"who": ADMIN})
+for _ in range(60):
+    if POSTA:
+        break
+    time.sleep(0.1)
+time.sleep(0.5)
+m = re.search(r"/login/reset#(\S+)", POSTA[0][1] if POSTA else "")
+check("ileti yalnizca kayitli adrese gitti", len(POSTA) == 1 and POSTA[0][0] == ["musteri@ornek.example"] and m, POSTA)
+check("anahtar hicbir kayitta yok", m and m[1] not in json.dumps(helper("notify_get")) + admin.get("/security")[2])
+NEWPW = "SifirlananSifre99"
+check("eslesmeyen sifre reddedilir", ano.req("POST", "/login/reset", {"token": m[1], "new": NEWPW, "new2": "x"})[0] == 400)
+code, h, _ = ano.req("POST", "/login/reset", {"token": m[1], "new": NEWPW, "new2": NEWPW})
+check("sifre degisti", code == 303 and h["location"].startswith("/login"), code)
+check("kullanilmis baglanti calismaz", ano.req("POST", "/login/reset", {"token": m[1], "new": NEWPW, "new2": NEWPW})[0] == 400)
+mus = Client()
+check("eski sifre gecmez, yenisi gecer; ad buyuk harfle de yazilabilir", Client().login("hpcust1", C1PW) == 401 and mus.login("Hpcust1", NEWPW) == 303)
+code, _, text = mus.get("/search.json")
+found = {x["u"] for x in json.loads(text)}
+check("aramada musteri yalnizca kendininkini gorur", f"/sites/{C1}" in found and not any(x.startswith(("/customers", "/system", "/settings", "/admins", "/firewall")) or C2 in x for x in found), found)
+found = {x["u"] for x in json.loads(admin.get("/search.json")[2])}
+check("aramada yonetici her seyi gorur", {f"/sites/{C1}", f"/sites/{C2}", "/settings/update"} <= found)
+check("oturumsuz arama yanitsiz", Client().get("/search.json")[0] == 303)
+_, _, text = mus.get("/account")
+mus.post("/account/2fa/start", {"current": NEWPW})
+sec = re.search(r"<code>([A-Z2-7]{32})</code>", mus.get("/account")[2])[1]
+mus.post("/account/2fa/confirm", {"otp": pyotp.TOTP(sec).at(time.time() - 30)})
+check("2FA acilinca kodsuz giris olmaz", Client().login("hpcust1", NEWPW) == 401)
+check("yanlis kodla 2FA kapanmaz", "doğrulanamadı" in mus.post("/account/2fa/off", {"current": NEWPW, "otp": "000000"})[1])
+check("sifre ve kodla 2FA kapanir", "kapatıldı" in mus.post("/account/2fa/off", {"current": NEWPW, "otp": pyotp.TOTP(sec).now()})[1] and Client().login("hpcust1", NEWPW) == 303)
+check("yonetici kendi 2FA'sini kapatamaz", "zorunludur" in admin.post("/account/2fa/off", {"current": ADMIN_PW, "otp": "1"})[1])
+mid = next(x["u"] for x in json.loads(admin.get("/search.json")[2]) if x["t"] == "hpcust1")
+check("2FA kapaliyken yonetici kapatma hata verir", "zaten kapalı" in admin.post(mid + "/2fa-off")[1])
+check("musteri baska hesabin 2FA'sina erisemez", mus.post(mid + "/2fa-off")[0] == 403)
+check("site denetimi musteriye acik", "Site açılıyor" in mus.post(f"/sites/{C1}/health")[1] and "Erişim denetimi" in mus.get(f"/sites/{C1}")[2], mus.last_loc)
+check("baskasinin sitesi denetlenemez", mus.post(f"/sites/{C2}/health")[0] == 404)
+api("PATCH", "/accounts/hpcust1", {"email": C1MAIL, "password": C1PW}, KEY)
 eski = Client()
 check("tasinmadan once giris acik", eski.login("hpcust1", C1PW) == 303)
 _, r = api("POST", "/accounts/hpcust1/sso", key=KEY)

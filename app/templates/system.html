@@ -35,7 +35,7 @@
 
 <section class="card">
   <div class="card-h"><h3>{{ icon("power") }} Servisler</h3></div>
-  <div class="table-wrap"><table class="table"><thead><tr><th>Servis</th><th>Durum</th><th></th></tr></thead><tbody>
+  <div class="table-wrap"><table class="table"><thead><tr><th>Servis</th><th>Durum</th><th><span class="sr">İşlemler</span></th></tr></thead><tbody>
   {% for x in s.services %}<tr><td><b>{{ x.name }}</b></td><td>{{ state(x.state) }}</td>
     <td class="r nowrap">{% for a in x.actions %}
       <form method="post" action="/system/service" class="inline" data-confirm="{{ x.name }}: {{ a }}?"><input type="hidden" name="csrf" value="{{ csrf }}">

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_macros.html" import icon, jobstate, pkg_card, meter %}
-{% block title %}Genel bakış{% endblock %}
+{% block h1 %}{% endblock %}{% block title %}Genel bakış{% endblock %}
 {% block crumb %}Genel bakış{% endblock %}
 {% block actions %}{% if role != "customer" %}<a class="btn primary sm" href="/sites#yeni">{{ icon("plus") }} Yeni site</a>{% endif %}{% endblock %}
 {% block body %}

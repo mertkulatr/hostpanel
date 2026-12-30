@@ -377,7 +377,21 @@ def advisor(p):
 
 
 MODS = ["bcmath", "curl", "gd", "imagick", "intl", "mbstring", "mysql", "opcache", "redis", "soap", "xml", "zip"]
+def health(p):
+    """Erişim denetimi: bir site dışında hepsi açık; o sitede gece kısa bir kesinti olmuş."""
+    def row(i, d):
+        dip = i == 2
+        r = {"ts": NOW - 140, "code": 200, "ms": 84 + i * 23, "ok": True, "down": 0, "why": "", "firm": False, "up": 97.9 if dip else 100.0, "avg": 91 + i * 21, "n": 288}
+        if p.get("domain"):
+            r["bars"] = [{"t": NOW - 24 * H + k * 1800, "s": "part" if dip and k == 14 else "ok"} for k in range(48)]
+        return r
+    if p.get("domain"):
+        return row(idx(p["domain"]), p["domain"])
+    return {d: row(i, d) for i, d in enumerate(SITES)}
+
+
 F = {
+    "health_get": health, "account_mail": lambda p: {"ready": True},
     "sys_status": status, "site_list": lambda p: [site(i) for i in range(8)], "site_get": site_get, "job_list": lambda p: jobs()[:p.get("limit", 50)], "job_get": job,
     "server_info": lambda p: {"ip": IP, "hostname": HOST}, "metrics_get": metrics, "usage_active": lambda p: [], "usage_get": usage, "usage_live": live, "updates_info": lambda p: UPD,
     "update_cached": lambda p: {"supported": True, "src": "/opt/hostpanel-src", "version": VERSION, "checked": NOW - 3 * H, "error": "", "branch": "main", "remote": "https://github.com/mertkulatr/hostpanel", "head": "9183b77", "remote_head": "9183b77", "behind": 0, "ahead": 0,

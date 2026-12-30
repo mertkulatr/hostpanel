@@ -4,7 +4,7 @@
 <section class="card">
   <div class="card-h"><h3>{{ icon("clock") }} Zamanlanmış görevler</h3></div>
   {% if s.cron %}
-  <div class="table-wrap"><table class="table"><thead><tr><th>Zamanlama</th><th>Komut</th><th>Durum</th><th></th></tr></thead><tbody>
+  <div class="table-wrap"><table class="table"><thead><tr><th>Zamanlama</th><th>Komut</th><th>Durum</th><th><span class="sr">İşlemler</span></th></tr></thead><tbody>
   {% for j in s.cron %}<tr>
     <td><code>{{ j.schedule }}</code>{% if j.note %}<div class="muted sm">{{ j.note }}</div>{% endif %}</td>
     <td><code class="wrap">{{ j.command }}</code></td>
@@ -13,7 +13,7 @@
       <form method="post" action="/sites/{{ d }}/cron/{{ j.id }}/toggle" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
         <button class="btn ghost xs">{{ "Durdur" if j.enabled else "Başlat" }}</button></form>
       <form method="post" action="/sites/{{ d }}/cron/{{ j.id }}/delete" class="inline" data-confirm="Görev silinsin mi?"><input type="hidden" name="csrf" value="{{ csrf }}">
-        <button class="btn ghost xs">{{ icon("trash") }}</button></form></td></tr>{% endfor %}
+        <button class="btn ghost xs" title="Sil" aria-label="Sil">{{ icon("trash") }}</button></form></td></tr>{% endfor %}
   </tbody></table></div>
   {% else %}<div class="empty">Henüz görev yok.</div>{% endif %}
 </section>

@@ -9,7 +9,6 @@ yalnızca IMAP ve süzgeç için, yalnızca 127.0.0.1'den geçerli, 30 dakikalı
 """
 import hashlib
 import json
-import os
 import re
 import secrets
 import sqlite3
@@ -19,7 +18,7 @@ import traceback
 
 import hp_mailown as own
 import hp_mailsec as sec
-from hp_core import HelperError, atomic, run
+from hp_core import HelperError, atomic
 
 SEEN = own.CONF_DIR / "mail-holds.json"
 SUPPORT_TTL, TOKEN_TTL = 1800, 60

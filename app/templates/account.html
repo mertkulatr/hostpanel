@@ -34,13 +34,20 @@
     <div class="qr">{{ pending.qr }}</div>
     <p class="center"><code>{{ pending.secret }}</code> {{ copy(pending.secret) }}</p>
     <form method="post" action="/account/2fa/confirm" class="row"><input type="hidden" name="csrf" value="{{ csrf }}">
-      <input name="otp" inputmode="numeric" maxlength="7" placeholder="123456" required autocomplete="one-time-code"><button class="btn primary">Onayla</button></form>
+      <input name="otp" inputmode="numeric" maxlength="7" placeholder="123456" aria-label="6 haneli kod" required autocomplete="one-time-code"><button class="btn primary">Onayla</button></form>
     <form method="post" action="/account/2fa/cancel" class="mt"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn ghost sm">Vazgeç</button></form>
   {% else %}
     {% if me.totp_on or role == "admin" %}
     <p>2FA <span class="badge ok">etkin</span>. Her girişte authenticator uygulamasından kod istenir; aynı kod ikinci kez kullanılamaz.</p>
     <p class="muted">Telefonunu değiştirdiysen veya anahtarın ele geçtiğinden şüpheleniyorsan yeni anahtar oluştur.</p>
     <form class="row" method="post" action="/account/2fa/start"><input type="hidden" name="csrf" value="{{ csrf }}"><input name="current" type="password" placeholder="Mevcut şifre" aria-label="Mevcut şifre" autocomplete="current-password" required><button class="btn">{{ icon("refresh") }} Yeni 2FA anahtarı oluştur</button></form>
+    {% if role != "admin" %}
+    <details class="mt"><summary>2FA'yı kapat</summary>
+    <form class="row wrap mt" method="post" action="/account/2fa/off" data-confirm="2FA kapatılsın mı? Girişte yalnızca şifre istenecek."><input type="hidden" name="csrf" value="{{ csrf }}">
+      <input name="current" type="password" placeholder="Mevcut şifre" aria-label="Mevcut şifre" autocomplete="current-password" required>
+      <input name="otp" maxlength="12" placeholder="2FA ya da kurtarma kodu" aria-label="2FA ya da kurtarma kodu" autocomplete="one-time-code" autocapitalize="none" required>
+      <button class="btn danger-ghost">Kapat</button></form></details>
+    {% endif %}
     {% else %}
     <p>2FA <span class="badge muted">kapalı</span>. Girişte yalnızca şifre isteniyor. Hesabını korumak için authenticator uygulamasıyla 2FA'yı aç.</p>
     <form class="row" method="post" action="/account/2fa/start"><input type="hidden" name="csrf" value="{{ csrf }}"><input name="current" type="password" placeholder="Mevcut şifre" aria-label="Mevcut şifre" autocomplete="current-password" required><button class="btn primary">{{ icon("shield") }} 2FA'yı aç</button></form>
@@ -53,7 +60,7 @@
   <div class="card-h"><h3>{{ icon("key") }} Güvenlik anahtarları <span class="count">{{ keys|length }}</span></h3>{% if me.key_required and keys_ok %}<span class="badge ok">her girişte zorunlu</span>{% endif %}</div>
   <p>USB güvenlik anahtarı (FIDO2, ör. YubiKey) veya Windows Hello ekle. Gizli anahtar cihazdan çıkmaz ve yalnızca bu panelin adresinde (<code>{{ key_rp }}</code>) çalışır.</p>
   {% if me.key_required and not keys_ok %}<div class="alert warn">{{ icon("alert") }}<span>Panelin adresi değişmiş; eski anahtarlar bu adreste çalışmaz ve girişte istenmiyor. Anahtarlarını yeniden ekle.</span></div>{% endif %}
-  {% if keys %}<table class="table"><thead><tr><th>Ad</th><th>Eklenme</th><th>Son kullanım</th><th></th></tr></thead><tbody>
+  {% if keys %}<table class="table"><thead><tr><th>Ad</th><th>Eklenme</th><th>Son kullanım</th><th><span class="sr">İşlemler</span></th></tr></thead><tbody>
   {% for k in keys %}<tr><td><b>{{ k.name }}</b>{% if k.rp_id != key_rp %} <span class="badge warn">eski adres: {{ k.rp_id }}</span>{% endif %}</td>
     <td class="muted">{{ k.created|dt }}</td><td class="muted">{{ k.last_used|dt }}</td>
     <td class="r"><details class="pop" data-title="{{ k.name }} kaldırılsın mı?"><summary class="btn ghost xs" title="Kaldır">{{ icon("trash") }}</summary><div class="pop-body">

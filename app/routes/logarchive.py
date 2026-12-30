@@ -21,7 +21,7 @@ ACTION_NAMES = {
     "file_compress": "Arşiv oluşturdu", "login": "Giriş", "destek": "Yönetici girişi", "teslim": "Teslim"}
 SYS_KINDS = {"kutu": "Kutuya bildirim", "dogrulama": "Doğrulama kodu", "sifirlama": "Şifre sıfırlama", "guvenlik": "Güvenlik uyarısı", "test": "Deneme", "ssl": "SSL", "disk": "Disk",
              "service": "Servis", "usage": "Kaynak kullanımı", "memory": "Bellek", "backup": "Yedek", "quota": "Disk kotası", "mail": "Gönderim sınırı", "spam": "Ani gönderim",
-             "attack": "Saldırı", "logarc": "Log arşivi", "update": "Güncelleme", "login": "Panel girişi", "mailbox": "Kutu doluluğu", "maillimit": "Gönderim kısıtı"}
+             "attack": "Saldırı", "logarc": "Log arşivi", "update": "Güncelleme", "login": "Panel girişi", "site": "Site erişimi", "mailbox": "Kutu doluluğu", "maillimit": "Gönderim kısıtı"}
 
 
 def event_args(request, views, default):

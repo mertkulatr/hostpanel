@@ -39,7 +39,7 @@
     });
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") $$("details.pop[open]").forEach((d) => d.removeAttribute("open"));
+    if (e.key === "Escape") { $$("details.pop[open]").forEach((d) => d.removeAttribute("open")); document.body.classList.remove("side-open"); }
   });
   document.addEventListener("click", (e) => {
     $$("details.pop[open]").forEach((d) => { if (!d.contains(e.target)) d.removeAttribute("open"); });
@@ -338,4 +338,77 @@
       }) });
     });
   }
+})();
+
+// Şifre sıfırlama: anahtar adresin # kısmından alınır, adres çubuğunda ve geçmişte kalmaz
+(function () {
+  const f = document.querySelector("form[data-reset]");
+  if (!f) return;
+  const t = location.hash.slice(1);
+  if (t) { f.elements.token.value = t; history.replaceState(null, "", location.pathname); }
+})();
+
+// Hızlı arama: Ctrl+K ya da üstteki düğme. Liste ilk açılışta bir kez alınır, süzme tarayıcıda yapılır.
+(function () {
+  "use strict";
+  const btn = document.querySelector("[data-find]");
+  if (!btn || !window.HTMLDialogElement) return;
+  const icons = (document.querySelector(".side use") || { getAttribute: () => "/static/icons.svg#" }).getAttribute("href").split("#")[0];
+  const low = (s) => s.toLocaleLowerCase("tr").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ı/g, "i");
+  let d, inp, ul, none, data, cur = 0;
+  const el = (n, a, ...c) => { const e = document.createElement(n); Object.entries(a).forEach(([k, v]) => e.setAttribute(k, v)); e.append(...c); return e; };
+  const row = (x, i, sub) => {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+    svg.setAttribute("class", "i"); svg.setAttribute("aria-hidden", "true"); use.setAttribute("href", icons + "#" + x.i); svg.append(use);
+    const t = el("span", {}); t.textContent = x.t;
+    const g = el("small", {}); g.textContent = x.g || "";
+    return el("li", { role: "option", id: "bul" + i, class: sub ? "sub" : "" }, el("a", { href: x.u, tabindex: "-1" }, svg, t, g));
+  };
+  const mark = (n) => {
+    const l = ul.children; if (!l.length) { inp.removeAttribute("aria-activedescendant"); return; }
+    cur = (n + l.length) % l.length;
+    Array.from(l).forEach((x, i) => x.setAttribute("aria-selected", i === cur));
+    l[cur].scrollIntoView({ block: "nearest" }); inp.setAttribute("aria-activedescendant", l[cur].id);
+  };
+  const draw = () => {
+    const w = low(inp.value).split(/\s+/).filter(Boolean), out = [];
+    (data || []).forEach((x) => {
+      const name = low(x.t), hay = name + " " + low(x.k || "") + " " + low(x.g || "");
+      if (w.every((q) => hay.includes(q))) {
+        out.push([w.length && name.startsWith(w[0]) ? 0 : w.length && name.includes(w[0]) ? 1 : 2, x]);
+      }
+      // "ornek yedek": sitenin bölümüne doğrudan git
+      (x.sub || []).forEach((s) => { const h2 = name + " " + low(s.t); if (w.length > 1 && w.every((q) => h2.includes(q)) && w.some((q) => low(s.t).includes(q))) out.push([0, { ...s, t: x.t + " · " + s.t, g: "Site" }]); });
+    });
+    out.sort((a, b) => a[0] - b[0]);
+    const list = [];
+    out.slice(0, 40).forEach(([, x]) => { list.push([x]); });
+    if (w.length && list.length && list.length <= 3 && list[0][0].sub) list.splice(1, 0, ...list[0][0].sub.map((s) => [s, true]));
+    ul.replaceChildren(...list.map(([x, sub], i) => row(x, i, sub)));
+    none.hidden = !!list.length; none.textContent = data ? "Sonuç yok" : "Yükleniyor…";
+    mark(0);
+  };
+  const open = () => {
+    if (!d) {
+      inp = el("input", { type: "search", placeholder: "Site, e-posta, müşteri veya sayfa ara", "aria-label": "Hızlı arama", role: "combobox", "aria-expanded": "true", "aria-controls": "bul", autocomplete: "off", autocapitalize: "none", spellcheck: "false" });
+      ul = el("ul", { id: "bul", role: "listbox", "aria-label": "Sonuçlar" }); none = el("p", { role: "status" });
+      d = el("dialog", { class: "find", "aria-label": "Hızlı arama" }, inp, ul, none);
+      document.body.append(d);
+      inp.addEventListener("input", draw);
+      inp.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); mark(cur + (e.key === "ArrowDown" ? 1 : -1)); }
+        if (e.key === "Enter") { e.preventDefault(); const a = ul.children[cur] && ul.children[cur].querySelector("a"); if (a) a.click(); }
+      });
+      d.addEventListener("click", (e) => { if (e.target === d || e.target.closest("a")) d.close(); });
+    }
+    if (d.open) return;
+    document.body.classList.remove("side-open");
+    inp.value = ""; d.showModal(); draw(); inp.focus();
+    if (!data) {
+      fetch(btn.dataset.find, { credentials: "same-origin" }).then((r) => { if (r.redirected) { location.reload(); throw 0; } return r.json(); })
+        .then((x) => { data = x; draw(); }).catch(() => { none.textContent = "Liste alınamadı, sayfayı yenile."; });
+    }
+  };
+  btn.addEventListener("click", open);
+  document.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); open(); } });
 })();

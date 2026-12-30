@@ -4,7 +4,7 @@
 <div class="table-wrap"><table class="table"><tbody>{% for x in pr.now %}<tr><td class="addr"><b>{% if role == "admin" and "@" in x.box %}<a href="/mailsrv/box?u={{ x.box|urlencode }}">{{ x.box }}</a>{% else %}{{ x.box }}{% endif %}</b></td><td><span class="badge {{ x.level }}">{{ x.title }}</span></td><td class="muted">{{ x.tip }}</td></tr>{% endfor %}</tbody></table></div></section>{% endif %}
 <section class="card"><div class="card-h"><h3>{{ icon("list") }} Kaydedilen hatalar</h3><span class="count">{{ pr.total }}</span>
   <nav class="seg push">{% for k, l in [(1, "24 saat"), (7, "7 gün"), (30, "30 gün")] %}<a href="{{ base }}?days={{ k }}{% if bx %}&box={{ bx|urlencode }}{% endif %}" class="{% if pr.days == k %}active{% endif %}">{{ l }}</a>{% endfor %}</nav></div>
-  <form method="get" class="row wrap mb"><input type="hidden" name="days" value="{{ pr.days }}"><input name="box" value="{{ bx }}" placeholder="E-posta adresine göre süz"><button class="btn">{{ icon("search") }} Göster</button>{% if bx %}<a class="btn ghost" href="{{ base }}?days={{ pr.days }}">Temizle</a>{% endif %}</form>
+  <form method="get" class="row wrap mb"><input type="hidden" name="days" value="{{ pr.days }}"><input name="box" value="{{ bx }}" placeholder="E-posta adresine göre süz" aria-label="E-posta adresine göre süz"><button class="btn">{{ icon("search") }} Göster</button>{% if bx %}<a class="btn ghost" href="{{ base }}?days={{ pr.days }}">Temizle</a>{% endif %}</form>
   <p class="muted">Outlook, telefon ve webmail'deki hatalı girişler ile gönderilemeyen ya da alınamayan iletiler, nedenleriyle. Ayrıntı için satıra tıkla.</p>
   {{ problem_rows(pr.rows, True) }}
   {% if not pr.rows %}<div class="empty">Bu sürede kaydedilmiş sorun yok.</div>{% endif %}

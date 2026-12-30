@@ -1,6 +1,7 @@
 {% extends "mailsrv_base.html" %}
 {% from "_macros.html" import icon, meter, copy %}
 {% from "_problems.html" import problem_rows with context %}
+{% block h1 %}{% endblock %}
 {% block mail %}
 {% macro op(name, label, ic, cls="", ask="") %}<form method="post" action="/mailsrv/box" {% if ask %}data-confirm="{{ ask }}"{% endif %}><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="u" value="{{ b.box }}"><input type="hidden" name="op" value="{{ name }}"><button class="btn sm {{ cls }}">{{ icon(ic) }} {{ label }}</button></form>{% endmacro %}
 <div class="site-head box-head"><div><h1 class="addr">{{ b.box }}</h1><p class="muted">{{ b.name }}{% if b.name %} · {% endif %}<a href="/mail/{{ b.domain }}">{{ b.domain }}</a>{% if b.twofa %} · 2FA açık{% endif %}{% if not b.active %} · <b>pasif</b>{% endif %}</p></div>

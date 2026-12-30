@@ -66,6 +66,7 @@
       d.cpu = Math.round(wave()); d.load = [j(1.1, 0.1), 0.9, 0.8]; d.mem_avail = j(d.mem_avail, 0.01);
       return answer(d);
     }
+    if (u.endsWith("/search.json") || u.endsWith("ara.json")) return answer(await real(new URL(ROOT.split("/").pop() + "-ara.json", src)).then((r) => r.json()));
     if (u.includes("/settings/update/log.json")) return answer({ log: [], running: false, exit: null });
     throw new Error("demoda kapalı");
   };

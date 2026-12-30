@@ -351,9 +351,29 @@ def a_php_ini_save(p):
 IP_RE = re.compile(r"[0-9a-fA-F:.]{3,45}")
 
 
+def _f2b_socket():
+    """Engel listeleri doğrudan servisin soketinden: her bölüm için ayrı komut başlatmak bir saniyeyi aşıyordu.
+    Kitaplık yoksa ya da yanıt beklenen biçimde değilse None döner, komut satırına düşülür."""
+    try:
+        from fail2ban.client.csocket import CSocket
+        s = CSocket("/var/run/fail2ban/fail2ban.sock", timeout=5)
+        try:
+            jails = []
+            for name in [x.strip() for x in dict(s.send(["status"])[1])["Jail list"].split(",") if x.strip()]:
+                r = {k: dict(v) for k, v in s.send(["status", name])[1]}
+                jails.append({"name": name, "banned": [str(x) for x in r["Actions"]["Banned IP list"]], "total": int(r["Actions"]["Total banned"]),
+                              "failed": int(r["Filter"]["Currently failed"])})
+            return jails
+        finally:
+            s.close()
+    except Exception:  # noqa: BLE001 - kitaplığın sürümüne göre değişen hatalar
+        return None
+
+
 def a_security_status(p):
     out = {"fail2ban": None, "ufw": None}
-    rc, o = run(["fail2ban-client", "status"])
+    out["fail2ban"] = _f2b_socket()
+    rc, o = run(["fail2ban-client", "status"]) if out["fail2ban"] is None else (1, "")
     if rc == 0:
         jails = []
         m = re.search(r"Jail list:\s*(.*)", o)

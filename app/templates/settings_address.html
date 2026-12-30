@@ -56,7 +56,7 @@
 <section class="card">
   <div class="card-h"><h3>{{ icon("mail") }} DNS: IP değişse de müşterinin kayıtları sabit kalır</h3></div>
   <p class="muted">Müşterilerin MX ve SPF kayıtlarında IP değil, <code>{{ s.mail_host }}</code> adı yazar. Yeni IP ekleyince yalnızca sen, bu adın DNS'ini güncellersin.</p>
-  <div class="table-wrap"><table class="table compact"><thead><tr><th>Kim ekler</th><th>Tür</th><th>Ad</th><th>Değer</th><th></th></tr></thead><tbody>
+  <div class="table-wrap"><table class="table compact"><thead><tr><th>Kim ekler</th><th>Tür</th><th>Ad</th><th>Değer</th><th><span class="sr">İşlemler</span></th></tr></thead><tbody>
     {% for ip in s.want %}<tr><td>Sen, bir kez</td><td>A</td><td><code>{{ s.mail_host }}</code></td><td><code>{{ ip }}</code> {{ copy(ip) }}</td><td>{% if ip in s.host_a %}<span class="badge ok">tamam</span>{% else %}<span class="badge warn">eksik</span>{% endif %}</td></tr>{% endfor %}
     <tr><td>Müşteri, bir kez</td><td>MX</td><td>alan adı</td><td><code>10 {{ s.mail_host }}</code> {{ copy("10 " ~ s.mail_host) }}</td><td></td></tr>
     <tr><td>Müşteri, bir kez</td><td>TXT</td><td>alan adı</td><td><code>{{ s.spf_value }}</code> {{ copy(s.spf_value) }}</td><td></td></tr>

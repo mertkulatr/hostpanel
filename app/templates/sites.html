@@ -6,11 +6,11 @@
 {% if pkg %}{{ pkg_card(pkg) }}{% endif %}
 <section class="card">
   <div class="card-h"><h3>{{ icon("globe") }} Siteler <span class="count">{{ sites|length }}</span></h3>
-    <input class="filter" type="search" placeholder="Ara..." data-filter="#site-table"></div>
+    <input class="filter" type="search" placeholder="Ara..." data-filter="#site-table" aria-label="Sitelerde ara"></div>
   {% if sites %}
-  <div class="table-wrap"><table class="table" id="site-table"><thead><tr><th>Alan adı</th><th>PHP</th><th>SSL</th><th>Veritabanı</th><th>Oto. yedek</th><th class="r">Disk</th><th></th></tr></thead><tbody>
+  <div class="table-wrap"><table class="table" id="site-table"><thead><tr><th>Alan adı</th><th>PHP</th><th>SSL</th><th>Veritabanı</th><th>Oto. yedek</th><th class="r">Disk</th><th><span class="sr">İşlemler</span></th></tr></thead><tbody>
   {% for x in sites %}<tr>
-    <td><a class="strong" href="/sites/{{ x.domain }}">{{ x.domain }}</a>{% if x.suspended %} <span class="badge danger">askıda</span>{% endif %}{% if x.aliases %} <span class="badge muted" title="alias">+{{ x.aliases }}</span>{% endif %}
+    <td><a class="strong" href="/sites/{{ x.domain }}">{{ x.domain }}</a>{% if x.suspended %} <span class="badge danger">askıda</span>{% endif %}{% set h = (health or {}).get(x.domain) %}{% if h and not x.suspended and not h.ok %} <span class="badge danger" title="{{ h.why }}">açılmıyor</span>{% endif %}{% if x.aliases %} <span class="badge muted" title="alias">+{{ x.aliases }}</span>{% endif %}
       <a class="muted ml" href="{{ 'https' if x.ssl else 'http' }}://{{ x.domain }}" target="_blank" rel="noopener" title="Siteyi aç">{{ icon("external", "sm") }}</a></td>
     <td><span class="badge muted">PHP {{ x.php }}</span></td>
     <td>{{ ssl_badge(x) }}</td>

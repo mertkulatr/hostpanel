@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS api_keys(id TEXT PRIMARY KEY, name TEXT, secret_hash 
     account_id INTEGER NOT NULL, ips TEXT DEFAULT '', created INTEGER, last_used INTEGER, last_ip TEXT);
 CREATE TABLE IF NOT EXISTS sso_tokens(token_hash TEXT PRIMARY KEY, account_id INTEGER NOT NULL,
     expires INTEGER NOT NULL, created_by TEXT);
+CREATE TABLE IF NOT EXISTS pw_reset(token_hash TEXT PRIMARY KEY, account_id INTEGER NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS transfer_codes(id TEXT PRIMARY KEY, secret_hash TEXT NOT NULL, ip TEXT DEFAULT '', created INTEGER,
     expires INTEGER NOT NULL, last_used INTEGER, created_by TEXT);
 """
@@ -758,7 +759,63 @@ def set_password(actor, target, password=None):
         raise AccountError("şifre en az 12 karakter olmalı, harf ve rakam içermeli")
     q("UPDATE admins SET pw_hash = ? WHERE id = ?", (ph.hash(password), target["id"]))
     q("DELETE FROM sessions WHERE admin_id = ?", (target["id"],))
+    q("DELETE FROM pw_reset WHERE account_id = ?", (target["id"],))
     return gen
+
+
+def totp_off(aid):
+    """Müşteri ya da bayi hesabının 2FA'sını kapatır; eski anahtar ve kurtarma kodları geçersiz olur."""
+    q("UPDATE admins SET totp_on = 0, totp_secret = ?, pending_totp = NULL, recovery = NULL, totp_last = 0 WHERE id = ? AND role IN ('customer','reseller')",
+      (pyotp.random_base32(), aid))
+
+
+def reset_2fa(actor, target):
+    """Telefonunu kaybeden müşteri için: yalnızca hesabı yönetebilen (yönetici ya da bayisi)."""
+    if not manageable(actor, target):
+        raise AccountError("bu hesabı yönetme yetkin yok")
+    if not target["totp_on"]:
+        raise AccountError("bu hesapta 2FA zaten kapalı")
+    totp_off(target["id"])
+
+
+# ---------------- şifremi unuttum ----------------
+
+RESET_TTL = 1800
+
+
+def reset_find(text):
+    """Kullanıcı adı ya da kayıtlı e-postaya uyan müşteri/bayi hesapları. Yöneticiler, askıdakiler ve taşınanlar hariç."""
+    text = (text or "").strip().lower()[:190]
+    if not text:
+        return []
+    return [a for a in q("SELECT * FROM admins WHERE (username = ? OR email = ?) AND role IN ('customer','reseller') ORDER BY id LIMIT 5", (text, text))
+            if a["email"] and not a["suspended"] and not a["moved_to"]]
+
+
+def reset_create(acc):
+    """Tek kullanımlık anahtar; hesap başına saatte en fazla 3 (sınır dolduysa None)."""
+    now = int(time.time())
+    q("DELETE FROM pw_reset WHERE created < ?", (now - 3600,))
+    if q("SELECT COUNT(*) AS n FROM pw_reset WHERE account_id = ?", (acc["id"],), one=True)["n"] >= 3:
+        return None
+    tok = secrets.token_urlsafe(32)
+    q("INSERT INTO pw_reset(token_hash, account_id, created, expires) VALUES(?,?,?,?)", (_h(tok), acc["id"], now, now + RESET_TTL))
+    return tok
+
+
+def reset_use(tok, password):
+    """Anahtar geçerliyse şifreyi değiştirir, bütün oturumları kapatır ve hesabı döner. 2FA açıksa açık kalır."""
+    if not strong(password):
+        raise AccountError("Şifre en az 12 karakter olmalı, harf ve rakam içermeli")
+    # silme ve okuma tek adımda: aynı bağlantı iki istekte birden kullanılamaz
+    rows = q("DELETE FROM pw_reset WHERE token_hash = ? AND expires > ? RETURNING account_id", (_h(str(tok)[:100]), int(time.time())))
+    acc = get(rows[0]["account_id"]) if rows else None
+    if not acc or acc["suspended"] or acc["moved_to"] or (acc["role"] or "admin") == "admin":
+        raise AccountError("Bağlantı geçersiz, kullanılmış ya da süresi dolmuş. Yenisini iste.")
+    q("UPDATE admins SET pw_hash = ? WHERE id = ?", (ph.hash(password), acc["id"]))
+    q("DELETE FROM sessions WHERE admin_id = ?", (acc["id"],))
+    q("DELETE FROM pw_reset WHERE account_id = ?", (acc["id"],))
+    return acc
 
 
 @_serial
@@ -804,6 +861,7 @@ def drop_row(aid):
     """Hesap satırını ona bağlı her şeyle birlikte siler (numara yeniden kullanılabilir, iz kalmasın)."""
     q("DELETE FROM sessions WHERE admin_id = ?", (aid,))
     q("DELETE FROM sso_tokens WHERE account_id = ?", (aid,))
+    q("DELETE FROM pw_reset WHERE account_id = ?", (aid,))
     q("DELETE FROM api_keys WHERE account_id = ?", (aid,))
     q("DELETE FROM owned WHERE account_id = ?", (aid,))
     q("DELETE FROM admin_keys WHERE admin_id = ?", (aid,))
@@ -1023,6 +1081,9 @@ def _set_resource(actor, kind, name, quota_mb, count):
     qmb = _quota(quota_mb if quota_mb is not None else (r["quota_mb"] if r else 0),
                  kind == "maildomain" or (acc is not None and bool(acc["disk_mb"])))
     cnt = int(count if count is not None else (r["count"] if r else 0) or 0)
+    if kind == "maildomain" and count is not None and not 1 <= cnt <= 1000:
+        # 0 yazılırsa payı boşalır ama sunucudaki kutu hakkı eski değerinde kalırdı
+        raise AccountError("posta kutusu sayısı 1-1000 olmalı")
     pl = None
     if flexible(acc):
         fits(acc, boxes=cnt, skip=(kind, name))

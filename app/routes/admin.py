@@ -10,7 +10,7 @@ from markupsafe import Markup
 import accounts as A
 import seckeys
 from core import act, audit, call, need, ph, put_secret, q, redirect, render
-from routes.auth import confirm_password, recovery_hash, totp_counter
+from routes.auth import confirm_password, fail, locked, recovery_hash, totp_counter, use_recovery
 
 router = APIRouter()
 ISSUER = "Hostpanel"
@@ -152,6 +152,28 @@ def totp_cancel(request: Request, csrf: str = Form("")):
     u = need(request, csrf)
     q("UPDATE admins SET pending_totp = NULL WHERE id = ?", (u["admin_id"],))
     return redirect("/account")
+
+
+@router.post("/account/2fa/off")
+def totp_disable(request: Request, csrf: str = Form(""), current: str = Form(""), otp: str = Form("")):
+    """Müşteri ve bayi 2FA'yı kapatabilir; şifre ve uygulamadaki kod (ya da kurtarma kodu) birlikte istenir."""
+    u = need(request, csrf)
+    if (u["role"] or "admin") == "admin":
+        return redirect("/account", err="Yönetici hesabında 2FA zorunludur")
+    err = confirm_password(request, u, current)
+    if err:
+        return redirect("/account", err=err)
+    me = q("SELECT * FROM admins WHERE id = ?", (u["admin_id"],), one=True)
+    key, counter = f"o:{u['admin_id']}", totp_counter(me["totp_secret"], otp)
+    if locked(key):
+        return redirect("/account", err="Çok fazla hatalı deneme. 15 dakika sonra tekrar dene.")
+    if not (counter is not None and counter > (me["totp_last"] or 0)) and not use_recovery(me, otp):
+        fail(key)
+        audit(u["username"], request, "totp_off:HATA")
+        return redirect("/account", err="2FA kodu doğrulanamadı. Uygulamadaki güncel kodu ya da bir kurtarma kodunu gir.")
+    A.totp_off(me["id"])
+    audit(u["username"], request, "totp_off")
+    return redirect("/account", ok="2FA kapatıldı. Girişte artık yalnızca şifre istenir.")
 
 
 @router.post("/account/2fa/confirm")

@@ -244,6 +244,9 @@ for base, user in (("/demo/yonetici", "ornekyonetici"), ("/demo/musteri", "elif"
     c = Crawl(base, toks[user])
     c.fetch("/")
     c.write()
+    code, _, body = get("/search.json", toks[user])
+    fix = lambda x: {**x, "u": f"{base}/{c.map[x['u']]}/".replace("//", "/") if c.map.get(x["u"]) is not None else base + "/", **({"sub": [fix(y) for y in x["sub"]]} if "sub" in x else {})}  # noqa: B023, E731
+    (OUT / "static" / (base.rsplit("/", 1)[1] + "-ara.json")).write_text(json.dumps([fix(x) for x in json.loads(body)]))
 if BAD:
     raise SystemExit("EKSİK:\n" + "\n".join(BAD))
 webmail()

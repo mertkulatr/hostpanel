@@ -7,11 +7,11 @@
     <div class="card-h"><h3>{{ icon("edit") }} <code class="wrap">{{ f.path }}</code></h3>
       <div class="row wrap">
         <a class="btn ghost sm" href="/sites/{{ d }}/files?path={{ f.path|parent|urlencode }}">Kapat</a>
-        <a class="btn ghost sm" href="/sites/{{ d }}/files/download?path={{ f.path|urlencode }}">{{ icon("download") }}</a>
+        <a class="btn ghost sm" href="/sites/{{ d }}/files/download?path={{ f.path|urlencode }}" title="İndir" aria-label="İndir">{{ icon("download") }}</a>
         <button class="btn sm" name="close" value="1">Kaydet ve kapat</button>
         <button class="btn primary sm">{{ icon("check") }} Kaydet <kbd>Ctrl+S</kbd></button>
       </div></div>
-    <textarea name="content" class="code" spellcheck="false" wrap="off" data-tab>{{ f.content }}</textarea>
+    <textarea name="content" class="code" spellcheck="false" wrap="off" data-tab aria-label="Dosya içeriği">{{ f.content }}</textarea>
     <div class="editor-foot muted"><span data-pos>Satır 1, Sütun 1</span> · <span>{{ f.content|length }} karakter</span> · UTF-8</div>
   </form>
 </section>

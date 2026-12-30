@@ -4,7 +4,7 @@
 {% if not sv.enabled %}<div class="alert warn">{{ icon("alert") }}<span>FTP sunucusu kapalı.{% if role == "admin" %} <a href="/settings/ftp">Ayarlar &gt; FTP</a> bölümünden açabilirsin.{% else %} Açılması için hizmet sağlayıcınla görüş.{% endif %}</span></div>{% endif %}
 <section class="card">
   <div class="card-h"><h3>{{ icon("user") }} FTP hesapları</h3><span class="count">{% if hak %}{{ hak[0] }} / {{ hak[1] }}{% else %}{{ f.accounts|length }}{% endif %}</span></div>
-  {% if f.accounts %}<div class="table-wrap"><table class="table"><thead><tr><th>Kullanıcı adı</th><th>Klasör</th><th>Açılış</th><th></th></tr></thead><tbody>
+  {% if f.accounts %}<div class="table-wrap"><table class="table"><thead><tr><th>Kullanıcı adı</th><th>Klasör</th><th>Açılış</th><th><span class="sr">İşlemler</span></th></tr></thead><tbody>
   {% for a in f.accounts %}<tr><td><code>{{ a.login }}</code> {{ copy(a.login) }}</td><td><code>/{{ a.dir }}</code></td><td class="nowrap muted">{{ a.created|dt }}</td>
     <td class="r"><details class="ftp-pw"><summary class="btn ghost xs">Şifre değiştir</summary><form method="post" action="/sites/{{ d }}/ftp/{{ a.name }}/password">{{ csrf_input(csrf) }}
         <div class="prefixed"><input name="password" type="text" required minlength="10" autocomplete="new-password" data-pw aria-label="{{ a.login }} için yeni şifre"><button type="button" class="btn ghost xs" data-genpw title="Şifre üret">{{ icon("refresh") }}</button></div><button class="btn xs">Kaydet</button></form></details>
