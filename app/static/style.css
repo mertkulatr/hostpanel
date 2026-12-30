@@ -487,6 +487,8 @@ i.c1,.qp-files{background:var(--primary)}i.c2,.qp-dbs{background:var(--info)}i.c
   .apis td{display:block;border:0;padding:4px 0}.apis tr{display:block;border-bottom:1px solid var(--border);padding:8px 0}
   .table.stack td:first-child.nowrap{justify-content:flex-start}.fm-table th:nth-child(6){width:112px}
   .sess tr{display:flex;flex-wrap:wrap;align-items:center;border-bottom:1px solid var(--border);padding:4px 0}.sess td{border:0;padding:4px 6px}.sess td:first-child{flex:1 1 100%}.sess td:last-child{margin-left:auto}.ua{max-width:72vw}
+  .table.compact:not(.fixed) td.ellip{width:99%;max-width:0}
+  .table.compact:not(.fixed) td:not(.muted):not(.r):not(.ellip){overflow-wrap:anywhere}.table.compact:not(.fixed) td.nowrap{white-space:normal}.row.mt{flex-wrap:wrap}
   .table.fixed td:nth-child(1){width:86px}.table.fixed td:nth-child(2){width:58px}.table.fixed td{padding:6px 5px}.table.fixed td.ellip{display:none}
 }
 /* güvenlik duvarı */

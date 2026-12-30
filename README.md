@@ -180,6 +180,11 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.29.1 (2026-12-30) — gezilebilir demo ve telefon görünümü
+- Tanıtım sitesine gezilebilir demo eklendi: [host-panel.tr/demo](https://host-panel.tr/demo/). Panelin gerçek sayfaları örnek verilerle düz HTML olarak üretilir, arkasında çalışan bir program yoktur. Yeniden üretmek için: `/opt/hostpanel/venv/bin/python tools/demo/uret.py HEDEF`
+- Telefonda müşteri ana sayfası, güvenlik duvarı, iş ayrıntısı ve sunucu aktarımı sayfaları artık yana taşmıyor
+- Web ve e-postası birlikte açık olan bazı hesaplarda müşteri sayfasında yanlışlıkla "yalnızca e-posta" yazması düzeltildi
+
 ### 2.29.0 (2026-12-30) — pakete göre FTP hesabı hakkı ve Paymenter ek özellikleri
 - Pakete **FTP hesabı hakkı** eklendi (müşteri sayfası, API `max_ftp`, Paymenter ürün ayarı *FTP hesabı hakkı*; 0 = sınırsız). Hesabın bütün
   siteleri birlikte sayılır, bayinin toplam hakkı müşterilerinde de geçerlidir. Hak düşerse var olan hesaplar çalışır, yenisi açılmaz.

@@ -1,0 +1,8 @@
+/* Demo şeridi ve uyarısı; panelin ve webmailin kendi stilinden sonra yüklenir */
+.demo-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 20px;padding:9px 28px;background:#22d3ee;color:#082f3a;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.demo-bar b{margin-right:8px}.demo-bar nav{display:flex;flex-wrap:wrap;gap:0 18px}
+.demo-bar a{color:#082f3a;font-weight:600;text-decoration:underline;text-underline-offset:3px;padding:3px 0}.demo-bar a:hover{color:#000}
+.demo-not{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:9999;max-width:min(560px,calc(100vw - 32px));padding:13px 18px;border-radius:10px;background:#0f172a;color:#fff;font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;box-shadow:0 0 0 1px #ffffff2e,0 12px 32px #0006}
+.demo-bar.wm{height:42px;flex-wrap:nowrap;overflow:hidden;padding:0 16px;white-space:nowrap}
+.demo-bar.wm~#root .app{height:calc(100vh - 42px);height:calc(100dvh - 42px)}
+@media(max-width:760px){.demo-bar{padding:8px 16px}.demo-bar.wm span{display:none}.demo-bar.wm nav{width:100%;justify-content:space-between;flex-wrap:nowrap;gap:12px;font-size:13px}}
