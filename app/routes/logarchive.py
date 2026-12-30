@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
+import accounts as A
 from core import act, audit, call, clean_spool, need, redirect, render, spool_path
 
 router = APIRouter()
@@ -17,7 +18,7 @@ ACTION_NAMES = {
     "file_create": "Dosya oluşturdu", "file_touch": "Dosya oluşturdu", "file_write": "Dosyayı değiştirdi", "file_upload": "Yeni dosya yükledi",
     "file_overwrite": "Dosyanın üzerine yükledi", "file_download": "Dosya indirdi", "file_delete": "Sildi", "file_rmdir": "Klasör sildi", "file_mkdir": "Klasör oluşturdu",
     "file_rename": "Adını değiştirdi", "file_move": "Taşıdı", "file_copy": "Kopyaladı", "file_chmod": "İzin değiştirdi", "file_extract": "Arşiv açtı",
-    "file_compress": "Arşiv oluşturdu", "login": "Giriş", "teslim": "Teslim"}
+    "file_compress": "Arşiv oluşturdu", "login": "Giriş", "destek": "Yönetici girişi", "teslim": "Teslim"}
 SYS_KINDS = {"kutu": "Kutuya bildirim", "dogrulama": "Doğrulama kodu", "sifirlama": "Şifre sıfırlama", "guvenlik": "Güvenlik uyarısı", "test": "Deneme", "ssl": "SSL", "disk": "Disk",
              "service": "Servis", "usage": "Kaynak kullanımı", "memory": "Bellek", "backup": "Yedek", "quota": "Disk kotası", "mail": "Gönderim sınırı", "spam": "Ani gönderim",
              "attack": "Saldırı", "logarc": "Log arşivi", "update": "Güncelleme", "login": "Panel girişi", "mailbox": "Kutu doluluğu", "maillimit": "Gönderim kısıtı"}
@@ -38,7 +39,7 @@ def events_page(request, u, tmpl, views, base, fixed=None, since=0, **ctx):
     page = request.query_params.get("page", "1")
     r, err = {"rows": [], "total": 0, "page": 1, "pages": 1}, None
     try:
-        r = call("events_query", _timeout=300, limit=100, page=int(page) if page.isdigit() and 0 < int(page) <= 100000 else 1, since=since, **f)
+        r = call("events_query", _timeout=300, limit=100, page=int(page) if page.isdigit() and 0 < int(page) <= 100000 else 1, since=since, customer=not A.is_admin(u), **f)
     except (RuntimeError, OSError) as e:
         err = str(e)
     qs = urlencode({k: v for k, v in f.items() if v and not (fixed and k == "domain")})
@@ -53,7 +54,7 @@ def events_download(request, u, form, views, base, fixed=None, since=0):
         return redirect(base, err="Geçersiz bölüm")
     clean_spool()
     try:
-        r = call("events_export", _timeout=600, since=since, **f)
+        r = call("events_export", _timeout=600, since=since, customer=not A.is_admin(u), **f)
     except (RuntimeError, OSError) as e:
         return redirect(base, err=str(e), view=f["view"])
     audit(u["username"], request, "events_export", " ".join(f"{k}={v}" for k, v in f.items() if v) + f" ({r['rows']} satır)")

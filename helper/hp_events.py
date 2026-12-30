@@ -60,6 +60,10 @@ def _db():
         c.execute("PRAGMA journal_mode=WAL")
     c.row_factory = sqlite3.Row
     c.executescript(SCHEMA)
+    if not _get(c, "destek"):     # 2.28.3 ve öncesinde yönetici girişi yalnızca ayrıntı metninden belliydi
+        with c:
+            c.execute("UPDATE event SET action='destek' WHERE kind='eposta' AND proto='Webmail' AND ok=1 AND action='login' AND detail LIKE 'yönetici % açtı, %'")
+            _set(c, "destek", 1)
     return c
 
 
@@ -89,7 +93,7 @@ def _add(c, ts, kind, action, **k):
 
 def _end(c, sess, ts, **k):
     """Oturumun bitişini yazar; açık başlangıç kaydı yoksa bir şey yapmaz."""
-    r = c.execute("SELECT id FROM event WHERE sess=? AND end IS NULL AND ok=1 AND action='login' ORDER BY id DESC LIMIT 1", (sess,)).fetchone()
+    r = c.execute("SELECT id FROM event WHERE sess=? AND end IS NULL AND ok=1 AND action IN ('login','destek') ORDER BY id DESC LIMIT 1", (sess,)).fetchone()
     if r:
         sets = {"end": int(ts), **k}
         c.execute(f"UPDATE event SET {','.join(x + '=?' for x in sets)} WHERE id=?", (*sets.values(), r[0]))
@@ -370,7 +374,7 @@ def webmail_line(c, ts, m):
         return
     user, ip = str(v.get("user", "")).lower(), _ip(v.get("ip"))
     if v.get("e") == "giris":
-        _add(c, ts, "eposta", "login", user=user, domain=_dom(user), ip=ip, proto="Webmail", sess="wm" + v["s"], detail=(f"yönetici {v['yonetici']} açtı, " if v.get("yonetici") else "") + str(v.get("ua", ""))[:200])
+        _add(c, ts, "eposta", "destek" if v.get("yonetici") else "login", user=user, domain=_dom(user), ip=ip, proto="Webmail", sess="wm" + v["s"], detail=(f"yönetici {v['yonetici']} açtı, " if v.get("yonetici") else "") + str(v.get("ua", ""))[:200])
     elif v.get("e") == "cikis":
         _end(c, "wm" + v["s"], ts)
     elif v.get("e") == "gonder":
@@ -539,7 +543,7 @@ def _filters(p):
     if res not in ("", "ok", "hata"):
         raise HelperError("geçersiz sonuç")
     return {"view": view, "a": int(a), "b": int(b), "net": net, "text": str(p.get("text") or "").strip()[:200], "domain": d, "result": res,
-            "user": str(p.get("user") or "").strip()[:200]}
+            "user": str(p.get("user") or "").strip()[:200], "customer": bool(p.get("customer"))}
 
 
 def _like(s):
@@ -586,6 +590,8 @@ def _select(f):
         else:
             w.append("kind=?")
             v.append(f["view"])
+        if f.get("customer"):       # yöneticinin kutuyu açması müşterinin hizmet kaydı değildir; yalnızca yönetici görür
+            w.append("action<>'destek'")
         if f["domain"]:
             w.append("domain=?")
             v.append(f["domain"])

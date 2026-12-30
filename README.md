@@ -180,6 +180,10 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.28.4 (2026-12-30) — müşteri yalnızca kendi hizmetinin kayıtlarını görür
+- Yöneticinin destek için kutuyu açması müşterinin ve bayinin detaylı logunda ve CSV'sinde görünmez; yönetici kayıtlarında eksiksiz durur.
+- Yönetici girişi artık tarayıcı adından değil ayrı bir işaretten tanınır; tarayıcı adını değiştiren biri kendini yönetici gibi gösteremez.
+
 ### 2.28.3 (2026-12-30) — webmail: kaydedilmemiş değişiklik uyarısı
 - Ayarlarda (filtre, imza, otomatik yanıt, yönlendirme…) kaydetmeden başka bölüme geçilirse sorulur: kaydet ve çık, kaydetmeden çık, düzenlemeye devam et.
   Randevu, görev, not ve kişi penceresi de yazılanlar varken yanlışlıkla kapanmaz.

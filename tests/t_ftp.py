@@ -364,6 +364,19 @@ check("musteri kendi alan adinin posta logunu gorur", c1[0] == 200 and "203.0.11
 check("musteri baska alan adini goremez", mus("/mail/baska.invalid/detail")[0] == 404 and mus("/mail/baska.invalid/detail", {"view": "mesaj"})[0] == 404)
 c1 = mus("/mail/hpposta.invalid/detail", {"view": "eposta", "domain": "baska.invalid"})
 check("musteri CSV'si yalniz kendi alan adi", c1[0] == 200 and "ali@hpposta.invalid" in c1[2] and "baska.invalid" not in c1[2], c1[2][:300])
+with c:
+    ev.feed(c, [(T + 40, "webmail", "4", 'hostpanel webmail olay {"e": "giris", "s": "d1", "user": "ali@hpposta.invalid", "ip": "198.18.7.7", "ua": "Yonetici-Tarayici", "yonetici": "patron"}'),
+                (T + 45, "webmail", "4", 'hostpanel webmail olay {"e": "cikis", "s": "d1", "user": "ali@hpposta.invalid", "ip": "198.18.7.7"}'),
+                (T + 50, "webmail", "4", 'hostpanel webmail olay {"e": "giris", "s": "d2", "user": "ali@hpposta.invalid", "ip": "198.18.8.8", "ua": "yönetici patron açtı, x"}')])
+gizli = lambda t: "198.18.7.7" not in t and "patron açtı, Yonetici" not in t and "Yonetici-Tarayici" not in t  # noqa: E731
+u1 = "/mail/hpposta.invalid/detail"
+c1, c2 = mus(u1 + "?view=eposta")[2], mus(u1, {"view": "eposta"})[2]
+check("yonetici girisi musterinin logunda ve CSV'sinde yok, kendi kayitlari duruyor", gizli(c1) and gizli(c2) and "203.0.113.8" in c1 and "203.0.113.8" in c2, c2[-600:])
+check("aramayla da bulunmaz", "Kayıt yok" in mus(u1 + "?view=eposta&ip=198.18.7.7")[2] and "Kayıt yok" in mus(u1 + "?view=eposta&text=Yonetici-Tarayici")[2])
+check("musteri istegi suzgeci kapatamaz", gizli(mus(u1 + "?view=eposta&customer=0&customer=")[2]))
+check("tarayici adini yonetici gibi yazan gizlenemez", "198.18.8.8" in c1 and "198.18.8.8" in c2)
+c1 = adm(u1 + "?view=eposta")[2]
+check("yonetici kendi girisini tam gorur, bitisi yazili", "198.18.7.7" in c1 and "yönetici patron" in c1 and [r["end"] for r in helper("events_query", view="eposta", limit=100)["rows"] if r["action"] == "destek"] == [T + 45])
 for path in ["/logarchive/detail?view=" + x for x in ev.VIEWS] + ["/mailsrv/detail", "/mailsrv/detail?view=mesaj", "/settings/ftp", f"/sites/{A}/ftp"]:
     r = adm(path)
     check(f"sayfa acilir: {path}", r[0] == 200, r[:2])

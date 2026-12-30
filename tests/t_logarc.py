@@ -379,6 +379,7 @@ check("alan adi suzgeci: alt ad dahil, benzer ad haric", sorted(r["sayfa"] for r
 check("hesap tablosunda formul calismaz", rows[0]["tarayici"] == "'=1+1", rows[0])
 check("tutanak, damga ve kok pakette; ozgun paket istenmedikce yok", {f"tutanak/{DAYS[2]}.tsr", f"tutanak/{DAYS[0]}.json", "kamusm-kok.pem", "BENIOKU.txt"} <= set(z.namelist())
       and not any(n.startswith("paket/") for n in z.namelist()), z.namelist())
+time.sleep(0.5)     # dosya, yanıt bittikten hemen sonra silinir
 check("dosya bir kez indirilir", "yeniden oluştur" in web(f"/logarchive/export/{j['id']}")[1])
 j = job(helper("logarc_export", **{"from": DAYS[0], "to": DAYS[2], "ip": "2001:db8::/64", "full": True}))
 z = zipfile.ZipFile(f"/opt/hostpanel/data/spool/{j['result']['token']}")

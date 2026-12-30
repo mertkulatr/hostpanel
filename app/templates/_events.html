@@ -29,7 +29,7 @@
   {% for r in ev.rows %}<tr><td class="nowrap"><div>{{ r.ts|dt("%d.%m.%Y %H:%M:%S") }}{% if r.end %}<br><small class="muted">{{ r.end|dt("%d.%m.%Y %H:%M:%S") }}</small>{% elif r.ok %}<br><small class="muted">sürüyor</small>{% endif %}</div></td>
     <td class="ev-d"><div>{% if r.user %}<b>{{ r.user }}</b>{% else %}<span class="muted">{{ "dış sunucu" if r.action == "teslim" else "bilinmiyor" }}</span>{% endif %}</div></td><td class="ev-ip"><div><code>{{ r.ip }}</code>{% if r.lip %}<br><small class="muted">hedef {{ r.lip }}</small>{% endif %}</div></td><td class="nowrap">{{ r.proto }}</td>
     <td class="nowrap sm">{% if r.bin is not none or r.bout is not none %}↑ {{ (r.bin or 0)|size }} ↓ {{ (r.bout or 0)|size }}{% elif r.proto.startswith(("SMTP", "Submission")) and r.ok %}{{ r.detail }}{% else %}{{ yok() }}{% endif %}</td>
-    <td><div>{{ res(r) }}{% if not r.ok %}<br><small title="{{ r.why.tip }}">{{ r.why.title }}</small>{% elif r.detail.startswith("yönetici ") %}<br><small class="muted">{{ r.detail.split(",")[0] }}</small>{% endif %}</div></td></tr>{% endfor %}
+    <td><div>{{ res(r) }}{% if not r.ok %}<br><small title="{{ r.why.tip }}">{{ r.why.title }}</small>{% elif r.action == "destek" %}<br><small class="muted">{{ r.detail.split(",")[0] }}</small>{% endif %}</div></td></tr>{% endfor %}
   </tbody></table></div>
   {% elif v == "mesaj" %}
   <div class="table-wrap"><table class="table"><thead><tr><th>Zaman</th><th>Gönderen</th><th>Alıcı</th><th>Kaynak IP</th><th>Boyut</th><th>Kuyruk no ve Message-ID</th></tr></thead><tbody>
