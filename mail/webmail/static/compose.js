@@ -99,8 +99,10 @@ function compose(o) {
     busy = true; go.disabled = true; clearTimeout(timer); state.textContent = "Gönderiliyor…"; dirty = true;
     if (at || !st.delay) return deliver(at);
     box.hidden = true;
-    const run = () => { clearTimeout(t); note.remove(); S.pending = null; return guard(deliver)(); }, t = setTimeout(run, st.delay * 1000);
-    const note = toast(`Gönderiliyor… (${st.delay} sn)`, false, {t: "Geri al", keep: true, on: () => { clearTimeout(t); S.pending = null; busy = false; go.disabled = false; state.textContent = ""; box.hidden = false; mark(); ed.focus(); }});
+    const end = Date.now() + st.delay * 1000, left = h("b", {"aria-hidden": "true"}, String(st.delay));  // ekran okuyucu her saniyeyi okumasın
+    const beat = setInterval(() => { left.textContent = String(Math.max(1, Math.ceil((end - Date.now()) / 1000))); }, 200), stop = () => { clearTimeout(t); clearInterval(beat); };
+    const run = async () => { stop(); left.remove(); note.querySelector("button").remove(); S.pending = null; try { return await guard(deliver)(); } finally { note.remove(); } }, t = setTimeout(run, st.delay * 1000);
+    const note = toast(["Gönderiliyor… ", left], false, {t: "Geri al", keep: true, on: () => { stop(); S.pending = null; busy = false; go.disabled = false; state.textContent = ""; box.hidden = false; mark(); ed.focus(); }});
     S.pending = {flush: run};
   });
   const plan = () => {

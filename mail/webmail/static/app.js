@@ -5,6 +5,7 @@ const root = document.getElementById("root");
 const S = {me: null, folders: [], folder: "INBOX", page: 1, q: "", adv: {}, filter: "", list: null, sel: new Set(), last: 0, msg: null, comp: null, pending: null, events: [], tasks: [], jobs: 0};
 const POP = new URLSearchParams(location.search).has("pop");
 let poll = null, seq = 0;
+const live = {at: 0, full: 0, sig: "", next: 0, busy: false};  // kendiliğinden yenileme
 
 /* ---- ortak parçalar ---- */
 function h(tag, props, ...kids) {
@@ -163,28 +164,42 @@ async function start() {
   app.classList.toggle("support", !!S.me.support);
   root.replaceChildren(app); const w = store.get("list"); if (w) panes.style.setProperty("--list", w + "px");
   await loadFolders(); await route();
-  clearInterval(poll); poll = setInterval(tick, 45000);
+  live.next = (S.folders.find(f => f.name === "INBOX") || {}).next || 0; live.sig = ""; live.at = live.full = Date.now(); clearInterval(poll); poll = setInterval(tick, 10000);
   loadPim().catch(() => {});
 }
 function mod() { const m = /^#(calendar|contacts|tasks|notes|settings)\b/.exec(location.hash); return m ? m[1] : "mail"; }
+/* 10 saniyede bir (sekme arkadayken 30) yalnızca klasör sayıları sorulur; liste, klasör değiştiyse ya da 2 dakikada bir (başka cihazdaki bayrak vb.) yenilenir */
 async function tick() {
-  if (!S.me) return;
+  const bg = document.hidden;
+  if (!S.me || live.busy || (bg && Date.now() - live.at < 29000)) return;
+  live.busy = true; live.at = Date.now();
   try {
     remind();
-    const old = (S.folders.find(f => f.name === "INBOX") || {}).unseen || 0;
-    if (document.hidden && !S.me.settings.notify) return;
-    await loadFolders(); await refreshMe();
-    const now = (S.folders.find(f => f.name === "INBOX") || {}).unseen || 0;
-    if (now > old) notify("Yeni ileti", `Gelen kutunda ${now} okunmamış ileti var.`);
-    if (!document.hidden && mod() === "mail" && S.folder !== "~planned" && !S.sel.size && S.page === 1 && !openMenu) await load(true);
-  } catch { /* bir sonraki turda yeniden denenir */ }
+    await loadFolders(true, bg); if (!bg) await refreshMe();
+    const box = S.folders.find(f => f.name === "INBOX"), cur = S.folders.find(f => f.name === S.folder), old = live.next;
+    if (box) live.next = box.next;
+    if (old && box && box.next > old && box.unseen && !POP) fresh(old, bg).catch(() => {});
+    if (bg || POP || mod() !== "mail" || !cur || S.busy || S.drag || openMenu) return;  // açık menü ve sürükleme bozulmaz; sonraki turda yenilenir
+    const sig = [cur.name, cur.next, cur.total, cur.unseen].join("|"), full = Date.now() - live.full > 120000;
+    if (sig === live.sig && !full) return;
+    await load(true); live.sig = sig; if (full) live.full = Date.now();
+  } catch { /* bir sonraki turda yeniden denenir */ } finally { live.busy = false; }
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
+addEventListener("online", () => tick());
+async function fresh(since, bg) {
+  const r = await api("/api/messages?" + new URLSearchParams({folder: "INBOX", filter: "unseen", ...(bg ? {bg: 1} : {})})), n = r.messages.filter(m => m.uid >= since);
+  if (n.length) notify(n.length > 1 ? n.length + " yeni ileti" : "Yeni ileti", n.length > 1 ? n.slice(0, 3).map(m => who(m.from[0])).join(", ") : `${who(n[0].from[0])} · ${n[0].subject || "(konu yok)"}`);
 }
 function notify(title, body) {
   toast(title + (body ? ": " + body : ""));
   if (S.me.settings.notify && document.hidden && "Notification" in window && Notification.permission === "granted") { const n = new Notification(title, {body, icon: "/static/icon.svg"}); n.onclick = () => { window.focus(); n.close(); }; }
 }
-async function loadFolders() {
-  const [f, j] = await Promise.all([api("/api/folders"), api("/api/scheduled")]); S.folders = f.folders; S.jobs = j.jobs.length; S.jobsBad = j.jobs.some(x => x.state === "failed"); drawMods(); if (mod() === "mail") drawSide();
+async function loadFolders(quiet, bg) {
+  const q = bg ? "?bg=1" : "", was = JSON.stringify([S.folders, S.jobs, S.jobsBad]);
+  const [f, j] = await Promise.all([api("/api/folders" + q), api("/api/scheduled" + q)]); S.folders = f.folders; S.jobs = j.jobs.length; S.jobsBad = j.jobs.some(x => x.state === "failed");
+  if (quiet && was === JSON.stringify([S.folders, S.jobs, S.jobsBad])) return;
+  drawMods(); if (mod() === "mail") drawSide();
 }
 function drawMods() {
   const inbox = S.folders.find(f => f.name === "INBOX"), n = inbox ? inbox.unseen : 0, cur = mod();

@@ -116,7 +116,7 @@ ORDER = ["inbox", "drafts", "sent", "archive", "junk", "trash", ""]
 
 
 def folders(c):
-    typ, data = c._simple_command("LIST", '""', '"*"', "RETURN", "(SPECIAL-USE STATUS (MESSAGES UNSEEN))")
+    typ, data = c._simple_command("LIST", '""', '"*"', "RETURN", "(SPECIAL-USE STATUS (MESSAGES UNSEEN UIDNEXT))")
     if typ != "OK":
         raise MailError("Klasörler okunamadı.")
     _, lst = c._untagged_response(typ, data, "LIST")
@@ -125,8 +125,8 @@ def folders(c):
     for s in sts or []:
         m = re.match(rb'(?:"((?:[^"\\]|\\.)*)"|(\S+)) \((.*)\)', s if isinstance(s, bytes) else b"")
         if m:
-            kv = dict(re.findall(rb"(MESSAGES|UNSEEN) (\d+)", m.group(3)))
-            stat[m.group(1) or m.group(2)] = (int(kv.get(b"MESSAGES", 0)), int(kv.get(b"UNSEEN", 0)))
+            kv = dict(re.findall(rb"(MESSAGES|UNSEEN|UIDNEXT) (\d+)", m.group(3)))
+            stat[m.group(1) or m.group(2)] = (int(kv.get(b"MESSAGES", 0)), int(kv.get(b"UNSEEN", 0)), int(kv.get(b"UIDNEXT", 0)))
     out = []
     for x in lst or []:
         m = re.match(rb'\(([^)]*)\) (?:"(?:[^"\\]|\\.)*"|NIL) (?:"((?:[^"\\]|\\.)*)"|(\S+))', x if isinstance(x, bytes) else b"")
@@ -136,8 +136,8 @@ def folders(c):
         raw = m.group(2) or m.group(3)
         name = dec7(re.sub(rb"\\(.)", rb"\1", raw).decode("ascii", "replace"))
         role = "inbox" if name.upper() == "INBOX" else next((ROLES[f] for f in flags if f in ROLES), "")
-        n, unseen = stat.get(raw, (0, 0))
-        out.append({"name": name, "role": role, "total": n, "unseen": unseen, "noselect": "\\noselect" in flags})
+        n, unseen, nxt = stat.get(raw, (0, 0, 0))
+        out.append({"name": name, "role": role, "total": n, "unseen": unseen, "next": nxt, "noselect": "\\noselect" in flags})
     # alt klasörler üst klasörün hemen altında gelir (özel klasörlerin altındakiler de)
     roles = {f["name"]: ORDER.index(f["role"]) for f in out if f["role"]}
     out.sort(key=lambda f: [(roles.get(f["name"].split("/")[0], len(ORDER)) if i == 0 else 0, p.lower())

@@ -194,6 +194,8 @@ try:
     check("ozel klasorler", {"inbox", "sent", "drafts", "junk", "trash", "archive"} <= {f["role"] for f in b.get("folders", [])}, b)
     check("klasor olustur (Turkce)", w.req("/api/folders", {"op": "create", "name": "İş/Şirket"})[0] == 200)
     code, _, b = w.req("/api/folders")
+    ib = next(f for f in b["folders"] if f["name"] == "INBOX")
+    check("klasorde sonraki ileti numarasi (yenileme bunu izler)", ib["next"] >= 1 and w.req("/api/folders?bg=1")[0] == 200, ib)
     check("klasor listede", "İş/Şirket" in [f["name"] for f in b["folders"]], b)
     code, _, up = w.upload("çizelge.txt", b"ek icerigi")
     check("ek yuklendi", code == 200 and up["name"] == "çizelge.txt", up)

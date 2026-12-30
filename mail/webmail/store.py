@@ -78,7 +78,7 @@ def new_session(user, password, long, ip, agent, support=""):
     return f"{sid}.{key}"
 
 
-def get_session(cookie):
+def get_session(cookie, touch=True):
     sid, _, key = (cookie or "").partition(".")
     if not sid or not key or len(cookie) > 200:
         return None
@@ -96,7 +96,7 @@ def get_session(cookie):
         pw = _fernet(key).decrypt(r["secret"]).decode()
     except InvalidToken:
         return None
-    if now - r["seen"] > 60:
+    if touch and now - r["seen"] > 60:
         q("UPDATE sessions SET seen=? WHERE id=?", now, hid)
     return {"id": hid, "user": r["user"], "password": pw, "key": key, "created": r["created"], "support": r["support"] or ""}
 

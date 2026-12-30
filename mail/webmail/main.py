@@ -110,7 +110,8 @@ SUPPORT_POST = {"/api/action", "/api/folders", "/api/settings", "/api/rules", "/
 
 
 def sess(request):
-    s = store.get_session(request.cookies.get(COOKIE))
+    # bg=1: arka plandaki sekmenin kendiliğinden denetimi; unutulmuş sekme oturumu açık tutmasın
+    s = store.get_session(request.cookies.get(COOKIE), touch=request.query_params.get("bg") != "1")
     if not s:
         raise NoSession()
     if s["support"] and (request.method != "GET" and request.scope["path"] not in SUPPORT_POST or request.scope["path"] == "/api/export"):

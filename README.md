@@ -180,6 +180,12 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.28.1 (2026-12-30) — webmail: geri sayım ve otomatik yenileme
+- İleti gönderirken alttaki "Geri al" bildirimi saniyeyi geri sayar (5, 4, 3, 2, 1); ardından ileti gidene kadar "Gönderiliyor…" yazar.
+- Yeni ileti kendiliğinden listeye düşer: klasörler 10 saniyede bir denetlenir, sekmeye dönünce hemen bakılır. İkinci sayfadayken ya da ileti seçiliyken de
+  çalışır; seçim ve kaydırma yeri korunur. Bildirimde gönderen ve konu yazar.
+- Arka planda unutulan sekme oturumu açık tutmaz.
+
 ### 2.28.0 (2026-12-30) — panelin adresi, ayrı web/posta IP'si, kara liste koruması
 - **Ayarlar > Adres ve IP > Panelin adresi (FQDN):** panelin adı ayarlardan değişir. Önce DNS denetlenir ve yeni adın SSL sertifikası alınır; bir adım
   başarısız olursa eski adres çalışmayı sürdürür. Eski ad yeni adrese yönlendirir, API bağlantıları eski addan da çalışır.
