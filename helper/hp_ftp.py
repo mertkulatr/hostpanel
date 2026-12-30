@@ -147,10 +147,16 @@ filter = hostpanel-ftp
 backend = auto
 logpath = {log}
 port = 21,{p1}:{p2}
+ignoreip = %(default/ignoreip)s __SELF__
 maxretry = 8
 findtime = 10m
 bantime = 1h
 """
+
+
+def _jail():
+    from hp_mailown import jail_text
+    return jail_text(JAIL_TEXT.format(log=LOG, p1=PASV[0], p2=PASV[1]))
 
 
 def load_conf():
@@ -324,7 +330,7 @@ def _enable(job, plain):
                               f"create 0640 root root\n    sharedscripts\n    postrotate\n        systemctl kill -s HUP --kill-who=main {UNIT} || true\n    endscript\n}}\n", 0o644)
             if Path("/etc/fail2ban/jail.d").is_dir():
                 atomic(JAIL_FILTER, FILTER_TEXT, 0o644)
-                atomic(JAIL, JAIL_TEXT.format(log=LOG, p1=PASV[0], p2=PASV[1]), 0o644)
+                _put(JAIL, _jail(), 0o644)
                 run(["fail2ban-client", "reload"], timeout=60)
         _ufw(c, True)
         c["enabled"] = True
@@ -456,6 +462,8 @@ def loop():
                     elif conf or seen and seen != now:
                         run(["systemctl", "reload", UNIT], timeout=60)
                     seen = now
+                    if not TAG and JAIL.exists() and _put(JAIL, _jail(), 0o644):
+                        run(["fail2ban-client", "reload"], timeout=60)
         except Exception:  # noqa: BLE001
             traceback.print_exc()
         time.sleep(120)

@@ -69,8 +69,8 @@ def customer_dashboard(request, u):
     acc = A.get(u["admin_id"])
     sm = A.summary(acc)
     try:
-        jobs = [j for j in call("job_list", limit=30) if j.get("domain") in (A.names(u, "site") or set())][:6]
+        jobs = A.my_jobs(u, call("job_list", limit=30))[:6]
     except (RuntimeError, OSError):
         jobs = []
-    events = q("SELECT * FROM audit WHERE admin = ? ORDER BY id DESC LIMIT 8", (u["username"],))
+    events = q("SELECT * FROM audit WHERE admin = ? AND ts >= ? ORDER BY id DESC LIMIT 8", (u["username"], acc["created"] or 0))
     return render(request, "dash_customer.html", u, sm=sm, acc=acc, jobs=jobs, events=events)

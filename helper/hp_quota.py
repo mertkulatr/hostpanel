@@ -338,7 +338,10 @@ def tick():
                 continue
             files = (st.get("usage_parts") or {}).get("files") or 0
             if hard:
-                files = kern.get(pwd.getpwnam(st["user"]).pw_uid, files)
+                try:
+                    files = kern.get(pwd.getpwnam(st["user"]).pw_uid, files)
+                except KeyError:   # site şu anda siliniyor
+                    continue
             pt = {"files": files, "dbs": sum(dbsizes.get(x["name"], 0) for x in st["dbs"]), "backups": backups_size(d)}
             used, other = sum(pt.values()), pt["dbs"] + pt["backups"]
             over = bool(q) and used >= q

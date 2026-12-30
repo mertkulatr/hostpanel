@@ -17,7 +17,7 @@ from fastapi.templating import Jinja2Templates
 
 import helper_client as helper
 
-VERSION = "2.27.2"
+VERSION = "2.27.3"
 BASE = Path(__file__).resolve().parent
 DB = os.environ.get("HP_DB", "/opt/hostpanel/data/panel.db")
 SPOOL = Path(os.environ.get("HP_SPOOL", "/opt/hostpanel/data/spool"))
@@ -267,7 +267,7 @@ class Redirect(Exception):
 def need(request, csrf=None):
     u = current(request)
     if not u:
-        raise Redirect("/login?next=" + _safe_next(request.url.path))
+        raise Redirect("/login?next=" + _safe_next(request.scope["path"]))
     if csrf is not None and not secrets.compare_digest(str(csrf), u["csrf"]):
         raise HTTPException(status_code=403, detail="Oturum doğrulaması (CSRF) başarısız. Sayfayı yenileyip tekrar dene.")
     authorize(request, u)
@@ -306,7 +306,7 @@ def authorize(request, u):
     if (u["role"] or "admin") == "admin":
         return
     import accounts
-    path = request.url.path
+    path = request.scope["path"]
     if _SITE_ADMIN_ONLY.fullmatch(path):
         raise HTTPException(status_code=403, detail="Bu ayar yalnızca sunucu yöneticisine açık.")
     if u["role"] == "customer" and request.method == "POST" and _CUSTOMER_DENY.fullmatch(path):
@@ -418,7 +418,7 @@ def render(request, _name, u=None, _status=200, **ctx):
     except Exception:  # noqa: BLE001 - menü için; hata sayfayı bozmasın
         ctx["services"] = {"web", "mail"}
     ctx["csrf"] = u["csrf"] if u else ""
-    ctx["path"] = request.url.path
+    ctx["path"] = request.scope["path"]
     ctx["version"] = VERSION
     ctx["pma"] = PMA.exists()
     ctx.setdefault("portal", portal_url())

@@ -516,7 +516,18 @@ service managesieve-login {{
     port = 4190
   }}
 }}
+# Paketin varsayilan soketleri herkese aciktir. lmtp'ye baglanan bir site her kutuya, istedigi gonderen adiyla,
+# denetimsiz ileti birakabilirdi; teslimi yalnizca postfix yapar.
+service indexer {{
+  unix_listener indexer {{
+    mode = 0600
+    user = vmail
+  }}
+}}
 service lmtp {{
+  unix_listener lmtp {{
+    mode = 0
+  }}
   unix_listener /var/spool/postfix/private/dovecot-lmtp {{
     mode = 0600
     user = postfix
@@ -636,7 +647,7 @@ enabled = true
 filter = hostpanel-mail
 backend = systemd
 port = smtp,submission,465,imaps,pop3s
-# sunucunun kendi adresleri: sitelerden birinin yanlis sifresi panelin ve oteki sitelerin postasini kesmesin
+# sunucunun kendi adresleri: bir sitenin hatali istekleri panelin ve oteki sitelerin baglantisini kesmesin
 ignoreip = %(default/ignoreip)s __SELF__
 maxretry = 8
 findtime = 10m
@@ -647,6 +658,7 @@ enabled = true
 filter = hostpanel-webmail
 backend = systemd
 port = smtp,submission,465,imaps,pop3s,http,https
+ignoreip = %(default/ignoreip)s __SELF__
 maxretry = 8
 findtime = 10m
 bantime = 2h
@@ -1072,8 +1084,39 @@ def own_addresses():
     return sorted(str(ipaddress.ip_address(x)) for x in found)
 
 
-def jail_text():
-    return F2B.replace("__SELF__", " ".join(own_addresses())).replace("s \n", "s\n")
+def jail_text(text=None):
+    return (text or F2B).replace("__SELF__", " ".join(own_addresses())).replace("s \n", "s\n")
+
+
+def with_self(text, own):
+    """Panel ve tarama engellerinin bölümlerindeki ignoreip satırını yazar; dosyanın geri kalanına (güvenilen adresler,
+    kullanıcının süreleri) dokunmaz."""
+    line, out, inside = "ignoreip = %(default/ignoreip)s " + " ".join(own), [], False
+    for x in text.splitlines():
+        if x.startswith("["):
+            inside = x.strip() in ("[hostpanel]", "[hostpanel-scan]")
+            out += [x, line] if inside else [x]
+        elif not (inside and re.match(r"ignoreip\s*=", x)):
+            out.append(x)
+    return "\n".join(out) + "\n"
+
+
+def panel_jail():
+    """Kurulu sistemlerde panel engellerine sunucunun kendi adreslerini ekler; adres değişince yeniler."""
+    f, own = ETC / "fail2ban/jail.d/hostpanel.local", own_addresses()
+    if not LIVE or not own or not f.exists():
+        return "atlandi"
+    old = f.read_text()
+    new = with_self(old, own)
+    if new == old:
+        return "guncel"
+    atomic(f, new)
+    rc, out = run(["fail2ban-client", "-t"], timeout=60)
+    if rc:
+        atomic(f, old)
+        raise HelperError("fail2ban ayari gecersiz, eskisi geri yazildi: " + out[-200:])
+    run(["fail2ban-client", "reload"], timeout=60)
+    return "yenilendi"
 
 
 def write_jail():
@@ -1101,7 +1144,7 @@ def refresh():
             f = ETC / "fail2ban/jail.d/hostpanel-mail.local"
             if own_addresses() and f.exists() and f.read_text() != jail_text():      # sunucunun adresi değişmiş
                 write_jail()
-                run(["fail2ban-client", "reload", "hostpanel-mail"], timeout=60)
+                run(["fail2ban-client", "reload"], timeout=60)
             return "guncel"
         render_services(s)
         render_maps(s)
@@ -1278,8 +1321,15 @@ def domain_edit(p):
 
 def _safe_rmtree(path):
     path = Path(path)
-    if path.is_dir() and not path.is_symlink() and VMAIL in path.parents:
-        shutil.rmtree(path)
+    for i in range(5):   # kapanmakta olan bir IMAP oturumu ya da o anda gelen ileti silinen klasöre yeniden yazabilir
+        if not path.is_dir() or path.is_symlink() or VMAIL not in path.parents:
+            return
+        try:
+            return shutil.rmtree(path)
+        except OSError:
+            if i == 4:
+                raise
+            time.sleep(0.5)
 
 
 def domain_delete(p):
@@ -1489,16 +1539,28 @@ def dns(p):
     ]
     if ip:
         recs.append({"type": "PTR", "name": ip, "value": host, "note": "Sunucu sağlayıcının panelinden ayarlanır"})
+    ns = upstream_dns()
     for r in recs:
-        cmd = ["dig", "+short", "+time=3", "+tries=1"] + (["-x", r["name"]] if r["type"] == "PTR"
-                                                          else [r["type"], r["name"]])
-        rc, out = run(cmd, timeout=10)
+        ask = ["-x", r["name"]] if r["type"] == "PTR" else [r["type"], r["name"]]
+        cmd = ["dig", "+short", "+time=3", "+tries=1"]
+        rc, out = run(cmd + ns + ask, timeout=10)
+        if rc and ns:
+            rc, out = run(cmd + ask, timeout=10)
         cur = re.sub(r'"\s*"', "", out).replace('"', "") if rc == 0 else ""
         rows = [x.strip().rstrip(".") for x in cur.splitlines() if x.strip()]
         r["current"] = " | ".join(rows)
         norm = lambda v: re.sub(r"\s+", " ", v).strip().lower().rstrip(".")  # noqa: E731
         r["ok"] = any(norm(x) == norm(r["value"]) for x in rows)
     return {"records": recs, "dkim": True, "hostname": host}
+
+
+def upstream_dns():
+    """Dış DNS sunucusu: yereldeki çözücü sunucunun kendi adını /etc/hosts'tan (127.0.1.1) yanıtlar."""
+    try:
+        ns = re.findall(r"^nameserver\s+(\S+)", Path("/run/systemd/resolve/resolv.conf").read_text(), re.M)
+        return [f"@{x}" for x in ns if not ipaddress.ip_address(x.partition("%")[0]).is_loopback][:1]
+    except (OSError, ValueError):
+        return []
 
 
 def dkim_generate(p):
@@ -1656,7 +1718,7 @@ def log(p):
     status = p.get("status") or ""
     if status not in ("", "sent", "deferred", "bounced", "rejected"):
         raise HelperError("gecersiz durum")
-    needle = str(p.get("q") or "").strip().lower()[:200]
+    needle, since = str(p.get("q") or "").strip().lower()[:200], check_int(p.get("since") or 0, 0, 1 << 40, "zaman")
     d = check_domain(p["domain"]) if p.get("domain") else None
     cmd = ["journalctl", "-q", "--no-pager", "-o", "json", "--output-fields=MESSAGE,SYSLOG_IDENTIFIER",
            "--since", f"-{hours}h", "-n", "300000", "SYSLOG_FACILITY=2"]
@@ -1677,7 +1739,7 @@ def log(p):
         timer.cancel()
         proc.stdout.close()
         proc.wait()
-    rows = parse_log(recs)
+    rows = parse_log([r for r in recs if r[0] >= since])
     if d:
         rows = [r for r in rows if any(r[k].lower().endswith("@" + d) for k in ("from", "to", "orig", "user"))]
         for r in rows:  # sunucudaki başka bir müşterinin giriş adı ve bağlantı adresi gösterilmez

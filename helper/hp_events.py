@@ -527,6 +527,7 @@ def _filters(p):
         b = datetime.strptime(str(p.get("to") or "2100-01-01"), "%Y-%m-%d").timestamp() + 86400
     except ValueError:
         raise HelperError("tarih geçersiz")
+    a = max(a, check_int(p.get("since") or 0, 0, 1 << 40, "zaman"))   # alan adının önceki sahibine ait kayıtlar verilmez
     net, ip = None, str(p.get("ip") or "").strip()
     if ip:
         try:
@@ -739,7 +740,8 @@ def problems(p):
     days = check_int(p.get("days", 7), 1, 90, "gün")
     d = check_domain(p["domain"]) if p.get("domain") else ""
     box = str(p.get("box") or "").strip().lower()[:254]
-    s, since, groups = own.load(), int(time.time()) - days * 86400, {}
+    s, groups = own.load(), {}
+    since = max(int(time.time()) - days * 86400, check_int(p.get("since") or 0, 0, 1 << 40, "zaman"))
     fresh()
 
     def add(b, w, kind, ts, n=1, **k):

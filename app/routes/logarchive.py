@@ -30,7 +30,7 @@ def event_args(request, views, default):
     return f
 
 
-def events_page(request, u, tmpl, views, base, fixed=None, **ctx):
+def events_page(request, u, tmpl, views, base, fixed=None, since=0, **ctx):
     """Detaylı log listesi; `fixed` bir alan adıysa süzgeç ne olursa olsun yalnızca o alan adının kayıtları gelir."""
     f = event_args(request, views, next(iter(views)))
     if fixed:
@@ -38,14 +38,14 @@ def events_page(request, u, tmpl, views, base, fixed=None, **ctx):
     page = request.query_params.get("page", "1")
     r, err = {"rows": [], "total": 0, "page": 1, "pages": 1}, None
     try:
-        r = call("events_query", _timeout=300, limit=100, page=int(page) if page.isdigit() and 0 < int(page) <= 100000 else 1, **f)
+        r = call("events_query", _timeout=300, limit=100, page=int(page) if page.isdigit() and 0 < int(page) <= 100000 else 1, since=since, **f)
     except (RuntimeError, OSError) as e:
         err = str(e)
     qs = urlencode({k: v for k, v in f.items() if v and not (fixed and k == "domain")})
     return render(request, tmpl, u, f=f, ev=r, qs=qs, views=views, base=base, fixed=fixed, NAMES=ACTION_NAMES, KINDS=SYS_KINDS, err=err, **ctx)
 
 
-def events_download(request, u, form, views, base, fixed=None):
+def events_download(request, u, form, views, base, fixed=None, since=0):
     f = {k: str(form.get(k, "")).strip()[:200] for k in ("view", "from", "to", "ip", "text", "domain", "result")}
     if fixed:
         f["domain"] = fixed
@@ -53,7 +53,7 @@ def events_download(request, u, form, views, base, fixed=None):
         return redirect(base, err="Geçersiz bölüm")
     clean_spool()
     try:
-        r = call("events_export", _timeout=600, **f)
+        r = call("events_export", _timeout=600, since=since, **f)
     except (RuntimeError, OSError) as e:
         return redirect(base, err=str(e), view=f["view"])
     audit(u["username"], request, "events_export", " ".join(f"{k}={v}" for k, v in f.items() if v) + f" ({r['rows']} satır)")

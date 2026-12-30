@@ -246,6 +246,9 @@ def _headers(web, https):
 SYMLINK_GUARD = "    disable_symlinks if_not_owner;"
 
 
+HIDDEN = "    location ~ /\\.(?!well-known) { deny all; }"
+
+
 def _site_body(st, https=False):
     d = st["domain"] if isinstance(st, dict) else st
     st = st if isinstance(st, dict) else {}
@@ -294,6 +297,8 @@ def _site_body(st, https=False):
             *_php_loc(d, "        "),
             "    }",
         ]
+    # gizli dosyalar (/.git, /.env) her uzantıda kapalıdır; aşağıdaki desenlerden önce gelmelidir
+    body.append(HIDDEN)
     if web["cache"]:
         body += [f"    location ~* {STATIC_RE} {{",
                  "        expires 7d;",
@@ -307,9 +312,6 @@ def _site_body(st, https=False):
         "        try_files $uri $uri/ /index.php?$query_string;",
         "    }",
         *_php_loc(d),
-        "    location ~ /\\.(?!well-known) {",
-        "        deny all;",
-        "    }",
     ]
     return body
 
@@ -429,13 +431,15 @@ def apply_vhost(st):
 
 
 def refresh_vhosts():
-    """2.12.6 öncesi üretilmiş vhost'lara sembolik link korumasını ekler; nginx -t başarısızsa hepsi geri alınır."""
+    """Eski sürümde üretilmiş vhost'lara sembolik link korumasını (2.12.6) ve gizli dosya kuralının yeni yerini (2.28)
+    uygular; nginx -t başarısızsa hepsi geri alınır."""
     with CONFIG_LOCK:
         old = {}
         for st in all_states():
             f = NGX_AVAIL / st["domain"]
-            if f.is_file() and SYMLINK_GUARD.strip() not in f.read_text():
-                old[f] = f.read_text()
+            text = f.read_text() if f.is_file() else ""
+            if text and (SYMLINK_GUARD.strip() not in text or not st.get("suspended") and "\n" + HIDDEN + "\n" not in text):
+                old[f] = text
                 atomic(f, render_site(st))
 
         def restore():
@@ -890,6 +894,13 @@ def a_site_delete(p):
         print(f"{d}: yedekler arsive tasinamadi: {e}", flush=True)
     import hp_ftp
     hp_ftp.rebuild()
+    import hp_siteext
+    hp_siteext.forget_stats(d)
+    try:
+        if hp_backup.retire_logs(d, stamp):
+            run(["fail2ban-client", "reload", "hostpanel-scan"], timeout=30)
+    except OSError as e:
+        print(f"{d}: ziyaretci kayitlari arsive tasinamadi: {e}", flush=True)
     du_forget(base)
     return {"deleted": d, "archived_to": str(moved) if moved else None}
 

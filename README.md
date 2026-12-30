@@ -180,6 +180,18 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.27.3 (2026-12-30) — kapsamlı güvenlik ve hata denetimi
+- **Posta teslim soketi kapatıldı:** sunucudaki bir site, Dovecot'un herkese açık teslim soketinden kutulara istediği gönderen adıyla,
+  spam ve kimlik denetiminden geçmeyen ileti bırakabiliyordu. Teslimi artık yalnızca Postfix yapar.
+- **Alan adı el değiştirince eski kayıtlar görünmez:** silinen sitenin ziyaretçi kayıtları arşive (`_deleted/…-loglar`) alınır; yeni sahip,
+  önceki sahibin işlerini (içinde şifre olabilir), posta ve FTP kayıtlarını göremez.
+- **Sunucunun kendi adresleri** panel, tarama, webmail ve FTP engellerinden de muaf: bir sitenin hatalı istekleri ötekilerin bağlantısını kesemez.
+- Gizli dosyalar (`/.git/…`, `/.env`) js, css, php gibi uzantılarda da kapalı; var olan siteler kendiliğinden güncellenir.
+- Dosya yöneticisinde `public_html`, `logs`, `tmp`, `sessions` yeniden adlandırılamaz, taşınamaz.
+- Müşteri olarak bakarken "Çıkış" denince yöneticinin kendi oturumu da kapanır. Görünmez karakter taşıyan adresler reddedilir.
+- Kutu silinirken o anda gelen ileti silmeyi yarıda bırakmaz; e-posta DNS tablosu sunucunun kendi adını dış DNS'ten sorar.
+- Testlere bütün adresleri yetkisiz, yanlış CSRF'li, müşteri ve bayi rolleriyle deneyen tarama eklendi; yeni sayfalar kendiliğinden kapsanır.
+
 ### 2.27.2 (2026-12-30) — sunucu kendi postasını engellemez
 - Sunucudaki bir site posta şifresini üst üste yanlış girince sunucunun kendi IP'si posta portlarında engelleniyor, panel bildirimleri ve öteki
   sitelerin postası da duruyordu. Kendi adresleri artık bu engelden muaf; dışarıdan gelen denemeler eskisi gibi engellenir.

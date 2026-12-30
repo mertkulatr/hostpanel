@@ -307,8 +307,9 @@ def as_user(st, cmd, msg, timeout=7200):
 # _deleted/<alan>-<zaman>                 dosyalar
 # _deleted/<alan>-<zaman>-veritabanlari   veritabanı dökümleri
 # _deleted/<alan>-<zaman>-yedekler        sitenin eski yedekleri
+# _deleted/<alan>-<zaman>-loglar          ziyaretçi ve hata kayıtları
 RETENTION_CONF = Path(os.environ.get("HP_CONF_DIR", str(STATE_ROOT))) / "retention.json"
-DELETED_RE = re.compile(r"(?P<domain>[a-z0-9.-]+)-(?P<ts>\d{8}-\d{6})(?:-(?P<kind>veritabanlari|yedekler))?")
+DELETED_RE = re.compile(r"(?P<domain>[a-z0-9.-]+)-(?P<ts>\d{8}-\d{6})(?:-(?P<kind>veritabanlari|yedekler|loglar))?")
 DAY = 86400
 
 
@@ -357,6 +358,31 @@ def retire(d, stamp=None):
     return dst.name
 
 
+NGINX_LOGS = Path("/var/log/nginx")
+
+
+def retire_logs(d, stamp=None):
+    """Silinen sitenin nginx kayıtları arşive taşınır: aynı alan adını sonra açan başka biri eski ziyaretçileri görmesin."""
+    files = [f for k in ("access", "error") for f in NGINX_LOGS.glob(f"{d}.{k}.log*") if f.is_file() and not f.is_symlink()]
+    if d.endswith(".invalid") or not any(f.stat().st_size for f in files):   # deneme sitesi ya da hiç ziyaret yok
+        for f in files:
+            f.unlink(missing_ok=True)
+        return len(files)
+    dst = BACKUP_DIR / "_deleted" / f"{d}-{stamp or time.strftime('%Y%m%d-%H%M%S')}-loglar"
+    dst.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(BACKUP_DIR, 0o700)
+    for f in files:
+        shutil.move(str(f), str(dst / f.name))
+    return len(files)
+
+
+def orphan_logs():
+    """Önceki sürümlerde silinmiş sitelerden kalan kayıtlar. Başka bir nginx ayarının kullandığı dosyaya dokunulmaz."""
+    conf = "\n".join(f.read_text(errors="replace") for f in Path("/etc/nginx").glob("*-enabled/*") if f.is_file())
+    names = {f.name.split(".access.log")[0] for f in NGINX_LOGS.glob("*.access.log*")}
+    return [d for d in sorted(names) if DOMAIN_RE.fullmatch(d) and not sp(d).exists() and f"/{d}.access.log" not in conf]
+
+
 def prune_deleted(job):
     """Süresi dolan arşivi siler; kaydı kalmamış sitelerin yedeklerini arşive alır (süreleri o anda başlar)."""
     root, n = BACKUP_DIR / "_deleted", 0
@@ -366,6 +392,9 @@ def prune_deleted(job):
             if (DOMAIN_RE.fullmatch(p.name) and not p.is_symlink() and p.is_dir() and not sp(p.name).exists()
                     and not (WEB_ROOT / p.name).exists() and time.time() - p.stat().st_mtime > 7 * DAY and retire(p.name)):
                 job.log(f"Silinmiş sitenin yedekleri arşive alındı: {p.name}")
+        for d in orphan_logs():
+            if retire_logs(d):
+                job.log(f"Silinmiş sitenin ziyaretçi kayıtları arşive alındı: {d}")
     for x in deleted_items():
         if x["expires"] and x["expires"] <= time.time():
             shutil.rmtree(root / x["name"])

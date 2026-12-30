@@ -221,7 +221,8 @@ fi
 bk /etc/fail2ban/jail.d/hostpanel.local /etc/fail2ban/filter.d/hostpanel.conf /etc/fail2ban/filter.d/hostpanel-scan.conf
 install -m 644 "$SRC/fail2ban/hostpanel-filter.conf" /etc/fail2ban/filter.d/hostpanel.conf
 install -m 644 "$SRC/fail2ban/hostpanel-scan-filter.conf" /etc/fail2ban/filter.d/hostpanel-scan.conf
-sed "s|__TRUSTED_IPS__|$TRUSTED_IPS|; s| *$||" "$SRC/fail2ban/hostpanel-jail.local.tmpl" > /etc/fail2ban/jail.d/hostpanel.local
+SELF_IPS=$(ip -o addr show scope global | awk '{sub("/.*","",$4); print $4}' | sort -u | tr '\n' ' ')
+sed "s|__TRUSTED_IPS__|$TRUSTED_IPS|; s|__SELF__|$SELF_IPS|; s| *$||" "$SRC/fail2ban/hostpanel-jail.local.tmpl" > /etc/fail2ban/jail.d/hostpanel.local
 chmod 644 /etc/fail2ban/jail.d/hostpanel.local
 # Henüz hiç site yoksa log deseni boş kalır ve jail başlamaz; boş bir log dosyası bunu önler.
 [ -n "$(ls /var/log/nginx/*.access.log 2>/dev/null)" ] || install -m 640 -o www-data -g adm /dev/null /var/log/nginx/_hostpanel.access.log

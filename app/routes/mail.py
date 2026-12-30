@@ -91,7 +91,7 @@ def domain_detail(request: Request, domain: str):
     from routes.mailsrv import MAIL_VIEWS
     u = need(request)
     d = mdom(domain)
-    return events_page(request, u, "mail_detail.html", MAIL_VIEWS, f"/mail/{d}/detail", fixed=d, d=d)
+    return events_page(request, u, "mail_detail.html", MAIL_VIEWS, f"/mail/{d}/detail", fixed=d, since=A.since(u, "maildomain", d), d=d)
 
 
 @router.post("/mail/{domain}/detail")
@@ -101,7 +101,8 @@ def domain_detail_csv(request: Request, domain: str, csrf: str = Form(""), view:
     from routes.mailsrv import MAIL_VIEWS
     u = need(request, csrf)
     d = mdom(domain)
-    return events_download(request, u, {"view": view, "ip": ip, "text": text, "result": result, "from": start, "to": to}, MAIL_VIEWS, f"/mail/{d}/detail", fixed=d)
+    return events_download(request, u, {"view": view, "ip": ip, "text": text, "result": result, "from": start, "to": to}, MAIL_VIEWS, f"/mail/{d}/detail", fixed=d,
+                           since=A.since(u, "maildomain", d))
 
 
 @router.get("/mail/{domain}/problems")
@@ -111,7 +112,7 @@ def domain_problems(request: Request, domain: str):
     u, a = need(request), problem_args(request)
     d = mdom(domain)
     try:
-        pr = call("mail_problems", _timeout=300, domain=d, **a)
+        pr = call("mail_problems", _timeout=300, domain=d, since=A.since(u, "maildomain", d), **a)
     except (RuntimeError, OSError) as e:
         return redirect(f"/mail/{d}", err=str(e))
     return render(request, "mail_problems.html", u, d=d, pr=pr, bx=a["box"], base=f"/mail/{d}/problems")
@@ -125,7 +126,7 @@ def domain_log(request: Request, domain: str):
     d = mdom(domain)
     f = log_args(request)
     try:
-        lg = call("mail_log", domain=d, limit=300, **f)
+        lg = call("mail_log", domain=d, limit=300, since=A.since(u, "maildomain", d), **f)
     except (RuntimeError, OSError) as e:
         return redirect(f"/mail/{d}", err=str(e))
     return render(request, "mail_log.html", u, d=d, lg=lg, f=f, STATUS=STATUS, HOURS=HOURS)

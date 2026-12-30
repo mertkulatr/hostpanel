@@ -4,6 +4,7 @@
 """
 import imaplib
 import json
+import re
 import secrets
 import smtplib
 import socket
@@ -14,6 +15,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from pathlib import Path
 from urllib.parse import urlencode
 
 D, D2 = "hpcanli3.invalid", "hpcanli4.invalid"
@@ -180,6 +182,16 @@ try:
     check("destek anahtari yalnizca yerel IMAP'te gecer, SMTP'de gecmez", imap_ok(E, key, port=143) and not imap_ok(E, key, IP) and "535" in refused(lambda: smtp(465, E, key)))
     check("kutunun kendi sifresi calismaya devam eder", imap_ok(E, PW["ece"]))
     z.req("/logout", {})
+    # oturumsuz hiçbir webmail adresi veri vermez, işlem yapmaz (liste kaynaktan okunur)
+    api = re.findall(r'^@app\.(get|post)\("(/api/[^"]+)"\)', (Path(__file__).resolve().parent.parent / "mail/webmail/main.py").read_text(), re.M)
+    bad = [(m, p, c) for m, p in api for c in [
+        Web().upload("x.txt", b"x")[0] if p == "/api/upload" else Web().req(p + ("?folder=INBOX&f=INBOX&uid=1&u=1&part=1&p=1&kind=note&k=note&what=contacts&fmt=json" if m == "get" else ""), None if m == "get" else {}, plain=True)[0]] if c != 401]
+    check("oturumsuz hicbir webmail adresi calismaz", len(api) > 30 and not bad, bad)
+    # paketin herkese açık soketleri: bir site buradan her kutuya denetimsiz ileti bırakabilirdi
+    def reach(name):
+        code = f"import socket; s=socket.socket(socket.AF_UNIX); s.settimeout(3); s.connect('/run/dovecot/{name}')"
+        return subprocess.run(["sudo", "-u", "nobody", "python3", "-c", code], capture_output=True).returncode == 0
+    check("lmtp ve indexer soketi sitelere kapali", not reach("lmtp") and not reach("indexer") and reach("auth-userdb"), (reach("lmtp"), reach("indexer"), reach("auth-userdb")))
     # ani gönderim: kısıtlama birkaç saniyede görünür, açılınca sürer
     helper("mail_alias_add", domain=D2, address="@" + D2, goto=E)
     many = lambda n: refused(lambda: smtp(465, A, PW["ali"]).sendmail(A, [f"k{n}-{i}@{D2}" for i in range(25)], msg(A, E, f"toplu{n}")))  # noqa: E731

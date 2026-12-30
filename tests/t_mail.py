@@ -499,7 +499,22 @@ real_run = O.run
 O.run = lambda c, **k: (0, json.dumps([{"addr_info": [{"local": "127.0.0.1", "scope": "host"}]}, {"addr_info": [{"local": "198.51.100.5", "scope": "global"}, {"local": "2001:db8::5", "scope": "global"}, {"local": "fe80::1", "scope": "link"}]}])) if c[0] == "ip" else real_run(c, **k)
 jl = configparser.RawConfigParser()
 jl.read_string(O.jail_text())
-check("sunucunun kendi adresleri yalnizca posta engelinden muaf", jl["hostpanel-mail"]["ignoreip"] == "%(default/ignoreip)s 198.51.100.5 2001:db8::5" and "ignoreip" not in jl["hostpanel-webmail"], O.jail_text())
+OWN = "%(default/ignoreip)s 198.51.100.5 2001:db8::5"
+check("sunucunun kendi adresleri engellenmez", all(jl[x]["ignoreip"] == OWN for x in ("hostpanel-mail", "hostpanel-webmail")), O.jail_text())
+import hp_ftp  # noqa: E402
+jf = configparser.RawConfigParser()
+jf.read_string(hp_ftp._jail())
+check("FTP engelinde de", jf["hostpanel-ftp"]["ignoreip"] == OWN and jf["hostpanel-ftp"]["port"].startswith("21,"), hp_ftp._jail())
+old = "[DEFAULT]\nignoreip = 127.0.0.1/8 203.0.113.4\n\n[sshd]\nenabled = true\n\n[hostpanel]\nenabled = true\nignoreip = eski\n\n[hostpanel-scan]\nbantime = 9h\n"
+new = O.with_self(old, ["198.51.100.5"])
+jp = configparser.RawConfigParser()
+jp.read_string(new)
+check("panel ve tarama engelinde de; kullanicinin ayarlari korunur", all(jp[x]["ignoreip"].endswith("s 198.51.100.5") for x in ("hostpanel", "hostpanel-scan"))
+      and jp["sshd"]["ignoreip"] == "127.0.0.1/8 203.0.113.4" and jp["DEFAULT"]["ignoreip"].endswith("203.0.113.4") and jp["hostpanel-scan"]["bantime"] == "9h" and O.with_self(new, ["198.51.100.5"]) == new, new)
+import hp_events  # noqa: E402
+check("kayitlar alan adinin el degistirdigi andan once verilmez", hp_events._filters({"view": "mesaj", "since": 2 * 10 ** 9})["a"] == 2 * 10 ** 9
+      and hp_events._filters({"view": "mesaj", "from": "2026-01-02", "since": 5})["a"] > 1.7e9)
+check("sitelere acik teslim soketi yok", re.search(r"unix_listener lmtp \{\{\s*mode = 0\s", O.DOVECOT_CF) and re.search(r"unix_listener indexer \{\{\s*mode = 0600", O.DOVECOT_CF))
 O.run = lambda c, **k: (1, "")
 check("adres okunamazsa kural bozulmaz", "ignoreip = %(default/ignoreip)s\n" in O.jail_text() and "__SELF__" not in O.jail_text())
 O.run = real_run

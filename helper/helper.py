@@ -153,6 +153,10 @@ def janitor():
                     os.close(dfd)
         except Exception:
             traceback.print_exc()
+        try:
+            hp_mail.own.panel_jail()
+        except Exception:
+            traceback.print_exc()
         time.sleep(600)
 
 

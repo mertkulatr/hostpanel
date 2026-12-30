@@ -73,7 +73,7 @@ async def guard(request: Request, call_next):
         if "chunked" in request.headers.get("transfer-encoding", "").lower():
             return JSONResponse({"error": "İstek reddedildi."}, 411)
         n = request.headers.get("content-length", "0")
-        cap = MAX_ATTACH + 1024 * 1024 if request.url.path == "/api/upload" else MAX_JSON
+        cap = MAX_ATTACH + 1024 * 1024 if request.scope["path"] == "/api/upload" else MAX_JSON
         if not n.isdigit() or int(n) > cap:
             return JSONResponse({"error": "Gönderilen veri çok büyük."}, 413)
     resp = await call_next(request)
@@ -87,7 +87,7 @@ async def guard(request: Request, call_next):
     h["Cross-Origin-Resource-Policy"] = "same-origin"
     h["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
     h["X-Robots-Tag"] = "noindex"
-    h["Cache-Control"] = "no-cache" if request.url.path.startswith("/static/") else "no-store"
+    h["Cache-Control"] = "no-cache" if request.scope["path"].startswith("/static/") else "no-store"
     return resp
 
 
@@ -113,7 +113,7 @@ def sess(request):
     s = store.get_session(request.cookies.get(COOKIE))
     if not s:
         raise NoSession()
-    if s["support"] and (request.method != "GET" and request.url.path not in SUPPORT_POST or request.url.path == "/api/export"):
+    if s["support"] and (request.method != "GET" and request.scope["path"] not in SUPPORT_POST or request.scope["path"] == "/api/export"):
         raise MailError("Yönetici oturumunda bu işlem yapılamaz; kutu sahibinin kendisi yapmalı.")
     s["ip"] = request.client.host if request.client else "-"
     return s
@@ -895,6 +895,8 @@ def _scheduled_op(s, d):
     op = d.get("op")
     if op not in ("edit", "delete", "now"):
         raise MailError("Geçersiz işlem.")
+    if s["support"] and op == "delete":
+        raise MailError("Yönetici oturumunda planlı ileti silinemez.")
     job = store.job_take("id=? AND user=? AND state IN ('wait','failed')", str(d.get("id")), s["user"],
                          state="wait" if op == "now" else "held")
     if not job:

@@ -44,6 +44,15 @@ def rel_of(full):
     return "" if r == "." else r
 
 
+PROTECTED_TOP = {"public_html", "logs", "tmp", "sessions"}
+
+
+def check_top(full, what):
+    """Sitenin çalışması için gereken ana klasörler taşınamaz, adı değiştirilemez, silinemez."""
+    if os.path.dirname(full) == BASE and os.path.basename(full) in PROTECTED_TOP:
+        raise Err(f"{os.path.basename(full)} {what}; site bu klasorle calisir")
+
+
 def entry(full, name):
     st = os.lstat(full)
     if stat.S_ISLNK(st.st_mode):
@@ -152,6 +161,7 @@ def op_rename(r):
     full = resolve(r["path"])
     if full == BASE:
         raise Err("kok dizin yeniden adlandirilamaz")
+    check_top(full, "yeniden adlandirilamaz")
     new = os.path.join(os.path.dirname(full), check_name(r["name"]))
     if os.path.lexists(new):
         raise Err("bu adla bir dosya zaten var")
@@ -168,6 +178,7 @@ def op_move(r):
         full = resolve(p)
         if full == BASE:
             raise Err("kok dizin tasinamaz")
+        check_top(full, "tasinamaz")
         target = os.path.join(dest, os.path.basename(full))
         if target == full or (target + os.sep).startswith(full + os.sep):
             raise Err("dizin kendi icine tasinamaz")
@@ -202,9 +213,6 @@ def op_copy(r):
     return {"copied": done}
 
 
-PROTECTED_TOP = {"public_html", "logs", "tmp", "sessions"}
-
-
 def op_delete(r):
     deleted = []
     for p in r.get("paths", [])[:1000]:
@@ -214,8 +222,7 @@ def op_delete(r):
         # silinecek öğenin kendisi symlink ise hedefi değil linkin kendisi silinir
         parent = resolve(os.path.dirname(p))
         full = os.path.join(parent, check_name(os.path.basename(p)))
-        if parent == BASE and os.path.basename(full) in PROTECTED_TOP:
-            raise Err(f"{os.path.basename(full) or '/'} silinemez")
+        check_top(full, "silinemez")
         if not os.path.lexists(full):
             continue
         if os.path.isdir(full) and not os.path.islink(full):

@@ -399,7 +399,7 @@ def site_ftp(request: Request, domain: str):
     d = chk(domain)
     try:
         s, f = call("site_get", domain=d), call("ftp_list", domain=d)
-        ev = call("events_query", view="ftp", domain=d, limit=30)["rows"]
+        ev = call("events_query", view="ftp", domain=d, limit=30, since=A.since(u, "site", d))["rows"]
     except (RuntimeError, OSError) as e:
         return redirect(f"/sites/{d}", err=str(e))
     from routes.logarchive import ACTION_NAMES

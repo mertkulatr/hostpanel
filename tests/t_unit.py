@@ -61,6 +61,8 @@ def helper_tests():
     sites.mkdir()
     for m in (hp_core, hp_quota, hp_sites):
         m.STATE_DIR = sites
+    hp_backup.NGINX_LOGS = TMP / "nginx"   # gerçek kayıtlara hiçbir deneme dokunmasın
+    hp_backup.NGINX_LOGS.mkdir()
     D = "hpunit1.invalid"
 
     def fresh(**k):
@@ -236,6 +238,27 @@ def helper_tests():
         check(f"bozuk kural reddedilir: {what}", raises(MailError, sieve.normalize, r))
     r = sieve.normalize({"vacation": "x", "forward": [1]})
     check("bozuk otomatik yanit yok sayilir", r["vacation"]["on"] is False and r["forward"]["on"] is False)
+
+    # ---- silinen sitenin ziyaretçi kayıtları yeni sahibe kalmaz ----
+    hp_backup.BACKUP_DIR = TMP / "yedek2"
+    logs = lambda: sorted(f.name for f in hp_backup.NGINX_LOGS.iterdir())  # noqa: E731
+    for n in ("eski-site.com.access.log", "eski-site.com.access.log.1", "eski-site.com.access.log.2.gz", "eski-site.com.error.log",
+              "baska.eski-site.com.access.log", "access.log", "_hostpanel.access.log"):
+        (hp_backup.NGINX_LOGS / n).write_text("203.0.113.7 eski ziyaretci\n")
+    n = hp_backup.retire_logs("eski-site.com", "20260101-000000")
+    kept = hp_backup.BACKUP_DIR / "_deleted/eski-site.com-20260101-000000-loglar"
+    check("kayitlar arsive tasindi, baska dosyaya dokunulmadi", n == 4 and logs() == ["_hostpanel.access.log", "access.log", "baska.eski-site.com.access.log"]
+          and len(list(kept.iterdir())) == 4 and kept.stat().st_mode & 0o077 == 0, logs())
+    check("arsiv suresi dolunca silinenler listesinde", [x["kind"] for x in hp_backup.deleted_items()] == ["loglar"], hp_backup.deleted_items())
+    check("onceden silinmis sitenin kaydi bulunur", hp_backup.orphan_logs() == ["baska.eski-site.com"], hp_backup.orphan_logs())
+    (hp_backup.NGINX_LOGS / "bos.com.access.log").touch()
+    check("bos kayit icin arsiv acilmaz", hp_backup.retire_logs("bos.com") == 1 and not list((hp_backup.BACKUP_DIR / "_deleted").glob("bos*")))
+
+    # ---- gizli dosya kuralı uzantı ve PHP kurallarından önce gelir ----
+    for st in ({"web": {"cache": True}}, {"web": {"cache": False}}):
+        v = hp_sites.render_site({"domain": D, **st})
+        first = min(v.index(x) for x in ("location ~ \\.php$", "location ~* ") if x in v)
+        check("gizli dosya her uzantida kapali", v.count(hp_sites.HIDDEN) == 1 and v.index(hp_sites.HIDDEN) < first, v)
 
 
 def panel_tests():

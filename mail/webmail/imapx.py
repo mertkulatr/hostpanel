@@ -102,7 +102,8 @@ def ok(res, msg):
     typ, data = res
     if typ != "OK":
         detail = (data[0] or b"").decode("utf-8", "replace") if data and isinstance(data[0], bytes) else ""
-        raise MailError(msg + (f" ({re.sub(r'^[[][^]]*[]] ?', '', detail)[:150]})" if detail else ""))
+        detail = re.sub(r"^\[[^\]]*\] ?", "", detail)[:150]
+        raise MailError(msg + (f" ({detail})" if detail else ""))
     return data
 
 

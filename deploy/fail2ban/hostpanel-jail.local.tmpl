@@ -12,6 +12,8 @@ enabled = true
 [hostpanel]
 enabled = true
 filter = hostpanel
+# sunucunun kendi adresleri: bir sitenin hatali istekleri oteki sitelerin ve panelin baglantisini kesmesin
+ignoreip = %(default/ignoreip)s __SELF__
 port = http,https
 maxretry = 6
 
@@ -19,6 +21,8 @@ maxretry = 6
 [hostpanel-scan]
 enabled = true
 filter = hostpanel-scan
+# sunucunun kendi adresleri: bir sitenin hatali istekleri oteki sitelerin ve panelin baglantisini kesmesin
+ignoreip = %(default/ignoreip)s __SELF__
 backend = auto
 logpath = /var/log/nginx/*.access.log
 port = http,https

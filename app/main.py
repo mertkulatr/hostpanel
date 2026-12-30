@@ -1,6 +1,6 @@
 from fastapi import FastAPI, Request
 from fastapi.exceptions import HTTPException, RequestValidationError
-from fastapi.responses import RedirectResponse
+from fastapi.responses import PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -15,7 +15,9 @@ app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
 
 @app.middleware("http")
 async def security_headers(request, call_next):
-    r = await call_next(request)
+    # yetki desenleri adresin tamamına bakar; satır sonu gibi görünmez karakter taşıyan adres hiçbir sayfaya ulaşmasın
+    r = PlainTextResponse("Geçersiz adres", status_code=400) if any(c < " " or c == "\x7f" for c in request.scope["path"]) \
+        else await call_next(request)
     portal = core.portal_origin()
     r.headers["Content-Security-Policy"] = (
         "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; "
@@ -25,7 +27,7 @@ async def security_headers(request, call_next):
     r.headers["Referrer-Policy"] = "same-origin"
     r.headers["Strict-Transport-Security"] = "max-age=31536000"
     r.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
-    if not request.url.path.startswith("/static"):
+    if not request.scope["path"].startswith("/static"):
         r.headers["Cache-Control"] = "no-store"
     return r
 
@@ -39,7 +41,7 @@ async def on_redirect(request: Request, exc: Redirect):
 async def on_bad_request(request: Request, exc: RequestValidationError):
     """Eksik ya da yanlış türde alan: ham JSON yerine anlaşılır sayfa."""
     msg = "İstekte eksik veya geçersiz bir alan var."
-    if request.url.path.startswith("/api/"):
+    if request.scope["path"].startswith("/api/"):
         from fastapi.responses import JSONResponse
         return JSONResponse({"ok": False, "error": msg}, status_code=422)
     return await on_http_error(request, StarletteHTTPException(422, msg))

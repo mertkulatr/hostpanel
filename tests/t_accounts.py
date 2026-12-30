@@ -381,6 +381,96 @@ check("musteri olarak goruntuleniyor", "olarak görüntülüyorsun" in text and 
 code, loc, _ = res.post("/impersonate/return")
 check("kendi hesabina dondu", code == 303 and res.get("/customers")[0] == 200)
 
+# ---------------- bütün adresler: rol ve yetki taraması ----------------
+# Liste uygulamanın kendisinden okunur; sonradan eklenen sayfa da kendiliğinden denenir.
+import tempfile
+with tempfile.TemporaryDirectory() as _t:
+    ROUTES = {(r["m"], r["path"]): r for r in json.loads(subprocess.run(
+        ["/opt/hostpanel/venv/bin/python", os.path.join(os.path.dirname(os.path.abspath(__file__)), "rotalar.py"), os.environ.get("HP_T", "/opt/hostpanel") + "/app"],
+        env={**os.environ, "HP_DB": _t + "/x.db", "HP_SPOOL": _t + "/s"}, capture_output=True, text=True, check=True).stdout)}
+PUBLIC = {("GET", "/login"), ("POST", "/login"), ("GET", "/login/key"), ("POST", "/login/key"), ("GET", "/sso/{token}"), ("GET", "/auth/check")}
+OPEN_C = {("GET", p) for p in ("/", "/sites", "/mail", "/databases", "/jobs", "/jobs/{jid}", "/jobs/{jid}.json", "/account")} | \
+    {k for k in ROUTES if k[1] in ("/logout", "/impersonate/return") or k[1].startswith("/account/")}
+panel_routes = [(k, r) for k, r in sorted(ROUTES.items()) if k not in PUBLIC and not k[1].startswith("/api/")]
+
+
+def hit(cl, r, csrf="", suffix="", **fill):
+    path = re.sub(r"\{(\w+)\}", lambda m: str(fill.get(m[1], "999999")), r["path"]) + suffix
+    if r["q"]:
+        path += "?" + urllib.parse.urlencode({k: "x" for k, _ in r["q"]})
+    if r["m"] == "GET":
+        return cl.req("GET", path)
+    body = {k: "x" for k, t in r["b"] if t == "text"} | {"csrf": csrf}
+    return cl.req(r["m"], path, body, [(k, ("x.txt", b"x")) for k, t in r["b"] if t == "file"])
+
+
+check("adres listesi okundu", len(ROUTES) > 200, len(ROUTES))
+bad = [k for k, r in panel_routes if (lambda c: not (c[0] == 303 and c[1].get("location", "").startswith("/login")))(hit(Client(), r, "x", domain=C1))]
+check("oturumsuz hicbir panel adresi acilmaz", not bad, bad)
+bad = [k for k, r in sorted(ROUTES.items()) if k[1].startswith("/api/") and hit(Client(), r, domain=C1, username="hpcust1", what="manifest")[0] not in (401, 403)]
+check("anahtarsiz hicbir api adresi calismaz", not bad, bad)
+# kaynakta CSRF denetimi görünmeyen adres yönetici oturumuyla denenmez (gerçek işlem yapabilirdi), doğrudan hata sayılır
+guard = re.compile(r"(need|_admin|need_admin)[(,] ?(request, )(csrf|str\(form)")
+bad = [k for k, r in panel_routes if k[0] != "GET" and (not guard.search(r["src"].partition("):")[2]) or hit(admin, r, "yanlis", domain=C1)[0] != 403)]
+check("yanlis CSRF ile yonetici oturumunda bile hicbir islem yapilmaz", not bad, bad)
+cm = Client()
+cm.login("hpcust1", C1PW)
+cm.get("/account")
+bad = [k for k, r in panel_routes if "{domain}" in k[1] and hit(cm, r, cm.csrf, domain=C2, name="x")[0] not in (403, 404)]
+check("musteri baskasinin alan adindaki hicbir adrese ulasamaz", not bad, bad)
+bad = [k for k, r in panel_routes if "{domain}" not in k[1] and k not in OPEN_C and (k[0] == "GET" or k[1] not in ("/sites", "/mail/domains"))
+       and hit(cm, r, cm.csrf, aid=rid)[0] not in (403, 404)]
+check("musteri yonetici adreslerinin hicbirini acamaz", not bad, bad)
+bad = [k for k, r in panel_routes if "{domain}" in k[1] and hit(res, r, res.csrf, domain=C1, name="x")[0] not in (403, 404)]
+check("bayi baskasinin musterisinin alan adina ulasamaz", not bad, bad)
+bad = [k for k, r in panel_routes if "{aid}" in k[1] and hit(res, r, res.csrf, aid=c1id)[0] not in (403, 404)]
+check("bayi baskasinin musterisini yonetemez", not bad, bad)
+bad = [k for k, r in panel_routes if "{" not in k[1] and k not in OPEN_C and not k[1].startswith("/customers") and k[1] not in ("/sites", "/mail/domains")
+       and hit(res, r, res.csrf)[0] not in (403, 404)]
+check("bayi yonetici adreslerinin hicbirini acamaz", not bad, bad)
+bad = [(k, s) for k, r in panel_routes for s in ("%0a", "%00") if hit(cm, r, cm.csrf, s, domain=C1, name="x")[0] != 400]
+check("gorunmez karakterli adres hicbir sayfaya ulasmaz", not bad, bad[:5])
+check("tarama sonrasi oturumlar ve siteler yerinde", cm.get(f"/sites/{C1}")[0] == 200 and res.get(f"/sites/{C2}")[0] == 200 and admin.get("/customers")[0] == 200)
+
+# ---------------- alan adının önceki sahibine ait kayıtlar ----------------
+import sqlite3
+jid = helper("backup_create", domain=C2)["job"]
+for _ in range(100):
+    if helper("job_get", id=jid)["status"] != "running":
+        break
+    time.sleep(0.2)
+check("musteri kendi sitesinin isini gorur", jid in res.get("/jobs")[2] and res.get(f"/jobs/{jid}.json")[0] == 200)
+
+
+def owned_created(ts):
+    with sqlite3.connect(os.environ["HP_TEST_DB"], timeout=10) as c:
+        old = c.execute("SELECT created FROM owned WHERE kind='site' AND name=?", (C2,)).fetchone()[0]
+        c.execute("UPDATE owned SET created=? WHERE kind='site' AND name=?", (ts, C2))
+    return old
+
+
+old = owned_created(int(time.time()) + 60)
+check("onceki sahibin isi (icinde sifre olabilir) gorunmez", jid not in res.get("/jobs")[2] and res.get(f"/jobs/{jid}.json")[0] == 404 and jid not in res.get("/")[2]
+      and "err=" in res.get(f"/jobs/{jid}")[1].get("location", ""))
+check("yonetici butun isleri gorur", jid in admin.get("/jobs")[2])
+owned_created(old)
+for op, extra in (("rename", {"path": "public_html", "name": "x"}), ("move", {"paths": ["logs"], "dest": "public_html"})):
+    try:
+        helper("file_op", domain=C2, op=op, **extra)
+        check(f"ana klasor korunur: {op}", False)
+    except RuntimeError as e:
+        check(f"ana klasor korunur: {op}", "calisir" in str(e), e)
+# müşteri olarak bakan bayi "çıkış" derse kendi oturumu da kapanır
+rx = Client()
+rx.login("hpres1", "BayiSifre12345")
+rx.post(f"/customers/{c2id}/login")
+rx.get("/")
+kept = rx.cookie.get("hp_return")
+rx.post("/logout")
+ry = Client()
+ry.cookie = {next(iter(admin.cookie)): kept}
+check("cikista asil oturum da kapanir", bool(kept) and "hp_return" not in rx.cookie and ry.get("/")[0] == 303, rx.cookie)
+
 # ---------------- müşteri oturumu ----------------
 import sqlite3
 code, loc, _ = admin.post("/customers/session", {"portal_url": "javascript:alert(1)", "total_min": "60", "idle_min": "10"})

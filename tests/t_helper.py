@@ -288,7 +288,7 @@ if step in ("all", "ext"):
     full = open(vh).read()
     open(vh, "w").write(full.replace(hp_sites.SYMLINK_GUARD + "\n", ""))
     changed = hp_sites.refresh_vhosts()
-    expect("eski vhost gecisle yenilendi", changed == [D] and hp_sites.SYMLINK_GUARD in open(vh).read()
+    expect("eski vhost gecisle yenilendi", D in changed and hp_sites.refresh_vhosts() == [] and hp_sites.SYMLINK_GUARD in open(vh).read()
            and not hp_sites.refresh_vhosts(), changed)
     bad("nginx_custom_save", "koruma kapatilamaz", domain=D, content="disable_symlinks off;")
     ok("alias_add", domain=D, name="hpalias.invalid", mode="serve")

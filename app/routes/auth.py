@@ -14,7 +14,7 @@ from fastapi.responses import HTMLResponse
 import seckeys
 from core import (
     COOKIE, DUMMY, audit, call, current, end_session, ip_of, need, open_session, ph, portal_url, q, redirect, render,
-    set_cookie, _safe_next,
+    set_cookie, token_hash, _safe_next,
 )
 
 router = APIRouter()
@@ -243,11 +243,14 @@ def impersonate_return(request: Request, csrf: str = Form("")):
 def logout(request: Request, csrf: str = Form("")):
     u = need(request, csrf)
     end_session(u["token_hash"], "çıkış yaptı")
+    if u["impersonator"] and request.cookies.get("hp_return"):   # müşteri olarak bakan yöneticinin kendi oturumu da kapanır
+        end_session(token_hash(request.cookies["hp_return"]), "çıkış yaptı")
     audit(u["username"], request, "logout")
     # müşteri, hizmeti aldığı sayfaya (müşteri paneline) geri döner
     back = portal_url() if u["role"] == "customer" and not u["impersonator"] else ""
     resp = RedirectResponse(back, status_code=303) if back else redirect("/login")
     resp.delete_cookie(COOKIE, path="/")
+    resp.delete_cookie("hp_return", path="/")
     return resp
 
 

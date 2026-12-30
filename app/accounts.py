@@ -152,6 +152,24 @@ def names(u, kind):
                                  (kind, *s))}
 
 
+def since(u, kind, name=None):
+    """Kaynağın bu hesaba geçtiği an. Alan adı silinip başka müşteriye açıldığında yeni sahip, eski sahibin işlerini
+    (içinde şifre olabilir), posta ve FTP kayıtlarını görmemeli. Yöneticide 0. Ad verilmezse {ad: an}."""
+    s = scope(u)
+    if s is None:
+        return 0
+    marks = ",".join("?" * len(s))
+    got = {r["name"]: r["created"] or 0 for r in q(f"SELECT name, created FROM owned WHERE kind = ? AND account_id IN ({marks})", (kind, *s))}
+    return got if name is None else got.get(name, int(time.time()))
+
+
+def my_jobs(u, jobs):
+    if is_admin(u):
+        return list(jobs)
+    own = since(u, "site")
+    return [j for j in jobs if j.get("domain") in own and j["started"] >= own[j["domain"]]]
+
+
 def visible(u, kind, items, key="domain"):
     allowed = names(u, kind)
     if allowed is None:

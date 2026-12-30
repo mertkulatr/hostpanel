@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import JSONResponse
 
+import accounts as A
 from core import act, call, need, redirect, render
 
 router = APIRouter()
@@ -115,22 +116,14 @@ async def php_ini(request: Request):
 def jobs_page(request: Request):
     u = need(request)
     try:
-        jobs = _my_jobs(u, call("job_list", limit=100))
+        jobs = A.my_jobs(u, call("job_list", limit=100))
     except (RuntimeError, OSError) as e:
         return render(request, "jobs.html", u, jobs=[], err=str(e))
     return render(request, "jobs.html", u, jobs=jobs)
 
 
-def _my_jobs(u, jobs):
-    import accounts as A
-    if A.is_admin(u):
-        return jobs
-    mine = A.names(u, "site")
-    return [j for j in jobs if j.get("domain") in mine]
-
-
 def _job_ok(u, j):
-    return bool(_my_jobs(u, [j]))
+    return bool(A.my_jobs(u, [j]))
 
 
 @router.get("/jobs/{jid}.json")

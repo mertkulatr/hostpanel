@@ -349,6 +349,12 @@ def compute_stats(d, days):
             "generated": int(time.time())}
 
 
+def forget_stats(d):
+    with _STATS_LOCK:
+        for k in [k for k in _STATS if k[0] == d]:
+            del _STATS[k]
+
+
 def a_site_stats(p):
     d = check_domain(p.get("domain"))
     load(d)
