@@ -245,7 +245,7 @@ try:
     DNS[("A", "uzak.ornek.com")] = ["9.9.9.9"]
     F = lambda n: err(A.check_fqdn, n)  # noqa: E731
     check("adres: uygunsuz adlar reddedilir", all((F("bozuk ad;x"), F("localhost"), "zaten" in F("panel.ornek.com"), "e-posta" in F(H), "site" in F("site.com"), "site" in F("www.site.com"), "site" in F("ek.com"),
-          "başka bir nginx" in F("baska.ornek.com"), "9.9.9.9" in F("uzak.ornek.com"), "hiçbir adresi" in F("yok.ornek.com"))))
+          "başka bir nginx" in F("baska.ornek.com"), "9.9.9.9" in F("uzak.ornek.com"), "A kaydı yok" in F("yok.ornek.com"))))
     check("adres: uygun ad kabul edilir", A.check_fqdn(" HTTPS://Yeni.Ornek.com/giris ") == "yeni.ornek.com")
     # geçiş sırası ve geri alma
     conf = TMP / "hostpanel.conf"

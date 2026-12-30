@@ -621,7 +621,8 @@ def check_fqdn(name):
         raise HelperError(f"{name} için DNS sorgulanamadı; biraz sonra yeniden dene")
     own = own_public()
     if not got or not set(got) <= own:
-        raise HelperError(f"{name} DNS'te {', '.join(got) or 'hiçbir adresi'} gösteriyor. Önce A kaydını {web_ip()} yap, yayılınca yeniden dene")
+        now = f"DNS'te {', '.join(got)} adresini gösteriyor" if got else "için DNS'te A kaydı yok"
+        raise HelperError(f"{name} {now}. Önce A kaydını {web_ip()} yap, yayılınca yeniden dene")
     return name
 
 
