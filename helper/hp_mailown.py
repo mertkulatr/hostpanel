@@ -229,7 +229,9 @@ def render_maps(s):
         own = {g for g in gotos if g in boxes}
         if own:
             senders.setdefault(a, set()).update(own)
+    import hp_addr
     lines = {
+        "cikis": [f"@{d} {t}:" for d, t in sorted(hp_addr.routing(sorted(act_d))[1].items())],
         "domains": [f"{d} OK" for d in sorted(act_d)],
         "mailboxes": [f"{a} OK" for a in sorted(boxes)],
         # catch-all varken kutular kendi adreslerine sabitlenir; yoksa postfix hepsini catch-all'a yollar
@@ -342,6 +344,10 @@ smtpd_milters = unix:/run/rspamd/hostpanel-milter.sock
 milter_protocol = 6
 milter_mail_macros = i {{mail_addr}} {{client_addr}} {{client_name}} {{auth_authen}}
 milter_default_action = accept
+
+# Cikis adresi (Ayarlar > Adres ve IP). Havuz bossa sunucunun varsayilan adresi kullanilir.
+default_transport = {out}
+sender_dependent_default_transport_maps = {db}:/etc/postfix/hostpanel/cikis
 """
 
 SUBMISSION = """  -o smtpd_sasl_auth_enable=yes
@@ -400,7 +406,7 @@ lmtp      unix  -       -       n       -       -       lmtp
 anvil     unix  -       -       n       -       1       anvil
 scache    unix  -       -       n       -       1       scache
 postlog   unix-dgram n  -       n       -       1       postlogd
-"""
+{out}"""
 
 DOVECOT_CF = """# hostpanel tarafindan uretilir (helper/hp_mailown.py); elle duzenleme
 protocols = imap pop3 lmtp sieve
@@ -795,6 +801,15 @@ def _ipv6():
     return rc == 0 and "inet6" in out
 
 
+def render_postfix(s):
+    import hp_addr
+    cert, key, _ = tls_paths(s["host"])
+    main, _, lines = hp_addr.routing(())
+    atomic(PF / "main.cf", MAIN_CF.format(host=s["host"], proto="all" if _ipv6() else "ipv4", db=_dbtype(), cert=cert, key=key, out=main))
+    # pcre eklentisi ayrı pakettir; yoksa aynı kurallar regexp ile çalışır
+    atomic(PF / "master.cf", MASTER_CF.format(sub=SUBMISSION, out=lines).replace("pcre:", "regexp:"))
+
+
 def render_services(s):
     """Postfix, Dovecot, Rspamd ayar dosyalarını yazar."""
     import pwd
@@ -805,13 +820,9 @@ def render_services(s):
     for p in (PFH, DCH, RSPAMD / "local.d"):
         p.mkdir(parents=True, exist_ok=True)
     dh = Path("/usr/share/dovecot/dh.pem")
-    atomic(PF / "main.cf", MAIN_CF.format(host=host, proto="all" if v6 else "ipv4", db=_dbtype(), cert=cert, key=key))
-    atomic(PF / "master.cf", MASTER_CF.format(sub=SUBMISSION))
-    # pcre eklentisi ayrı pakettir; yoksa aynı kurallar regexp ile çalışır
+    render_postfix(s)
     atomic(PFH / "submission_headers", SUB_HEADERS)
     atomic(PFH / "incoming_headers", IN_HEADERS)
-    t = (PF / "master.cf").read_text().replace("pcre:", "regexp:")
-    atomic(PF / "master.cf", t)
     atomic(DC / "dovecot.conf", DOVECOT_CF.format(
         host=host, cert=cert, key=key, uid=uid, listen="*, ::" if v6 else "*",
         dh=f"ssl_dh = <{dh}\n" if dh.exists() else "").replace("%%", "%"))
@@ -1247,15 +1258,14 @@ def dkim_key(d, new=False):
 
 def mx_here(s, d):
     """Alan adının MX kaydı bu sunucuyu gösteriyor mu?"""
-    from hp_sites import resolve4, server_ip
+    from hp_sites import points_here, resolve4
     rc, out = run(["dig", "+short", "+time=3", "+tries=1", "MX", d], timeout=10)
-    ip = server_ip()
     for line in out.splitlines() if rc == 0 else []:
         p = line.split()
         if len(p) != 2 or not p[0].isdigit():
             continue
         mx = p[1].rstrip(".").lower()
-        if mx == s["host"] or (ip and DOMAIN_RE.fullmatch(mx) and ip in resolve4(mx)):
+        if mx == s["host"] or (DOMAIN_RE.fullmatch(mx) and points_here(resolve4(mx))):
             return True
     return False
 
@@ -1530,13 +1540,14 @@ def alias_delete(p):
 # ---------------- DNS ----------------
 
 def dns(p):
-    from hp_sites import server_ip
+    import hp_addr
     d = check_domain(p.get("domain"))
     s = load()
     get_domain(s, d)
-    host, ip = s["host"], server_ip()
+    host, ips = s["host"], hp_addr.mail_ips()
+    helo = {hp_addr.state()["ips"].get(m["ip"], {}).get("pub"): m["helo"] for m in hp_addr.cfg()["mail"] if m.get("helo")}
     recs = [
-        {"type": "A", "name": host, "value": ip or "sunucunun IP adresi"},
+        *({"type": "A", "name": host, "value": ip} for ip in ips or ["sunucunun IP adresi"]),
         {"type": "MX", "name": d, "value": f"10 {host}"},
         {"type": "TXT", "name": d, "value": f"v=spf1 mx a:{host} -all"},
         {"type": "TXT", "name": f"{SELECTOR}._domainkey.{d}", "value": dkim_key(d)},
@@ -1544,8 +1555,8 @@ def dns(p):
         {"type": "SRV", "name": f"_imaps._tcp.{d}", "value": f"0 1 993 {host}"},
         {"type": "SRV", "name": f"_submissions._tcp.{d}", "value": f"0 1 465 {host}"},
     ]
-    if ip:
-        recs.append({"type": "PTR", "name": ip, "value": host, "note": "Sunucu sağlayıcının panelinden ayarlanır"})
+    for ip in ips:
+        recs.append({"type": "PTR", "name": ip, "value": helo.get(ip, host), "note": "Sunucu sağlayıcının panelinden ayarlanır"})
     ns = upstream_dns()
     for r in recs:
         ask = ["-x", r["name"]] if r["type"] == "PTR" else [r["type"], r["name"]]
@@ -1558,6 +1569,11 @@ def dns(p):
         r["current"] = " | ".join(rows)
         norm = lambda v: re.sub(r"\s+", " ", v).strip().lower().rstrip(".")  # noqa: E731
         r["ok"] = any(norm(x) == norm(r["value"]) for x in rows)
+        if r["type"] == "TXT" and r["name"] == d:      # farklı yazılmış ama bütün çıkış adreslerine izin veren SPF de doğrudur
+            spf = [x for x in rows if x.lower().startswith("v=spf1")]
+            r["current"] = " | ".join(spf)
+            got = hp_addr.spf_of(d, ips) if spf and not r["ok"] else None
+            r["ok"] = r["ok"] or bool(got and ips and set(ips) <= set(got["ok"]))
     return {"records": recs, "dkim": True, "hostname": host}
 
 

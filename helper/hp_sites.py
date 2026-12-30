@@ -734,6 +734,18 @@ _PUBIP = {"ip": None, "ts": 0}
 
 
 def server_ip():
+    """Sitelerin A kaydına yazılacak adres (Ayarlar > Adres ve IP'de seçilen web IP'si ya da varsayılan)."""
+    import hp_addr
+    return hp_addr.web_ip()
+
+
+def points_here(ips):
+    """Bu adreslerden biri sunucuya ait mi? Web ve posta ayrı IP'lerde olabilir."""
+    import hp_addr
+    return bool(hp_addr.own_public() & set(ips))
+
+
+def default_ip():
     if time.time() - _PUBIP["ts"] < 3600 and _PUBIP["ip"]:
         return _PUBIP["ip"]
     ip = None
@@ -761,7 +773,7 @@ def a_dns_check(p):
     out = {"server_ip": ip, "records": []}
     for n in (d, f"www.{d}"):
         ips = resolve4(n)
-        out["records"].append({"name": n, "ips": ips, "ok": bool(ip and ip in ips)})
+        out["records"].append({"name": n, "ips": ips, "ok": points_here(ips)})
     return out
 
 
@@ -1044,7 +1056,7 @@ def a_site_ssl_issue(p):
     skipped = []
     for a in st.get("aliases", []):
         ips = resolve4(a["name"])
-        if ips and (not ip or ip in ips):
+        if ips and (not ip or points_here(ips)):
             names.append(a["name"])
         else:
             skipped.append(a["name"])
@@ -1058,7 +1070,7 @@ def _ssl_job(job, d, www, names, skipped=()):
         job.log(f"ATLANDI: {n} (DNS bu sunucuyu gostermiyor; DNS duzelince 'SSL'i genislet' ile eklenebilir)")
     for n in names:
         ips = resolve4(n)
-        job.log(f"{n} -> {', '.join(ips) or 'yok'}" + ("" if not ip or ip in ips
+        job.log(f"{n} -> {', '.join(ips) or 'yok'}" + ("" if not ip or points_here(ips)
                                                         else f"  (UYARI: sunucu IP {ip})"))
     cmd = ["certbot", "certonly", "--webroot", "-w", str(WEB_ROOT / d / "public_html"),
            "--cert-name", d]

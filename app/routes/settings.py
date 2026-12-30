@@ -2,7 +2,7 @@
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import JSONResponse
 
-from core import act, audit, call, need, redirect, render
+from core import act, audit, call, need, q, redirect, render
 from starlette.concurrency import run_in_threadpool
 
 router = APIRouter()
@@ -76,6 +76,65 @@ def update_log(request: Request):
         # helper yeniden başlarken kısa süre ulaşılamaz; istemci tekrar dener
         return JSONResponse({"error": err, "running": True, "log": []}, status_code=503)
     return JSONResponse(data)
+
+
+# ---------------- panelin adresi, web ve posta IP'leri ----------------
+
+ADDR = "/settings/address"
+
+
+def _address(request, u, err="", typed=None):
+    st, e = _get("addr_status")
+    keys = q("SELECT count(*) n FROM admin_keys", one=True)["n"]
+    return render(request, "settings_address.html", u, tab="address", s=st, err=err or e or None, typed=typed or {}, keys=keys)
+
+
+@router.get("/settings/address")
+def address_page(request: Request):
+    return _address(request, need(request))
+
+
+@router.post("/settings/address/fqdn")
+def address_fqdn(request: Request, csrf: str = Form(""), domain: str = Form(""), confirm: str = Form("")):
+    u = need(request, csrf)
+    try:
+        job = call("addr_fqdn", domain=domain.strip(), confirm=confirm == "1")["job"]
+    except (RuntimeError, OSError) as e:
+        audit(u["username"], request, "addr_fqdn:HATA", f"{domain[:120]} {e}")
+        return _address(request, u, str(e), {"domain": domain})
+    audit(u["username"], request, "addr_fqdn", domain[:120])
+    return redirect(f"/jobs/{job}")
+
+
+@router.post("/settings/address/ips")
+async def address_ips(request: Request):
+    form = await request.form()
+    u = await run_in_threadpool(need, request, str(form.get("csrf", "")))
+    rows = []
+    for ip in form.getlist("mail")[:50]:
+        rank = str(form.get(f"rank_{ip}", ""))
+        rows.append((int(rank) if rank.isdigit() else 99, {"ip": str(ip), "helo": str(form.get(f"helo_{ip}", ""))}))
+    p = {"web": str(form.get("web", "")), "mode": str(form.get("mode", "")), "mail": [m for _, m in sorted(rows, key=lambda r: r[0])]}
+    detail = f"web={p['web'] or 'otomatik'} posta={','.join(m['ip'] for m in p['mail']) or 'ortak'} {p['mode']}"
+    return await run_in_threadpool(lambda: act(request, u, "addr_set", detail, "Kaydedildi. Adresler denetleniyor, sonuç birazdan burada görünür.", ADDR, **p))
+
+
+@router.post("/settings/address/check")
+def address_check(request: Request, csrf: str = Form("")):
+    u = need(request, csrf)
+    return act(request, u, "addr_check", "", "Denetim tamamlandı.", ADDR)
+
+
+@router.post("/settings/address/add")
+def address_add(request: Request, csrf: str = Form(""), ip: str = Form("")):
+    u = need(request, csrf)
+    return act(request, u, "addr_ip_add", ip[:40], f"{ip.strip()} sunucuya eklendi. Kullanmak için aşağıda posta ya da web için seç.", ADDR, ip=ip)
+
+
+@router.post("/settings/address/remove")
+def address_remove(request: Request, csrf: str = Form(""), ip: str = Form("")):
+    u = need(request, csrf)
+    return act(request, u, "addr_ip_remove", ip[:40], f"{ip} sunucudan kaldırıldı.", ADDR, ip=ip)
 
 
 # ---------------- bildirimler ----------------

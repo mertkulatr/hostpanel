@@ -4,6 +4,7 @@
 # Değiştirilen her dosyanın önce yedeği alınır: /var/backups/hostpanel/_system/<zaman>/
 #   sudo bash deploy/system-setup.sh               # hepsini uygula
 #   sudo bash deploy/system-setup.sh --vhost       # yalnızca panelin nginx dosyasını yenile (deploy.sh de çağırır)
+#   sudo bash deploy/system-setup.sh --rename      # PANEL_DOMAIN değişti: yeni adresi aç, eskisini yönlendir
 #   sudo bash deploy/system-setup.sh --panel-ssl   # panel için Let's Encrypt sertifikasını (yeniden) dene
 set -euo pipefail
 SRC=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -85,7 +86,18 @@ retire_old_vhosts() {
       fi
       echo "    server_name $old;"; echo "    server_tokens off;"
       echo "    location ^~ /.well-known/acme-challenge/ { root /var/lib/hostpanel-acme; }"
-      echo "    location / { return 302 https://$PANEL_DOMAIN/; }"
+      if [ -s "$c/fullchain.pem" ]; then
+        # öteki paneller ve müşteri paneli eski adresle bağlanmayı sürdürebilsin (anahtar yalnızca HTTPS'te kabul edilir)
+        echo "    location ^~ /api/ {"
+        echo '        if ($scheme = http) { return 403; }'
+        echo "        limit_req zone=hp_api burst=60 nodelay;"; echo "        limit_req_status 429;"
+        echo "        client_max_body_size 1m;"; echo "        proxy_read_timeout 900;"
+        echo "        proxy_pass http://unix:/run/hostpanel-web/panel.sock;"
+        echo '        proxy_set_header Host $host;'; echo '        proxy_set_header X-Forwarded-For $remote_addr;'
+        echo "        proxy_set_header X-Forwarded-Proto https;"
+        echo "    }"
+      fi
+      echo "    location / { return 302 https://$PANEL_DOMAIN\$request_uri; }"
       echo "}"
     } > "$f.new"
     chmod 644 "$f.new"; mv "$f.new" "$f"
@@ -144,6 +156,10 @@ panel_ssl() {
 if [ "${1:-}" = "--vhost" ]; then
   # yalnızca bu betiğin ürettiği dosya yenilenir; elle kurulmuş bir panel dosyasına dokunulmaz
   head -1 "/etc/nginx/sites-available/$PANEL_DOMAIN" 2>/dev/null | grep -q '^# hostpanel paneli - deploy/system-setup.sh' || exit 0
+  render_vhost; exit 0
+fi
+
+if [ "${1:-}" = "--rename" ]; then   # panelden adres değişikliği (helper/hp_addr.py): sertifika alınmış, PANEL_DOMAIN yazılmıştır
   render_vhost; exit 0
 fi
 

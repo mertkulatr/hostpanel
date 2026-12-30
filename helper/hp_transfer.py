@@ -1053,7 +1053,7 @@ def a_xfer_waiting(p):
         i, m = st.get("incoming"), st.get("moved")
         if i:
             ips = hp_sites.resolve4(st["domain"])
-            sites.append({"domain": st["domain"], "from": i["from"], "done": i.get("done", 0), "ips": ips, "here": bool(ip and ip in ips),
+            sites.append({"domain": st["domain"], "from": i["from"], "done": i.get("done", 0), "ips": ips, "here": hp_sites.points_here(ips),
                           "cron": len(i.get("cron", [])), "ssl": bool(st.get("ssl")), "renamed": {k: v for k, v in i.get("dbmap", {}).items() if k != v}})
         elif m:
             live.append({"domain": st["domain"], "from": m["from"], "at": m["at"], "cert": bool((st.get("ssl") or {}).get("imported"))})
@@ -1091,8 +1091,7 @@ def _ssl_auto(d):
     m = st.get("moved") or {}
     if not ((st.get("ssl") or {}).get("imported") or (m.get("ssl") and not st.get("ssl"))) or time.time() - m.get("ssl_try", 0) < SSL_RETRY:
         return
-    ip = hp_sites.server_ip()
-    here = lambda n: bool(ip) and ip in hp_sites.resolve4(n)  # noqa: E731
+    here = lambda n: hp_sites.points_here(hp_sites.resolve4(n))  # noqa: E731
     if not here(d):
         return
     with CONFIG_LOCK:
@@ -1107,11 +1106,10 @@ def _ssl_auto(d):
 
 def check_live():
     """DNS'i bu sunucuya dönen siteleri devreye alır. Kaynakla aynı IP'deyse (aynı ağ) DNS'ten anlaşılamaz; elle alınır."""
-    ip = hp_sites.server_ip()
     done = []
     for st in all_states():
         i = st.get("incoming")
-        if i and i.get("done") and ip and ip in hp_sites.resolve4(st["domain"]) and ip not in hp_sites.resolve4(i["from"]) and not _BUSY.locked():
+        if i and i.get("done") and hp_sites.points_here(hp_sites.resolve4(st["domain"])) and not hp_sites.points_here(hp_sites.resolve4(i["from"])) and not _BUSY.locked():
             activate(st["domain"])
             done.append(st["domain"])
         if st.get("moved") or st["domain"] in done:

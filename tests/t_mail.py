@@ -101,6 +101,17 @@ r = helper("mail_dns", domain=D)["records"]
 check("DNS kayitlari", {"A", "MX", "TXT", "SRV"} <= {x["type"] for x in r}
       and any(re.fullmatch(r"v=DKIM1; k=rsa; p=MII[A-Za-z0-9+/]+IDAQAB", x["value"]) for x in r), r)
 
+# ---- Ayarlar > Adres ve IP ----
+c, _, b = req("GET", "/settings/address")
+b = b.decode()
+check("adres sayfasi acilir", c == 200 and "Panelin adresi (FQDN)" in b and "Web ve posta IP adresleri" in b and "a:mail.hptest.invalid" in b, (c, b[-600:]))
+c, loc, b = post("/settings/address/fqdn", domain="bozuk ad", confirm="1")
+check("bozuk ad ekranda hata verir, yazilan korunur", c == 200 and "geçerli bir alan adı" in b.decode() and b'value="bozuk ad"' in b, (c, loc))
+c, loc, b = post("/settings/address/ips", mail="9.9.9.9", mode="dagit", web="")
+check("sunucuda olmayan posta IP'si reddedilir", "err=" in loc, loc)
+c, loc, b = post("/settings/address/ips", mode="yedek", web="")
+check("IP ayari kaydedilir", "ok=" in loc and helper("addr_status")["mode"] == "yedek", loc)
+
 # ---- düzenleme, pasif kutu, sınırlar ----
 c, loc, b = post(f"/mail/{D}/mailboxes/edit", username=f"veli@{D}", name="V", quota_mb=100, daily_limit=5)
 check("kutu pasif yapildi", "ok=" in loc and f"veli@{D}:" not in (ROOT / "etc/dovecot/hostpanel/users").read_text(), loc)

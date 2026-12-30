@@ -180,6 +180,17 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.28.0 (2026-12-30) — panelin adresi, ayrı web/posta IP'si, kara liste koruması
+- **Ayarlar > Adres ve IP > Panelin adresi (FQDN):** panelin adı ayarlardan değişir. Önce DNS denetlenir ve yeni adın SSL sertifikası alınır; bir adım
+  başarısız olursa eski adres çalışmayı sürdürür. Eski ad yeni adrese yönlendirir, API bağlantıları eski addan da çalışır.
+- **Web ve posta IP'si ayrılabilir.** Posta için birden çok IP seçilir; alan adları IP'lere dağıtılır ya da ilk IP kullanılıp ötekiler yedekte tutulur.
+  Sağlayıcıdan alınan ek IP panelden sunucuya eklenir (başkasının kullandığı ya da yönlendirilmemiş adres reddedilir).
+- **Kara liste koruması:** posta IP'leri yarım saatte bir Spamhaus, Barracuda, SpamCop, PSBL ve Mailspike'ta denetlenir. Listeye giren IP devreden çıkar,
+  posta temiz IP'lerden gider, yöneticiye çıkarma adresleriyle bildirim gelir; art arda iki temiz denetimden sonra IP geri alınır.
+- **Müşterinin DNS'i sabit kalır:** MX ve SPF kayıtlarında IP değil e-posta sunucusunun adı vardır. Yeni IP'de yalnızca o adın A kaydı güncellenir. SPF'i
+  bir IP'ye izin vermeyen alan adının postası o IP'den çıkarılmaz, sayfada listelenir.
+- E-posta DNS tablosunda farklı yazılmış ama yeterli SPF kayıtları da doğru sayılır.
+
 ### 2.27.4 (2026-12-30) — sunucunun IP'si değişince
 - Sunucunun IP adresi çalışırken değişirse posta engeli muafiyeti, güvenlik duvarının izin listesi ve panelde gösterilen sunucu adresi en geç
   10 dakikada yeni adrese uyar. Önceden bunlar panel servisi yeniden başlayana kadar eski adreste kalıyordu.

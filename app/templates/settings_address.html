@@ -1,0 +1,75 @@
+{% extends "settings_base.html" %}
+{% from "_macros.html" import icon, copy, csrf_input %}
+{% block settings %}{% if s %}
+<section class="card">
+  <div class="card-h"><h3>{{ icon("globe") }} Panelin adresi (FQDN)</h3>{% if s.panel %}<span class="badge ok">{{ s.panel }}</span>{% endif %}</div>
+  <p class="muted">Panele girerken kullandığın ad. Önce yeni adın <b>A kaydını</b> <code>{{ s.web_now or "sunucunun IP'si" }}</code> yap, DNS yayılınca buradan değiştir. SSL sertifikası kendiliğinden alınır; alınamazsa hiçbir şey değişmez.</p>
+  <form method="post" action="/settings/address/fqdn">{{ csrf_input(csrf) }}
+    <div class="form-grid"><label class="field span2"><span>Yeni ad</span><input name="domain" value="{{ typed.domain or "" }}" placeholder="panel.ornek.com" maxlength="253" autocomplete="off" spellcheck="false" required></label></div>
+    <ul class="hint">
+      <li>Eski ad çalışmayı sürdürür: tarayıcıyı yeni ada yönlendirir, müşteri paneli gibi API bağlantıları kesilmez. DNS kaydını silme.</li>
+      <li>Panel birkaç saniye yeniden başlar ve yeni adreste tekrar giriş yapman gerekir.</li>
+      {% if keys %}<li><b>Kayıtlı {{ keys }} güvenlik anahtarı yeni adreste çalışmaz</b> (anahtarlar adrese bağlıdır). Doğrulama koduyla girip anahtarı yeniden ekle.</li>{% endif %}
+      {% if s.mail_host %}<li>E-posta sunucusunun adı (<code>{{ s.mail_host }}</code>) bundan etkilenmez; müşterilerin MX kayıtları onu gösterdiği için sabit kalır.</li>{% endif %}
+    </ul>
+    <label class="check mt"><input type="checkbox" name="confirm" value="1" required> Panelin adresini değiştir</label>
+    <div class="mt"><button class="btn primary">{{ icon("check") }} Adresi değiştir</button></div></form>
+  {% if s.old %}<p class="hint">Yönlendirilen eski adlar: {% for o in s.old %}<code>{{ o }}</code>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+</section>
+
+<section class="card">
+  <div class="card-h"><h3>{{ icon("server") }} Web ve posta IP adresleri</h3>
+    <form method="post" action="/settings/address/check">{{ csrf_input(csrf) }}<button class="btn sm">{{ icon("refresh") }} Şimdi denetle</button></form></div>
+  <p class="muted">Web ile posta aynı IP'yi kullanabilir. Posta için bir veya birden çok IP seçersen müşterilerin iletileri yalnızca bunlardan çıkar; siteler etkilenmez.</p>
+  {% if s.busy %}<p class="hint">{{ icon("clock") }} Adresler denetleniyor. Sonuç için sayfayı birkaç saniye sonra yenile.</p>{% endif %}
+  <form method="post" action="/settings/address/ips">{{ csrf_input(csrf) }}
+    <div class="table-wrap"><table class="table"><thead><tr><th>Posta</th><th>IP adresi</th><th>Sıra</th><th>Kendini tanıttığı ad</th><th>Ters DNS (PTR)</th><th>Kara liste</th></tr></thead><tbody>
+    {% for x in s.ips %}<tr>
+      <td><input type="checkbox" name="mail" value="{{ x.ip }}" aria-label="{{ x.ip }} posta için kullanılsın" {% if x.mail %}checked{% endif %}></td>
+      <td><div><code class="nowrap">{{ x.ip }}</code>{% if x.pub and x.pub != x.ip %}<br><span class="muted sm">dışarıda {{ x.pub }}</span>{% endif %}
+        {% if not x.here %}<br><span class="badge danger">sunucuda yok</span>{% elif x.mail %}<br><span class="muted sm">{{ x.domains }} alan adı kullanıyor</span>{% endif %}
+        {% if x.mail and x.checked and s.mail_host and not x.in_host %}<br><span class="badge warn">A kaydı eksik</span>{% endif %}</div></td>
+      <td><input type="number" name="rank_{{ x.ip }}" value="{{ loop.index }}" min="1" max="50" aria-label="{{ x.ip }} sırası"></td>
+      <td><input name="helo_{{ x.ip }}" value="{{ x.helo }}" placeholder="{{ s.mail_host or "posta.ornek.com" }}" maxlength="253" aria-label="{{ x.ip }} sunucu adı" spellcheck="false"></td>
+      <td>{% if not x.checked %}<span class="muted">-</span>{% elif x.ptr_ok %}<span class="badge ok">{{ x.ptr }}</span>{% else %}<span class="badge warn">{{ x.ptr or "yok" }}</span>{% endif %}</td>
+      <td>{% if not x.checked %}<span class="muted">-</span>{% else %}<div>{% for b in x.bl %}<a class="badge danger" href="{{ b.url }}" target="_blank" rel="noopener noreferrer">{{ b.name }}{% if b.why != "listede" %}: {{ b.why }}{% endif %}</a> {% else %}{% if x.bad %}<span class="badge warn">bekletiliyor</span>{% else %}<span class="badge ok">temiz</span>{% endif %}{% endfor %}</div>{% endif %}</td></tr>{% endfor %}
+    </tbody></table></div>
+    <div class="form-grid two-col mt">
+      <label class="field"><span>Birden çok posta IP'si varsa</span><select name="mode">
+        <option value="dagit" {% if s.mode == "dagit" %}selected{% endif %}>Alan adlarını IP'lere dağıt</option>
+        <option value="yedek" {% if s.mode == "yedek" %}selected{% endif %}>İlk sıradakini kullan, ötekiler yedek</option></select></label>
+      <label class="field"><span>Web IP'si (sitelerin A kaydı)</span><select name="web">
+        <option value="">Otomatik{% if not s.web %} ({{ s.web_now or "?" }}){% endif %}</option>
+        {% for p in s.publics %}<option value="{{ p }}" {% if s.web == p %}selected{% endif %}>{{ p }}</option>{% endfor %}
+        {% if s.web and s.web not in s.publics %}<option value="" selected>{{ s.web }} artık bu sunucuda değil</option>{% endif %}</select></label>
+    </div>
+    <button class="btn primary">{{ icon("check") }} Kaydet</button></form>
+  <ul class="hint">
+    <li>Kara listeye giren IP kendiliğinden devreden çıkar, iletiler temiz IP'lerden gider ve sana bildirim gelir. Art arda iki temiz denetimden sonra geri alınır.</li>
+    <li>Ters DNS'i hazır olmayan IP, hazır bir IP varken kullanılmaz. PTR kaydını IP'yi veren firma ayarlar.</li>
+    <li>Web IP'sini değiştirmek var olan kayıtları değiştirmez; yeni sitelerde gösterilen A kaydı bu olur. Eski kayıtlar da çalışır.</li>
+    <li>Yarım saatte bir denetlenir{% if s.ts %}; son denetim {{ s.ts|ago }}{% endif %}. Listeler: {% for l in s.lists %}{{ l.name }}{% if l.ok == false %} (yanıt vermiyor){% endif %}{% if not loop.last %}, {% endif %}{% endfor %}.</li>
+  </ul>
+</section>
+
+{% if s.mail_host %}
+<section class="card">
+  <div class="card-h"><h3>{{ icon("mail") }} DNS: IP değişse de müşterinin kayıtları sabit kalır</h3></div>
+  <p class="muted">Müşterilerin MX ve SPF kayıtlarında IP değil, <code>{{ s.mail_host }}</code> adı yazar. Yeni IP ekleyince yalnızca sen, bu adın DNS'ini güncellersin.</p>
+  <div class="table-wrap"><table class="table compact"><thead><tr><th>Kim ekler</th><th>Tür</th><th>Ad</th><th>Değer</th><th></th></tr></thead><tbody>
+    {% for ip in s.want %}<tr><td>Sen, bir kez</td><td>A</td><td><code>{{ s.mail_host }}</code></td><td><code>{{ ip }}</code> {{ copy(ip) }}</td><td>{% if ip in s.host_a %}<span class="badge ok">tamam</span>{% else %}<span class="badge warn">eksik</span>{% endif %}</td></tr>{% endfor %}
+    <tr><td>Müşteri, bir kez</td><td>MX</td><td>alan adı</td><td><code>10 {{ s.mail_host }}</code> {{ copy("10 " ~ s.mail_host) }}</td><td></td></tr>
+    <tr><td>Müşteri, bir kez</td><td>TXT</td><td>alan adı</td><td><code>{{ s.spf_value }}</code> {{ copy(s.spf_value) }}</td><td></td></tr>
+  </tbody></table></div>
+  {% if s.spf_miss %}<div class="alert warn mt">{{ icon("alert") }}<span>Şu alan adlarının SPF kaydı bütün posta IP'lerine izin vermiyor. İletileri geri dönmesin diye yalnızca izin verilen IP'den gönderilir; hiçbiri izinli değilse alıcılar reddedebilir. Kayıtlarını bir kez yukarıdaki SPF değeriyle değiştirmeleri yeterli.</span></div>
+  <div class="table-wrap"><table class="table compact"><thead><tr><th>Alan adı</th><th>Şimdiki SPF</th><th>İzin verilmeyen IP</th></tr></thead><tbody>
+    {% for x in s.spf_miss %}<tr><td><a href="/mail/{{ x.domain }}">{{ x.domain }}</a></td><td><code class="wrap">{{ x.rec }}</code></td><td>{{ x.ips|join(", ") }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+</section>{% endif %}
+
+<section class="card">
+  <div class="card-h"><h3>{{ icon("plus") }} Sunucuya IP ekle</h3></div>
+  <p class="muted">Sunucu sağlayıcından aldığın ek IP'yi buraya yaz. Başka bir cihazın kullandığı ya da bu sunucuya yönlendirilmemiş adres eklenmez.</p>
+  <form method="post" action="/settings/address/add" class="row wrap">{{ csrf_input(csrf) }}<input name="ip" placeholder="203.0.113.10" maxlength="15" aria-label="IP adresi" required><button class="btn">{{ icon("plus") }} Ekle</button></form>
+  {% for x in s.ips if x.added %}<form method="post" action="/settings/address/remove" class="row wrap mt" data-confirm="{{ x.ip }} sunucudan kaldırılsın mı?">{{ csrf_input(csrf) }}<input type="hidden" name="ip" value="{{ x.ip }}"><code>{{ x.ip }}</code><button class="btn danger-ghost sm">Kaldır</button></form>{% endfor %}
+</section>
+{% endif %}{% endblock %}
