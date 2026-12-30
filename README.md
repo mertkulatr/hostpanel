@@ -180,6 +180,9 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.28.2 (2026-12-30) — e-posta DNS denetimi
+- MX kaydı doğru sunucuyu gösteriyorsa önceliği ne olursa olsun, DMARC daha sıkı yazılmışsa da "tamam" sayılır.
+
 ### 2.28.1 (2026-12-30) — webmail: geri sayım ve otomatik yenileme
 - İleti gönderirken alttaki "Geri al" bildirimi saniyeyi geri sayar (5, 4, 3, 2, 1); ardından ileti gidene kadar "Gönderiliyor…" yazar.
 - Yeni ileti kendiliğinden listeye düşer: klasörler 10 saniyede bir denetlenir, sekmeye dönünce hemen bakılır. İkinci sayfadayken ya da ileti seçiliyken de

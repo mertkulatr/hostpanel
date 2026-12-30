@@ -492,6 +492,10 @@ check("oturum kapaninca anahtar silinir", not (ROOT / "etc/dovecot/hostpanel/des
 sys.path[:0] = [str(T)]
 os.environ["HP_MAIL_ROOT"] = str(ROOT)
 import hp_mailown as O  # noqa: E402
+se = O.same_effect
+check("MX onceligi farkli olabilir, baska sunucu olamaz", se("MX", D, ["5 posta.a.com"], "posta.a.com") and not se("MX", D, ["5 baska.com", "10 posta.a.com"], "posta.a.com")
+      and not se("MX", D, ["10 posta.a.com", "10 baska.com"], "posta.a.com") and not se("MX", D, [], "posta.a.com"))
+check("DMARC daha siki olabilir, gevsek olamaz", se("TXT", "_dmarc." + D, ["v=DMARC1; p=reject; rua=mailto:a@b.com"], "h") and not se("TXT", "_dmarc." + D, ["v=DMARC1; p=none; sp=reject"], "h"))
 cmd = hp_mailsec._send_cmd(AL, "yedek@example.com")
 check("teslim edilemeyen kod no-reply kutusuna donmez", cmd[cmd.index("-f") + 1] == AL and cmd[cmd.index("-N") + 1] == "never" and cmd[-2:] == ["--", "yedek@example.com"], cmd)
 Q = "4abcDEF12xyz"

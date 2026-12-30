@@ -1568,13 +1568,25 @@ def dns(p):
         rows = [x.strip().rstrip(".") for x in cur.splitlines() if x.strip()]
         r["current"] = " | ".join(rows)
         norm = lambda v: re.sub(r"\s+", " ", v).strip().lower().rstrip(".")  # noqa: E731
-        r["ok"] = any(norm(x) == norm(r["value"]) for x in rows)
+        r["ok"] = any(norm(x) == norm(r["value"]) for x in rows) or same_effect(r["type"], r["name"], rows, host)
         if r["type"] == "TXT" and r["name"] == d:      # farklı yazılmış ama bütün çıkış adreslerine izin veren SPF de doğrudur
             spf = [x for x in rows if x.lower().startswith("v=spf1")]
             r["current"] = " | ".join(spf)
             got = hp_addr.spf_of(d, ips) if spf and not r["ok"] else None
             r["ok"] = r["ok"] or bool(got and ips and set(ips) <= set(got["ok"]))
     return {"records": recs, "dkim": True, "hostname": host}
+
+
+def same_effect(typ, name, rows, host):
+    """Farklı yazılmış ama aynı işi gören kayıt: MX önceliği 10 olmak zorunda değil, DMARC daha sıkı da olabilir."""
+    if typ == "MX":
+        mx = [x.lower().split() for x in rows]
+        mx = [(int(x[0]), x[1].rstrip(".")) for x in mx if len(x) == 2 and x[0].isdigit()]
+        return bool(mx) and {h for n, h in mx if n == min(mx)[0]} == {host.lower()}
+    if typ == "TXT" and name.startswith("_dmarc."):
+        rec = [x for x in rows if x.lower().startswith("v=dmarc1")]
+        return len(rec) == 1 and bool(re.search(r";\s*p\s*=\s*(quarantine|reject)\b", rec[0], re.I))
+    return False
 
 
 def upstream_dns():
