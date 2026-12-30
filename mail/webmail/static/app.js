@@ -61,7 +61,9 @@ addEventListener("keydown", e => {
 function dialog(title, body, buttons, cls = "") {
   const d = h("dialog", {class: "dlg " + cls, "aria-label": title, onclose: () => d.remove()});
   const run = b => guard(async () => { if (!b.on || await b.on() !== false) d.close(); });
-  d.append(h("form", {onsubmit: e => { e.preventDefault(); const p = buttons.find(b => b.main); if (p) run(p)(); }}, h("header", {}, h("b", {}, title), ib("x", "Kapat", () => d.close(), "ghost")), h("div", {class: "in"}, body),
+  let touched = false; const quit = async () => { if (!touched || !cls.includes("ask") || await sure("Yazdıkların kaydedilmedi. Kaydetmeden kapatılsın mı?", "Kaydetmeden kapat")) d.close(); };
+  d.addEventListener("input", () => { touched = true; }); d.addEventListener("cancel", e => { if (e.target === d && touched && cls.includes("ask")) { e.preventDefault(); quit(); } });
+  d.append(h("form", {onsubmit: e => { e.preventDefault(); const p = buttons.find(b => b.main); if (p) run(p)(); }}, h("header", {}, h("b", {}, title), ib("x", "Kapat", quit, "ghost")), h("div", {class: "in"}, body),
     h("footer", {}, buttons.map(b => h("button", b.main ? {class: "btn " + (b.cls || "pri")} : {type: "button", class: "btn " + (b.cls || ""), onclick: run(b)}, b.t)))));
   document.body.append(d); d.showModal(); (d.querySelector("[autofocus]") || d.querySelector(".in input,.in textarea,.in select"))?.focus();
   return d;
@@ -125,7 +127,7 @@ const store = {get: k => { try { return localStorage.getItem("wm-" + k); } catch
 
 /* ---- giriş ---- */
 function login(msg, good) {
-  clearInterval(poll); Object.assign(S, {me: null, comp: null, pending: null, list: null, msg: null, events: [], tasks: []}); S.sel.clear(); document.title = "Webmail"; closeMenu(); document.querySelectorAll("dialog").forEach(d => d.close());
+  clearInterval(poll); Object.assign(S, {me: null, edit: null, comp: null, pending: null, list: null, msg: null, events: [], tasks: []}); S.sel.clear(); document.title = "Webmail"; closeMenu(); document.querySelectorAll("dialog").forEach(d => d.close());
   const err = h("div", {class: "err", role: "alert", hidden: !msg}, msg || "");
   const user = h("input", {type: "email", autocomplete: "username", required: true, name: "user"});
   const pw = h("input", {type: "password", autocomplete: "current-password", required: true, name: "password"});
@@ -156,11 +158,11 @@ async function start() {
   const neu = btn("plus", "Yeni", () => ({calendar: () => eventForm({}), contacts: () => contactForm({}), tasks: () => taskForm({}), notes: () => noteForm({})}[mod()] || (() => compose({})))(), "new");
   const me = h("button", {type: "button", class: "me", title: S.me.user, "aria-label": "Hesap menüsü", onclick: () => menu(me, [
     {t: S.me.user, ic: "mail", on: () => { location.hash = "#settings"; }}, "-", {t: isDark() ? "Açık temaya geç" : "Koyu temaya geç", ic: "moon", on: guard(() => saveSettings({theme: isDark() ? "light" : "dark"}))},
-    {t: "Kısayollar", ic: "keys", on: keysHelp}, {t: "Ayarlar", ic: "settings", on: () => { location.hash = "#settings"; }}, "-", {t: "Çıkış yap", ic: "logout", on: guard(async () => { if (S.pending) await S.pending.flush(); await api("/logout", {}); login(); })}])}, avatar({email: S.me.user, name: S.me.settings.name || S.me.user}));
+    {t: "Kısayollar", ic: "keys", on: keysHelp}, {t: "Ayarlar", ic: "settings", on: () => { location.hash = "#settings"; }}, "-", {t: "Çıkış yap", ic: "logout", on: guard(async () => { if (!await leave()) return; if (S.pending) await S.pending.flush(); await api("/logout", {}); login(); })}])}, avatar({email: S.me.user, name: S.me.settings.name || S.me.user}));
   app = h("div", {class: "app" + (POP ? " pop" : "") + (store.get("side") === "0" ? " noside" : "")}, h("header", {class: "top"},
     ib("panel", "Yan menüyü aç / kapat", () => { if (matchMedia("(max-width:1000px)").matches) app.classList.toggle("open"); else store.set("side", app.classList.toggle("noside") ? "0" : "1"); }, "tb"), mods, split(neu, NEW, "Yeni öğe türü"), h("span", {class: "sp"}),
     ib("keys", "Klavye kısayolları", keysHelp, "tb wide"), ib("search", "Gelişmiş arama", advanced, "tb"), makeBell(), me), S.me.support && h("div", {class: "sup", role: "status"}, icon("shield"), h("span", {}, h("b", {}, "Yönetici oturumu: "), `${S.me.user} kutusundasın. İleti gönderilemez, kalıcı silinemez, şifre ve güvenlik değiştirilemez. ${new Date(S.me.support.until * 1000).toLocaleTimeString("tr-TR", {hour: "2-digit", minute: "2-digit"})} olunca kapanır.`),
-    btn("logout", "Oturumu kapat", guard(async () => { await api("/logout", {}); login("", "Yönetici oturumu kapandı. Bu sekmeyi kapatabilirsin."); }))), side, panes);
+    btn("logout", "Oturumu kapat", guard(async () => { if (!await leave()) return; await api("/logout", {}); login("", "Yönetici oturumu kapandı. Bu sekmeyi kapatabilirsin."); }))), side, panes);
   app.classList.toggle("support", !!S.me.support);
   root.replaceChildren(app); const w = store.get("list"); if (w) panes.style.setProperty("--list", w + "px");
   await loadFolders(); await route();
@@ -265,7 +267,28 @@ const route = guard(async () => {
   if (!same && !POP) { S.sel.clear(); if (!uid) { S.msg = null; panes.classList.remove("r"); drawRead(); } await load(); }
   if (uid) await open(+uid); else { S.msg = null; panes.classList.remove("r"); drawRead(); drawList(); }
 });
-window.addEventListener("hashchange", route);
+/* Ayarlarda kaydedilmemiş değişiklik (S.edit) varken başka bölüme geçilirse sorulur; "devam et" denirse sayfa ve yazılanlar olduğu gibi kalır */
+const unsaved = () => !!(S.me && S.edit && (S.edit.n || S.edit.form));
+let asking = null;
+const leave = () => !unsaved() ? Promise.resolve(true) : asking || (asking = new Promise(ok => {
+  const E = S.edit; let go = false;
+  dialog("Kaydedilmemiş değişiklik var", h("p", {}, "Bu sayfada başladığın işlemi kaydetmedin. Çıkarsan yaptığın değişiklikler kaybolur."), [
+    {t: "Kaydetmeden çık", cls: "dan left", on: () => { go = true; }}, {t: "Düzenlemeye devam et", main: !E.save || E.form, cls: !E.save || E.form ? "pri" : ""},
+    E.save && !E.form && {t: "Kaydet ve çık", main: true, on: async () => { try { go = await E.save() !== false; } catch (e) { if (!e.login) toast(e.message, true); } }}].filter(Boolean), "sm leave")
+    .addEventListener("close", () => { asking = null; if (go) S.edit = null; ok(go); });
+}));
+window.addEventListener("hashchange", () => {
+  const to = location.hash;
+  if (!unsaved() || to === S.edit.hash) { if (!unsaved()) S.edit = null; return route(); }
+  history.replaceState(null, "", S.edit.hash || "#settings"); closeMenu();
+  leave().then(ok => { if (ok && S.me) { if (location.hash === to) route(); else location.hash = to; } });
+});
+/* Bağlantıya basınca adres hiç değişmeden sorulur; geçmişte boş adım kalmaz */
+addEventListener("click", e => {
+  const a = e.target.closest?.('a[href^="#"]'); if (!a || !unsaved() || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  e.preventDefault(); e.stopPropagation(); closeSide(); const to = a.getAttribute("href"); if (to !== S.edit.hash) leave().then(ok => { if (ok && S.me) location.hash = to; });
+}, true);
+addEventListener("beforeunload", e => { if (unsaved()) e.preventDefault(); });
 const nav = uid => { location.hash = "#/" + encodeURIComponent(S.folder) + (uid ? "/" + uid : ""); };
 function resize(e) {
   e.preventDefault(); const x0 = e.clientX, w0 = listEl.offsetWidth; document.body.classList.add("dragging");

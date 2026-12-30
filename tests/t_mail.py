@@ -476,6 +476,8 @@ check("hic ayar yokken sifre sifirlama kendi alan adindan surer", NT.sender(NT.l
 N.write_text("")
 c, h, b = P.req("POST", "/mailsrv/open", {"csrf": re.search(rb'name="csrf" value="([^"]+)"', req("GET", "/mail")[2]).group(1).decode(), "u": AL})
 tok = re.search(rb"#destek/([\w-]+)", b)
+bx = req("GET", "/mailsrv/box?u=" + AL)[2].decode()
+check("kutu onay sorulmadan acilir", 'action="/mailsrv/open"' in bx and "data-confirm" not in bx.split('action="/mailsrv/open"')[1].split("</form>")[0], bx[-300:])
 check("tek kullanimlik baglanti", c == 200 and tok, (c, b[-300:]))
 tok = tok[1].decode()
 sp = helper("webmail_support", sock=WS, token=tok)

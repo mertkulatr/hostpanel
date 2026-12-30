@@ -2,13 +2,23 @@
 /* Ayarlar: bölümler sol menüde, her bölümde kendi Kaydet düğmesi */
 const SECT = {account: "Hesap", security: "Güvenlik", webmail: "Webmail", sigs: "İmzalar", auto: "Oto cevaplayıcı", forward: "Yönlendirme", move: "Posta taşıma", filters: "İçerik filtreleme", senders: "Spam filtreleme", cats: "Kategoriler", calendar: "Takvim"};
 const card = (t, ...k) => h("div", {class: "card"}, h("h2", {}, t), k);
-const saveBar = fn => h("div", {class: "bar"}, btn("", "Kaydet", guard(fn), "pri"));
+/* Kaydet düğmesi; fn() false dönerse kaydedilmemiş sayılır. Kaydederken yazılmaya devam edilirse uyarı sürer */
+const saveBar = (fn, ...more) => {
+  const save = async () => { const E = S.edit, n = E && E.n; if (await fn() === false) return false; if (E && E.n === n) E.n = 0; return true; }, b = h("div", {class: "bar"}, btn("", "Kaydet", guard(save), "pri"), more);
+  b.save = save; return b;
+};
+const touch = () => { if (S.edit) S.edit.n++; };  // düğmeyle yapılan değişiklik (satır ekle, sil, sırala)
 const getRules = async () => (await api("/api/rules")).rules;
 const putRules = async d => { await api("/api/rules", {...await getRules(), ...d}); toast("Kaydedildi"); };
 const settingsPage = guard(async () => {
   const k = location.hash.split("/")[1] || "account", key = SECT[k] ? k : "account";
   sideList(h("div", {class: "tree"}, Object.entries(SECT).map(([x, t]) => h("a", {href: "#settings/" + x, class: "d0" + (x === key ? " on" : ""), onclick: closeSide}, h("span", {}, t)))));
-  const out = await SETS[key](S.me.settings); if (mod() === "settings") panes.replaceChildren(h("div", {class: "full"}, out));
+  const E = S.edit = {n: 0, form: false, save: null, hash: location.hash}, out = await SETS[key](S.me.settings);
+  if (mod() !== "settings" || S.edit !== E) return;
+  const page = h("div", {class: "full"}, out); E.save = page.querySelector(":scope > .bar")?.save || null;
+  const seen = e => { if (e.target.closest("form")) E.form = true; else if (E.save) E.n++; };
+  page.addEventListener("input", seen); page.addEventListener("change", seen); page.addEventListener("submit", () => { E.form = false; });
+  panes.replaceChildren(page);
 });
 const SETS = {
   security: () => securityPage(),
@@ -25,7 +35,7 @@ const SETS = {
       card("Bildirimler", t("notify", "Yeni ileti ve hatırlatmalarda tarayıcı bildirimi göster", async e => { if (e.target.checked && (!("Notification" in window) || await Notification.requestPermission() !== "granted")) { e.target.checked = v.notify = false; toast("Tarayıcı bildirime izin vermedi.", true); } }), h("p", {class: "muted small"}, "Webmail açık bir sekmede dururken çalışır.")))];
   },
   sigs(s) {
-    const list = s.sigs.map(x => ({...x})), box = h("div"), draw = () => box.replaceChildren(...list.map((x, i) => { const ed = h("div", {class: "sig", contentEditable: "true", role: "textbox", "aria-label": "İmza", oninput: () => { x.html = ed.innerHTML; }}); ed.innerHTML = x.html; return card(i ? "İmza" : "Varsayılan imza", h("label", {}, "Ad", h("input", {value: x.name, maxLength: 60, oninput: e => { x.name = e.target.value; }})), ed, h("div", {class: "chips"}, i ? btn("up", "Varsayılan yap", () => { list.unshift(...list.splice(i, 1)); draw(); }) : null, btn("trash", "Sil", () => { list.splice(i, 1); draw(); }, "dan"))); }), h("p", {}, btn("plus", "Yeni imza", () => { list.push({name: "İmza " + (list.length + 1), html: ""}); draw(); }))); draw();
+    const list = s.sigs.map(x => ({...x})), box = h("div"), draw = () => box.replaceChildren(...list.map((x, i) => { const ed = h("div", {class: "sig", contentEditable: "true", role: "textbox", "aria-label": "İmza", oninput: () => { x.html = ed.innerHTML; }}); ed.innerHTML = x.html; return card(i ? "İmza" : "Varsayılan imza", h("label", {}, "Ad", h("input", {value: x.name, maxLength: 60, oninput: e => { x.name = e.target.value; }})), ed, h("div", {class: "chips"}, i ? btn("up", "Varsayılan yap", () => { list.unshift(...list.splice(i, 1)); touch(); draw(); }) : null, btn("trash", "Sil", () => { list.splice(i, 1); touch(); draw(); }, "dan"))); }), h("p", {}, btn("plus", "Yeni imza", () => { list.push({name: "İmza " + (list.length + 1), html: ""}); touch(); draw(); }))); draw();
     return [saveBar(async () => { await saveSettings({sigs: list}); toast("Kaydedildi"); await settingsPage(); }), h("div", {class: "cols"}, box)];
   },
   async auto() {
@@ -34,16 +44,16 @@ const SETS = {
   },
   async forward() {
     const F = (await getRules()).forward, on = h("input", {type: "checkbox", checked: F.on}), ke = h("input", {type: "checkbox", checked: F.keep}), to = h("input", {value: F.to.join(", "), placeholder: "baska@adres.com"});
-    return [saveBar(async () => { try { await secureOp("/api/rules")({...await getRules(), forward: {on: on.checked, to: to.value, keep: ke.checked}}); toast("Kaydedildi"); } catch (e) { if (!e.quiet) throw e; } }), h("div", {class: "cols"}, card("Yönlendirme", h("label", {class: "sw"}, on, h("i"), h("span", {}, "Gelen iletileri başka adrese yönlendir")), h("label", {}, "Adresler (en fazla 3)", to), h("label", {class: "sw"}, ke, h("i"), h("span", {}, "Bir kopyası bu kutuda kalsın"))))];
+    return [saveBar(async () => { try { await secureOp("/api/rules")({...await getRules(), forward: {on: on.checked, to: to.value, keep: ke.checked}}); toast("Kaydedildi"); } catch (e) { if (!e.quiet) throw e; return false; } }), h("div", {class: "cols"}, card("Yönlendirme", h("label", {class: "sw"}, on, h("i"), h("span", {}, "Gelen iletileri başka adrese yönlendir")), h("label", {}, "Adresler (en fazla 3)", to), h("label", {class: "sw"}, ke, h("i"), h("span", {}, "Bir kopyası bu kutuda kalsın"))))];
   },
   async move() { const {job} = await api("/api/move"); return moveBox(job); },
   async filters() {
     const R = await getRules(), rows = R.filters.map(f => ({...f})), box = h("div");
     const FL = {from: "Gönderen", to: "Alıcı", subject: "Konu"}, OP = {contains: "içeriyorsa", is: "tam olarak"}, AC = {move: "Klasöre taşı", read: "Okundu yap", flag: "Bayrakla", delete: "Çöpe at"}, FO = Object.fromEntries(S.folders.filter(x => !x.noselect).map(x => [x.name, fpath(x)]));
-    if (V.newFilter) { rows.push(V.newFilter); V.newFilter = null; }
+    if (V.newFilter) { rows.push(V.newFilter); V.newFilter = null; touch(); }
     const bind = (r, k, o) => { if (k === "folder" && r.folder && !o[r.folder]) o = {...o, [r.folder]: r.folder}; if (!r[k]) r[k] = Object.keys(o)[0]; return pickSel(r[k], Object.entries(o), {"aria-label": k, onchange: e => { r[k] = e.target.value; draw(); }}); };
-    const draw = () => box.replaceChildren(rows.length ? h("div", {class: "tbl"}, h("table", {class: "ft"}, h("thead", {}, h("tr", {}, ["Sıra", "Etkin", "Alan", "Koşul", "Metin", "Eylem", "Klasör", ""].map(t => h("th", {}, t)))), h("tbody", {}, rows.map((r, i) => h("tr", {}, h("td", {}, ib("up", "Yukarı", () => { if (i) { rows.splice(i - 1, 0, ...rows.splice(i, 1)); draw(); } }, "ghost"), ib("dn", "Aşağı", () => { if (i < rows.length - 1) { rows.splice(i + 1, 0, ...rows.splice(i, 1)); draw(); } }, "ghost")), h("td", {}, h("input", {type: "checkbox", checked: r.on !== false, "aria-label": "Etkin", onchange: e => { r.on = e.target.checked; }})), h("td", {}, bind(r, "field", FL)), h("td", {}, bind(r, "op", OP)), h("td", {}, h("input", {value: r.value, placeholder: "metin", "aria-label": "Metin", oninput: e => { r.value = e.target.value; }})), h("td", {}, bind(r, "action", AC)), h("td", {}, r.action === "move" ? bind(r, "folder", {...FO}) : "—"), h("td", {}, ib("trash", "Sil", () => { rows.splice(i, 1); draw(); }, "dan"))))))) : blank("rules", "Filtre yok", "Gelen iletileri kendiliğinden klasöre taşımak, bayraklamak veya silmek için filtre ekle.")); draw();
-    return [h("div", {class: "bar"}, btn("", "Kaydet", guard(() => putRules({filters: rows})), "pri"), btn("plus", "Yeni filtre", () => { rows.push({field: "from", op: "contains", value: "", action: "move", folder: "", on: true}); draw(); })), h("div", {class: "scroll"}, box)];
+    const draw = () => box.replaceChildren(rows.length ? h("div", {class: "tbl"}, h("table", {class: "ft"}, h("thead", {}, h("tr", {}, ["Sıra", "Etkin", "Alan", "Koşul", "Metin", "Eylem", "Klasör", ""].map(t => h("th", {}, t)))), h("tbody", {}, rows.map((r, i) => h("tr", {}, h("td", {}, ib("up", "Yukarı", () => { if (i) { rows.splice(i - 1, 0, ...rows.splice(i, 1)); touch(); draw(); } }, "ghost"), ib("dn", "Aşağı", () => { if (i < rows.length - 1) { rows.splice(i + 1, 0, ...rows.splice(i, 1)); touch(); draw(); } }, "ghost")), h("td", {}, h("input", {type: "checkbox", checked: r.on !== false, "aria-label": "Etkin", onchange: e => { r.on = e.target.checked; }})), h("td", {}, bind(r, "field", FL)), h("td", {}, bind(r, "op", OP)), h("td", {}, h("input", {value: r.value, placeholder: "metin", "aria-label": "Metin", oninput: e => { r.value = e.target.value; }})), h("td", {}, bind(r, "action", AC)), h("td", {}, r.action === "move" ? bind(r, "folder", {...FO}) : "—"), h("td", {}, ib("trash", "Sil", () => { rows.splice(i, 1); touch(); draw(); }, "dan"))))))) : blank("rules", "Filtre yok", "Gelen iletileri kendiliğinden klasöre taşımak, bayraklamak veya silmek için filtre ekle.")); draw();
+    return [saveBar(() => putRules({filters: rows}), btn("plus", "Yeni filtre", () => { rows.push({field: "from", op: "contains", value: "", action: "move", folder: "", on: true}); touch(); draw(); })), h("div", {class: "scroll"}, box)];
   },
   async senders() {
     const R = await getRules(), a = h("textarea", {rows: 9}), b = h("textarea", {rows: 9}); a.value = R.trusted.join("\n"); b.value = R.blocked.join("\n");
