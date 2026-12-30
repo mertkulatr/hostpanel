@@ -1125,6 +1125,16 @@ def write_jail():
     atomic(ETC / "fail2ban/jail.d/hostpanel-mail.local", jail_text())
 
 
+def mail_jail():
+    """Sunucunun adresi değiştiyse posta engellerindeki muafiyeti yeniler."""
+    f = ETC / "fail2ban/jail.d/hostpanel-mail.local"
+    if not LIVE or not own_addresses() or not f.exists() or f.read_text() == jail_text():
+        return False
+    write_jail()
+    run(["fail2ban-client", "reload"], timeout=60)
+    return True
+
+
 def template_rev():
     """Ayar şablonlarının özeti; panel güncellemesiyle değişirse kurulu sistem yeniden yazılır."""
     import hashlib
@@ -1141,10 +1151,7 @@ def refresh():
             return "guncel"
         guard_ports()
         if s.get("rev") == template_rev():
-            f = ETC / "fail2ban/jail.d/hostpanel-mail.local"
-            if own_addresses() and f.exists() and f.read_text() != jail_text():      # sunucunun adresi değişmiş
-                write_jail()
-                run(["fail2ban-client", "reload"], timeout=60)
+            mail_jail()
             return "guncel"
         render_services(s)
         render_maps(s)

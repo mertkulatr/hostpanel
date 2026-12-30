@@ -747,6 +747,10 @@ def server_ip():
     return ip
 
 
+def forget_ip():
+    _PUBIP.update(ip=None, ts=0)
+
+
 def a_server_info(p):
     return {"ip": server_ip(), "hostname": socket.gethostname()}
 

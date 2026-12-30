@@ -153,11 +153,31 @@ def janitor():
                     os.close(dfd)
         except Exception:
             traceback.print_exc()
-        try:
-            hp_mail.own.panel_jail()
-        except Exception:
-            traceback.print_exc()
+        follow_address()
         time.sleep(600)
+
+
+_ADDR = None
+
+
+def follow_address():
+    """Sunucunun IP'si çalışırken değişebilir: engel muafiyetleri, güvenlik duvarı ve gösterilen adres 10 dakika içinde uyar."""
+    global _ADDR
+    own = hp_mail.own.own_addresses()
+    if not own:
+        return
+    if _ADDR not in (None, own):
+        print(f"sunucunun adresi degisti: {' '.join(_ADDR)} -> {' '.join(own)}", flush=True)
+        hp_sites.forget_ip()
+    ok = True
+    for step in (hp_mail.own.panel_jail, hp_mail.own.mail_jail, *([hp_firewall.nginx_refresh] if own != _ADDR else [])):
+        try:
+            step()
+        except Exception:
+            ok = False
+            traceback.print_exc()
+    if ok:
+        _ADDR = own
 
 
 def migrate():

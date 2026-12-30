@@ -180,6 +180,10 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.27.4 (2026-12-30) — sunucunun IP'si değişince
+- Sunucunun IP adresi çalışırken değişirse posta engeli muafiyeti, güvenlik duvarının izin listesi ve panelde gösterilen sunucu adresi en geç
+  10 dakikada yeni adrese uyar. Önceden bunlar panel servisi yeniden başlayana kadar eski adreste kalıyordu.
+
 ### 2.27.3 (2026-12-30) — kapsamlı güvenlik ve hata denetimi
 - **Posta teslim soketi kapatıldı:** sunucudaki bir site, Dovecot'un herkese açık teslim soketinden kutulara istediği gönderen adıyla,
   spam ve kimlik denetiminden geçmeyen ileti bırakabiliyordu. Teslimi artık yalnızca Postfix yapar.

@@ -239,6 +239,28 @@ def helper_tests():
     r = sieve.normalize({"vacation": "x", "forward": [1]})
     check("bozuk otomatik yanit yok sayilir", r["vacation"]["on"] is False and r["forward"]["on"] is False)
 
+    # ---- sunucunun adresi çalışırken değişir ----
+    import helper as H
+    seen, addr = [], [["198.51.100.1"]]
+    own = H.hp_mail.own
+    keep = own.own_addresses, own.panel_jail, own.mail_jail, H.hp_firewall.nginx_refresh, dict(hp_sites._PUBIP)
+    own.own_addresses = lambda: addr[0]
+    own.panel_jail, own.mail_jail, H.hp_firewall.nginx_refresh = (lambda n=n: seen.append(n) for n in ("panel", "posta", "duvar"))
+    H.follow_address()
+    hp_sites._PUBIP.update(ip="198.51.100.1", ts=time.time())
+    H.follow_address()
+    check("adres ayniyken nginx yeniden yazilmaz", seen == ["panel", "posta", "duvar", "panel", "posta"] and hp_sites._PUBIP["ip"], seen)
+    seen.clear()
+    addr[0] = ["198.51.100.2"]
+    H.follow_address()
+    check("adres degisince hepsi yenilenir, eski adres unutulur", seen == ["panel", "posta", "duvar"] and hp_sites._PUBIP["ip"] is None, seen)
+    addr[0] = []
+    seen.clear()
+    H.follow_address()
+    check("adres okunamazsa hicbir sey degismez", not seen, seen)
+    own.own_addresses, own.panel_jail, own.mail_jail, H.hp_firewall.nginx_refresh = keep[:4]
+    hp_sites._PUBIP.update(keep[4])
+
     # ---- silinen sitenin ziyaretçi kayıtları yeni sahibe kalmaz ----
     hp_backup.BACKUP_DIR = TMP / "yedek2"
     logs = lambda: sorted(f.name for f in hp_backup.NGINX_LOGS.iterdir())  # noqa: E731
