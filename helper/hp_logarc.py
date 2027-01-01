@@ -56,7 +56,7 @@ DAY_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 TIME_PRE = b'{"zaman":"'
 OID_SIGNED = bytes.fromhex("06092a864886f70d010702")
 _LOCK = threading.RLock()     # durum dosyası ve paketleme
-DEFAULTS = {"enabled": False, "keep_days": KEEP_MIN, "remote": False, "tsa": {"enabled": False, "user": "", "password": ""}}
+DEFAULTS = {"enabled": False, "keep_days": KEEP_MIN, "remote": False, "exclude": [], "tsa": {"enabled": False, "user": "", "password": ""}}
 
 
 # ---------------- ayar ve durum ----------------
@@ -131,7 +131,8 @@ def site_line(indent="    "):
 
 
 def for_site(d):
-    return not TAG or d.startswith("hplog")   # test, başka testlerin sitelerine dokunmaz
+    """Sitenin istekleri arşive yazılır mı? Yöneticinin arşiv dışı bıraktığı siteler yalnızca kendi günlük dosyalarını tutar."""
+    return (not TAG or d.startswith("hplog")) and d not in load_conf()["exclude"]   # test, başka testlerin sitelerine dokunmaz
 
 
 def _nginx(on):
@@ -145,7 +146,7 @@ def _nginx(on):
             NGX_CONF.unlink(missing_ok=True)
         for st in all_states():
             f = NGX_AVAIL / st["domain"]
-            if f.is_file() and for_site(st["domain"]):
+            if f.is_file() and (not TAG or st["domain"].startswith("hplog")):
                 text = hp_sites.render_site(st)
                 if text != f.read_text():
                     old[f] = f.read_text()
@@ -892,6 +893,28 @@ def a_logarc_get(p):
     return out
 
 
+def a_logarc_exclude(p):
+    """Tek siteyi arşivin dışına alır ya da geri ekler. Arşivde duran eski kayıtlara dokunmaz."""
+    d, on = str(p.get("domain", "")), check_bool(p.get("excluded"), "excluded")
+    if d not in {st["domain"] for st in all_states()}:
+        raise HelperError("site bulunamadı")
+    if not _LOCK.acquire(timeout=20):
+        raise HelperError("arşiv şu anda paketleme ya da kopyalama yapıyor; birkaç dakika sonra yeniden dene")
+    try:
+        c = load_conf()
+        old = json.dumps(c)
+        c["exclude"] = sorted(set(c["exclude"]) - {d} | ({d} if on else set()))
+        atomic(CONF_FILE, json.dumps(c), 0o600)
+        try:
+            _nginx(c["enabled"])
+        except Exception:
+            atomic(CONF_FILE, old, 0o600)
+            raise
+    finally:
+        _LOCK.release()
+    return {"exclude": c["exclude"]}
+
+
 def a_logarc_save(p):
     enabled, remote = check_bool(p.get("enabled"), "enabled"), check_bool(p.get("remote"), "remote")
     keep = check_int(p.get("keep_days"), KEEP_MIN, KEEP_MAX, "saklama süresi")
@@ -996,6 +1019,7 @@ def a_logarc_export(p):
 ACTIONS = {
     "logarc_get": (a_logarc_get, "free"),
     "logarc_save": (a_logarc_save, "free"),
+    "logarc_exclude": (a_logarc_exclude, "free"),
     "logarc_test": (a_logarc_test, "free"),
     "logarc_run": (a_logarc_run, "free"),
     "logarc_verify": (a_logarc_verify, "free"),

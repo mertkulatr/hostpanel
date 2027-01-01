@@ -180,6 +180,11 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.30.1 (2027-01-01) — log arşivinde site istisnası
+
+- Yönetici tek bir siteyi imzalı log arşivinin dışında tutabilir (helper işlemi `logarc_exclude`). Arşiv dışı siteler Log arşivi sayfasında
+  yazar; o sitelerin yalnızca kendi günlük dosyası tutulur, arşivdeki eski kayıtlara dokunulmaz.
+
 ### 2.30.0 (2026-12-30) — site erişim denetimi, hızlı arama, şifre sıfırlama ve genel denetim
 - **Site erişim denetimi:** her site 5 dakikada bir sunucunun içinden açılır. Son 24 saatin açılma oranı, yanıt süresi ve kesintileri site sayfasında görünür.
   Site 15 dakika boyunca açılmazsa (yanıt yok ya da 5xx) yöneticiye, istenirse müşteriye de haber verilir; düzelince kesinti süresiyle birlikte yeniden yazılır.

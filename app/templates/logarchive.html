@@ -13,6 +13,7 @@
   <div class="card-h"><h3>{{ icon("shield") }} Durum</h3>{% if c.enabled %}<span class="badge ok">kayıt açık</span>{% else %}<span class="badge">kapalı</span>{% endif %}</div>
   <dl class="kv">
     <dt>Arşiv</dt><dd>{{ a.total }} gün, {{ a.size|size }}{% if c.enabled %} <span class="muted">(bugünkü web kaydı {{ a.today|size }})</span>{% endif %}</dd>
+    {% if c.exclude %}<dt>Arşiv dışı siteler</dt><dd>{{ c.exclude|join(", ") }} <span class="muted">(yalnızca sitenin kendi günlük dosyası tutulur)</span></dd>{% endif %}
     <dt>Zaman damgası</dt><dd>{% if c.tsa.enabled %}<span class="badge ok">açık</span>{% if a.errors and a.errors.damga %} <span class="badge danger">hata</span> {{ a.errors.damga.msg }}{% endif %}{% else %}<span class="badge warn">kapalı</span> <span class="muted">Kamu SM hesabı girilince açılır</span>{% endif %}</dd>
     <dt>Harici kopya</dt><dd>{% if c.remote %}<span class="badge ok">açık</span>{% if a.errors and a.errors.uzak %} <span class="badge danger">hata</span> {{ a.errors.uzak.msg }}{% endif %}{% else %}<span class="badge warn">kapalı</span>{% endif %}</dd>
     <dt>Son doğrulama</dt><dd>{% if a.verify %}{% if a.verify.bad %}<span class="badge danger">{{ a.verify.bad|length }} sorun</span>{% else %}<span class="badge ok">sağlam</span>{% endif %} {{ a.verify.ts|dt }}, {{ a.verify.days }} gün{% else %}<span class="muted">henüz yok</span>{% endif %}</dd>
@@ -71,7 +72,7 @@
 <section class="card">
   <div class="card-h"><h3>{{ icon("file") }} Neler saklanır?</h3></div>
   <ul class="plain">
-    <li><b>Web:</b> bütün siteler, panel ve webmail için kaynak ve hedef IP, port, zaman, istenen sayfa, işlem (GET, POST) ve sonuç. İçerik ve form verisi saklanmaz.</li>
+    <li><b>Web:</b> {% if c.exclude %}arşiv dışı bırakılanlar hariç {% endif %}bütün siteler, panel ve webmail için kaynak ve hedef IP, port, zaman, istenen sayfa, işlem (GET, POST) ve sonuç. İçerik ve form verisi saklanmaz.</li>
     <li><b>E-posta:</b> gönderen, alıcı, bağlanan adres ve sonuç. İletilerin içeriği saklanmaz.</li>
     <li><b>Girişler ve dosyalar:</b> panel girişleri, çıkışları ve işlemleri, FTP oturumları ve dosya işlemleri, SSH bağlantıları.</li>
     <li>Kayıtlar kişisel veridir: yalnızca sunucu yöneticisi görür, her dışa aktarma işlem kaydına yazılır.</li>

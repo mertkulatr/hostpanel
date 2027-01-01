@@ -237,6 +237,28 @@ check("form icerigi kaydedilmez", "gizli" not in la.WEB_LOG.read_text())
 check("dizinler kapali", oct(la.ROOT.stat().st_mode & 0o777) == "0o700" and oct(la.LOG_DIR.stat().st_mode & 0o777) == "0o750"
       and sh("runuser", "-u", vh.read_text() and sh("stat", "-c", "%U", f"/var/www/{D}").stdout.strip(), "--", "cat", str(la.WEB_LOG)).returncode != 0)
 
+# tek sitenin arşiv dışı bırakılması
+def kayit():
+    return sum(f'"alan":"{D}"' in x for x in la.WEB_LOG.read_text().splitlines())
+
+
+n0, own = kayit(), Path(f"/var/log/nginx/{D}.access.log")
+r = helper("logarc_exclude", domain=D, excluded=True)
+time.sleep(1)
+get("/index.php?haric=1")
+time.sleep(0.5)
+check("arsiv disi site yazilmaz, kendi gunlugu surer", r["exclude"] == [D] and kayit() == n0 and str(la.WEB_LOG) not in vh.read_text() and "haric=1" in own.read_text(), (r, n0, kayit()))
+check("ayar sayfasi istisnayi bilir", helper("logarc_get")["conf"]["exclude"] == [D])
+try:
+    helper("logarc_exclude", domain="yok.invalid", excluded=True)
+    check("bilinmeyen site reddedilir", False)
+except RuntimeError as e:
+    check("bilinmeyen site reddedilir", "site bulunamadı" in str(e), e)
+r = helper("logarc_exclude", domain=D, excluded=False)
+time.sleep(1)
+get("/a.css")
+time.sleep(0.5)
+check("geri eklenen site yeniden yazilir", r["exclude"] == [] and kayit() == n0 + 1 and str(la.WEB_LOG) in vh.read_text(), (r, n0, kayit()))
 
 # ---------------- geçmiş günler ----------------
 def line(day, ip, host, page, t="10:00:00"):
