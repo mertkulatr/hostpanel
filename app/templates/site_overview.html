@@ -117,7 +117,16 @@
 </section>
 {% endif %}
 
-{% if role != "customer" %}<section class="card danger-zone">
+{% if role == "admin" %}<section class="card">
+  <div class="card-h"><h3>{{ icon("lock") }} Silme koruması</h3>{% if s.locked %}<span class="badge ok">açık</span>{% endif %}</div>
+  {% if s.locked %}<p>Bu site, dosyaları, veritabanları ve ayarları panelden silinemez ve değiştirilemez. Okuma, yedek alma ve SSL yenileme çalışır.</p>
+  <p class="hint">Paneli ele geçiren biri de kapatamasın diye koruma yalnızca sunucuda root tarafından kaldırılır:<br><code>/opt/hostpanel/helper/hpctl.py site_unlock '{"domain": "{{ d }}"}'</code></p>
+  {% else %}<p>Açılırsa site panelden silinemez, askıya alınamaz; dosyaları, veritabanları ve ayarları değiştirilemez. Kaldırmak için sunucuya root olarak girmek gerekir.</p>
+  <form method="post" action="/sites/{{ d }}/lock" data-confirm="{{ d }} için silme koruması açılsın mı? Panelden kapatılamaz."><input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="btn">{{ icon("lock") }} Korumayı aç</button></form>{% endif %}
+</section>{% endif %}
+
+{% if role != "customer" and not s.locked %}<section class="card danger-zone">
   <div class="card-h"><h3>{{ icon("trash") }} Siteyi sil</h3></div>
   <form method="post" action="/sites/{{ d }}/delete" class="form-grid" data-confirm="{{ d }} kalıcı olarak silinsin mi?">
     <input type="hidden" name="csrf" value="{{ csrf }}">

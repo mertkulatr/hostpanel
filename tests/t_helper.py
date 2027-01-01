@@ -739,6 +739,38 @@ if step in ("all", "v26"):
     assert lv == sorted(lv, key=order.get), lv
     print("     danisman puani", a["score"], a["counts"])
 
+if step == "all":
+    # silme koruması: panelden hiçbir yazma/silme geçmez, kaldırma yalnızca root'a açık
+    ok("site_lock", domain=D)
+    assert ok("site_get", domain=D)["locked"] is True
+    st0 = ok("site_get", domain=D)
+    bad("site_delete", "korumalı site", domain=D, delete_files=True, delete_dbs=True)
+    bad("site_suspend", "korumalı site", domain=D, suspended=True)
+    bad("nginx_custom_save", "korumalı site", domain=D, content="")
+    bad("site_set_php", "korumalı site", domain=D, php="8.3")
+    bad("file_write", "korumalı site", domain=D, path="x.php", content="x")
+    bad("file_op", "korumalı site: silme", domain=D, op="delete", path="", names=["index.php"])
+    bad("backup_delete", "korumalı site", domain=D, name="x.tar.gz")
+    bad("backup_restore", "korumalı site", domain=D, name="x.tar.gz", files=True, dbs=True)
+    bad("ftp_add", "korumalı site", domain=D, name="x", password="Aa1234567890x")
+    bad("cron_add", "korumalı site", domain=D, schedule="* * * * *", command="id")
+    bad("site_clone", "korumalı site hedef olamaz", domain="baska.invalid", target=D, copy_dbs=True)
+    for x in st0["dbs"]:
+        bad("db_delete", "korumalı site", domain=D, name=x["name"])
+        bad("db_password", "korumalı site", domain=D, name=x["name"], password="Aa1234567890x")
+    ok("file_op", domain=D, op="list", path="")
+    code = ("import os,socket,json;os.setgroups([]);os.setgid(%d);os.setuid(%d);s=socket.socket(socket.AF_UNIX);s.connect(%r);"
+            "s.sendall((json.dumps({'action':'site_unlock','params':{'domain':%r}})+chr(10)).encode());print(s.makefile().readline())"
+            % (HP.pw_gid, HP.pw_uid, SOCK, D))
+    import subprocess
+    out = subprocess.run(["python3", "-c", code], capture_output=True, text=True).stdout
+    if "panelden kald" not in out or ok("site_get", domain=D)["locked"] is not True:
+        fails += 1
+        print("FAIL panel kullanicisi korumayi kaldirabildi", out)
+    else:
+        print("ok   panel kullanicisi korumayi kaldiramaz")
+    ok("site_unlock", domain=D)
+
 if step in ("all", "delete", "wp"):
     r = ok("site_delete", domain=D, delete_files=True, delete_dbs=True)
     left = os.popen("mariadb -N -e \"SHOW DATABASES LIKE 'hptest\\\\_%'\"").read().strip()

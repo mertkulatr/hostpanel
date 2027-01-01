@@ -250,6 +250,16 @@ def sp(d):
     return STATE_DIR / f"{d}.json"
 
 
+def is_locked(d):
+    """Site silme koruması altında mı? (bilinmeyen ad: hayır)"""
+    if not DOMAIN_RE.fullmatch(d):
+        return False
+    try:
+        return json.loads(sp(d).read_text()).get("locked") is True
+    except FileNotFoundError:
+        return False
+
+
 def load(d):
     try:
         st = json.loads(sp(d).read_text())

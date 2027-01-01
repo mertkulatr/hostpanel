@@ -180,6 +180,12 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.31.0 (2027-01-02) — silme koruması
+
+- Yönetici bir siteyi korumaya alabilir (site sayfası > Silme koruması). Korumalı site panelden silinemez, askıya alınamaz; dosyaları,
+  veritabanları, yedekleri ve ayarları değiştirilemez. Okuma, yedek alma ve SSL yenileme çalışır.
+- Koruma panelden kaldırılamaz; yalnızca sunucuda root kaldırır: `hpctl.py site_unlock '{"domain": "ornek.com"}'`. Hesap silme de korumalı siteyi atlar.
+
 ### 2.30.1 (2027-01-01) — log arşivinde site istisnası
 
 - Yönetici tek bir siteyi imzalı log arşivinin dışında tutabilir (helper işlemi `logarc_exclude`). Arşiv dışı siteler Log arşivi sayfasında

@@ -6,7 +6,7 @@
 {% block body %}
 <div class="site-head">
   <div><h1>{{ d }}</h1>
-  <div class="meta">{% if s.suspended %}<span class="badge danger">askıda</span> {% endif %}{{ ssl_badge(s) }} <span class="badge muted">PHP {{ s.php }}</span> <span class="badge muted">{{ s.disk|size }}</span>
+  <div class="meta">{% if s.locked %}<span class="badge ok">{{ icon("lock") }} korumalı</span> {% endif %}{% if s.suspended %}<span class="badge danger">askıda</span> {% endif %}{{ ssl_badge(s) }} <span class="badge muted">PHP {{ s.php }}</span> <span class="badge muted">{{ s.disk|size }}</span>
     <span class="badge muted" title="Linux kullanıcısı">{{ icon("user", "sm") }} {{ s.user }}</span></div></div>
 </div>
 {% set tabs = [("", "Genel", "home"), ("/files", "Dosyalar", "folder"), ("/ftp", "FTP", "upload"), ("/databases", "Veritabanı", "db"),

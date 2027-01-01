@@ -41,7 +41,24 @@ for mod in (hp_core, hp_sites, hp_files, hp_db, hp_backup, hp_cron, hp_system, h
 ACTIONS["ping"] = (lambda p: {"pong": True, "actions": len(ACTIONS)}, "free")
 
 
-def dispatch(req):
+# Silme korumalı sitede panelden yapılabilenler: okuma, yedek alma, SSL yenileme. Listede olmayan her site işlemi reddedilir.
+LOCK_SAFE = {
+    "site_get", "site_lock", "site_unlock", "site_stats", "site_ssl_issue", "ssl_info", "dns_check", "log_tail", "php_versions",
+    "file_download", "backup_list", "backup_create", "backup_download", "db_list", "db_export", "cron_list", "ftp_list", "job_list", "job_get",
+    "logarc_exclude", "logarc_export", "events_query", "events_export", "usage_get", "usage_active", "usage_live", "metrics_get", "fw_status",
+}
+
+
+def check_lock(name, params):
+    if name in LOCK_SAFE or name.startswith("mail_") or name == "file_op" and params.get("op") in ("list", "read", "search"):
+        return
+    for k, v in params.items():
+        if isinstance(v, str) and not (name == "site_clone" and k == "domain") and hp_core.is_locked(v.strip().lower()):
+            raise HelperError(f"{v} silme koruması altında; bu işlem kapalı. Korumayı yalnızca sunucuda root açabilir: "
+                              f"hpctl.py site_unlock '{{\"domain\": \"{v}\"}}'")
+
+
+def dispatch(req, uid=-1):
     """Panel ve root için bütün işlemler."""
     name = req.get("action")
     spec = ACTIONS.get(name)
@@ -51,6 +68,9 @@ def dispatch(req):
     params = req.get("params") or {}
     if not isinstance(params, dict):
         raise HelperError("gecersiz parametre")
+    if name == "site_unlock" and uid != 0:   # paneli ele geçiren biri korumayı kaldıramasın
+        raise HelperError("silme koruması panelden kaldırılamaz; sunucuda root olarak hpctl.py site_unlock çalıştır")
+    check_lock(name, params)
     if mode == "lock":
         with CONFIG_LOCK:
             return fn(params)
@@ -73,7 +93,7 @@ class Handler(socketserver.StreamRequestHandler):
         return uid in ALLOWED_UIDS
 
     def act(self, req):
-        return dispatch(req)
+        return dispatch(req, self.uid)
 
     def handle(self):
         self.request.settimeout(300)
@@ -82,6 +102,7 @@ class Handler(socketserver.StreamRequestHandler):
                 socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")))
         if not self.allowed(uid):
             return
+        self.uid = uid
         try:
             line = self.rfile.readline(self.max_req + 1)
             if len(line) > self.max_req:

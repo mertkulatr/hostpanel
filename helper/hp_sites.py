@@ -1014,6 +1014,21 @@ def a_site_list(p):
     return out
 
 
+def a_site_lock(p):
+    """Silme koruması: site, dosyaları, veritabanları ve ayarları panelden silinemez ve değiştirilemez."""
+    st = load(check_domain(p.get("domain")))
+    st["locked"] = True
+    save(st)
+    return {"locked": True}
+
+
+def a_site_unlock(p):   # helper.dispatch yalnızca root'a izin verir
+    st = load(check_domain(p.get("domain")))
+    st.pop("locked", None)
+    save(st)
+    return {"locked": False}
+
+
 def a_site_get(p):
     d = check_domain(p.get("domain"))
     st = load(d)
@@ -1022,7 +1037,7 @@ def a_site_get(p):
             "ssl": st.get("ssl"), "ssl_expires": ssl_expiry(d, st),
             "custom": (CUSTOM_DIR / f"{d}.conf").read_text(),
             "versions": installed_php(), "dbs": st["dbs"], "backup": st["backup"], "cron": st["cron"],
-            "aliases": st.get("aliases", []), "suspended": bool(st.get("suspended")),
+            "aliases": st.get("aliases", []), "suspended": bool(st.get("suspended")), "locked": st.get("locked") is True,
             "quota_mb": st.get("quota_mb", 0), "usage": st.get("usage_bytes"),
             "over_quota": bool(st.get("over_quota")),
             "usage_parts": st.get("usage_parts"), "quota_level": int(st.get("quota_level") or 0),
@@ -1184,6 +1199,8 @@ ACTIONS = {
     "site_get": (a_site_get, "free"),
     "site_create": (a_site_create, "lock"),
     "site_delete": (a_site_delete, "lock"),
+    "site_lock": (a_site_lock, "lock"),
+    "site_unlock": (a_site_unlock, "lock"),
     "site_set_php": (a_site_set_php, "lock"),
     "site_set_ini": (a_site_set_ini, "lock"),
     "site_set_hardening": (a_site_set_hardening, "lock"),

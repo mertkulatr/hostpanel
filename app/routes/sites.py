@@ -1,6 +1,6 @@
 import base64
 
-from fastapi import APIRouter, File, Form, Request, UploadFile
+from fastapi import HTTPException, APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import PlainTextResponse, RedirectResponse
 
 import accounts as A
@@ -293,6 +293,15 @@ def site_ssl_off(request: Request, domain: str, csrf: str = Form("")):
     u = need(request, csrf)
     d = chk(domain)
     return act(request, u, "site_ssl_disable", d, "HTTPS kapatıldı", f"/sites/{d}", domain=d)
+
+
+@router.post("/sites/{domain}/lock")
+def site_lock(request: Request, domain: str, csrf: str = Form("")):
+    u = need(request, csrf)
+    if (u["role"] or "admin") != "admin":
+        raise HTTPException(status_code=403, detail="Silme korumasını yalnızca sunucu yöneticisi açabilir.")
+    d = chk(domain)
+    return act(request, u, "site_lock", d, "Silme koruması açıldı", f"/sites/{d}", domain=d)
 
 
 @router.post("/sites/{domain}/delete")
