@@ -242,6 +242,8 @@ sed "s|__TRUSTED_IPS__|$TRUSTED_IPS|; s|__SELF__|$SELF_IPS|; s| *$||" "$SRC/fail
 chmod 644 /etc/fail2ban/jail.d/hostpanel.local
 # Henüz hiç site yoksa log deseni boş kalır ve jail başlamaz; boş bir log dosyası bunu önler.
 [ -n "$(ls /var/log/nginx/*.access.log 2>/dev/null)" ] || install -m 640 -o www-data -g adm /dev/null /var/log/nginx/_hostpanel.access.log
+# Web kayıtlarında ziyaretçi IP'leri var: klasöre yalnızca root ve nginx girer, bir sitenin kullanıcısı başka sitenin kaydını okuyamaz.
+dpkg-statoverride --list /var/log/nginx >/dev/null || dpkg-statoverride --update --add root www-data 750 /var/log/nginx
 fail2ban-client -t >/dev/null
 systemctl enable --now fail2ban >/dev/null 2>&1
 systemctl restart fail2ban; sleep 2

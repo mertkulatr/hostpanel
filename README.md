@@ -180,6 +180,11 @@ nginx :443 ─► uvicorn /run/hostpanel-web/panel.sock  (app/, kullanıcı: hos
   `.env`/`.git` gibi hassas dosyaları tarayan botlar), işlem kaydı, açık
   oturumları kapatma, 2FA yenileme (QR), çoklu yönetici.
 
+### 2.31.1 (2027-01-02) — web kayıtlarının gizliliği
+
+- Sunucudaki web kayıtlarını (ziyaretçi IP adresleri) artık yalnızca root ve nginx okuyabilir; bir sitenin kullanıcısı başka sitelerin kayıtlarını göremez.
+  Site sahipleri kendi kayıtlarını panelden görmeye devam eder. Kurulu sunucularda `deploy/system-setup.sh` bir kez çalıştırılınca uygulanır.
+
 ### 2.31.0 (2027-01-02) — silme koruması
 
 - Yönetici bir siteyi korumaya alabilir (site sayfası > Silme koruması). Korumalı site panelden silinemez, askıya alınamaz; dosyaları,
